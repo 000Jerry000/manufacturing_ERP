@@ -1,6 +1,7 @@
 import "server-only";
 import type { SalesOrderListParams } from "@/features/sales-orders/schema";
 import type { Prisma } from "@/generated/prisma/client";
+import { businessToday, fromIsoDate } from "@/lib/format";
 import { db } from "@/server/db";
 import { dateRange, pageOf } from "@/server/list-query";
 
@@ -39,6 +40,14 @@ export const salesOrderInclude = {
 export type SalesOrderRow = Prisma.SalesOrderGetPayload<{ include: typeof listInclude }>;
 export type SalesOrderDetail = Prisma.SalesOrderGetPayload<{ include: typeof salesOrderInclude }>;
 
+/** 確定した受注のうち、納期を過ぎても出荷が残っているもの */
+export const lateSalesOrders = (today = businessToday()): Prisma.SalesOrderWhereInput => ({
+  status: "CONFIRMED",
+  lines: {
+    some: { dueDate: { lt: fromIsoDate(today) }, shippedQuantity: { lt: db.salesOrderLine.fields.quantity } },
+  },
+});
+
 function whereOf({ q, status, dueFrom, dueTo }: SalesOrderListParams): Prisma.SalesOrderWhereInput {
   const dueDate = dateRange(dueFrom, dueTo);
   return {
@@ -50,7 +59,7 @@ function whereOf({ q, status, dueFrom, dueTo }: SalesOrderListParams): Prisma.Sa
         { customer: { name: { contains: q, mode: "insensitive" } } },
       ],
     }),
-    ...(status !== "ALL" && { status }),
+    AND: status === "LATE" ? lateSalesOrders() : status === "ALL" ? {} : { status },
     ...(dueDate && { lines: { some: { dueDate } } }),
   };
 }

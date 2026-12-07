@@ -36,6 +36,7 @@ export default async function ProductionOrdersPage({ searchParams }: PageProps<"
           label: "状態",
           options: [
             { value: "OPEN", label: "完成前すべて" },
+            { value: "LATE", label: "必要日を過ぎたもの" },
             { value: "ALL", label: "すべて" },
             ...Object.entries(PRODUCTION_STATUS).map(([value, { label }]) => ({ value, label })),
           ],

@@ -17,6 +17,7 @@ const userWith = (permissions: Permission[], mustChangePassword = false): Curren
   id: "u1",
   name: "試験 太郎",
   email: "t@arctech.example",
+  employeeId: null,
   isAdmin: false,
   roleNames: [],
   mustChangePassword,

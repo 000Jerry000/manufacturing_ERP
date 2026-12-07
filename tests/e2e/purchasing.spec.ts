@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { DEMO_PASSWORD } from "../support/test-env";
-import { isoDate, login, loginAs, pick } from "./helpers";
+import { isoDate, loginAs, pick } from "./helpers";
 
 test("受注を生産計画にし、不足した材料を発注して入荷するまで", async ({ page }) => {
   test.slow();
-  await login(page, "sales@arctech.example", DEMO_PASSWORD);
+  await loginAs(page, "sales", DEMO_PASSWORD);
   await page.goto("/sales-orders/new");
   await pick(page, "得意先", "C0005", /ミドウ/);
   await page.getByLabel("件名").fill("フランジの量産");

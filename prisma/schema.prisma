@@ -67,6 +67,12 @@ model User {
   paymentsCancelled        Payment[]           @relation("PaymentCancelledBy")
   paymentAllocations       PaymentAllocation[]
   receivableEntries        ReceivableEntry[]
+  stocktakesCreated        Stocktake[]         @relation("StocktakeCreatedBy")
+  stocktakesRequested      Stocktake[]         @relation("StocktakeRequestedBy")
+  stocktakesApproved       Stocktake[]         @relation("StocktakeApprovedBy")
+  stocktakeLines           StocktakeLine[]
+  attendanceRequested      AttendanceMonth[]   @relation("AttendanceRequestedBy")
+  attendanceApproved       AttendanceMonth[]   @relation("AttendanceApprovedBy")
 
   @@index([isActive, nameKana])
   @@map("users")
@@ -270,6 +276,10 @@ model CompanySetting {
   bankAccountNumber         String   @default("") @map("bank_account_number") @db.VarChar(10)
   bankAccountHolder         String   @default("") @map("bank_account_holder") @db.VarChar(100)
   fiscalYearStartMonth      Int      @default(4) @map("fiscal_year_start_month")
+  /// 所定の始業・終業時刻(HH:MM)と休憩
+  workStartTime             String   @default("08:30") @map("work_start_time") @db.VarChar(5)
+  workEndTime               String   @default("17:30") @map("work_end_time") @db.VarChar(5)
+  breakMinutes              Int      @default(60) @map("break_minutes")
   createdAt                 DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                 DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -339,6 +349,9 @@ model Employee {
   salesOrders SalesOrder[]
   workLogs    WorkLog[]
   inspections Inspection[]
+
+  attendanceRecords AttendanceRecord[]
+  attendanceMonths  AttendanceMonth[]
 
   @@index([departmentId])
   @@index([nameKana])
@@ -483,6 +496,7 @@ model Item {
   stockMovements           StockMovement[]
   inspections              Inspection[]
   saleLines                SaleLine[]
+  stocktakeLines           StocktakeLine[]
 
   /// Product / Material 側で種類の一致を保証する複合外部キーの参照先
   @@unique([id, type])
@@ -1128,6 +1142,7 @@ model Warehouse {
   goodsReceipts GoodsReceipt[]
   inspections   Inspection[]
   shipments     Shipment[]
+  stocktakes    Stocktake[]
 
   @@map("warehouses")
 }
@@ -1203,6 +1218,7 @@ model StockMovement {
   shipmentLineId     String?           @map("shipment_line_id") @db.Uuid
   /// 返品を在庫に戻した場合
   saleLineId         String?           @map("sale_line_id") @db.Uuid
+  stocktakeLineId    String?           @unique @map("stocktake_line_id") @db.Uuid
   /// 取り消す対象の行。1 つの行は 1 回だけ取り消せる
   reversesId         String?           @unique @map("reverses_id") @db.Uuid
   createdById        String?           @map("created_by_id") @db.Uuid
@@ -1215,6 +1231,7 @@ model StockMovement {
   inspection       Inspection?       @relation(fields: [inspectionId], references: [id], onDelete: Restrict)
   shipmentLine     ShipmentLine?     @relation(fields: [shipmentLineId], references: [id], onDelete: Restrict)
   saleLine         SaleLine?         @relation(fields: [saleLineId], references: [id], onDelete: Restrict)
+  stocktakeLine    StocktakeLine?    @relation(fields: [stocktakeLineId], references: [id], onDelete: Restrict)
   reverses         StockMovement?    @relation("StockMovementReversal", fields: [reversesId], references: [id], onDelete: Restrict)
   reversedBy       StockMovement?    @relation("StockMovementReversal")
   createdBy        User?             @relation(fields: [createdById], references: [id], onDelete: Restrict)
@@ -1696,4 +1713,142 @@ model ReceivableEntry {
   @@index([invoiceId])
   @@index([paymentId])
   @@map("receivable_entries")
+}
+
+// ============================================================
+// 棚卸
+// ============================================================
+
+enum StocktakeStatus {
+  /// 実棚数を入力している
+  COUNTING
+  PENDING
+  APPROVED
+  CANCELLED
+}
+
+model Stocktake {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  number          String          @unique @db.VarChar(20)
+  warehouseId     String          @map("warehouse_id") @db.Uuid
+  /// 実地棚卸の日。差異は、この日付の入出庫として記録する
+  countDate       DateTime        @map("count_date") @db.Date
+  status          StocktakeStatus @default(COUNTING)
+  notes           String          @default("") @db.VarChar(1000)
+  requestedById   String?         @map("requested_by_id") @db.Uuid
+  approvedById    String?         @map("approved_by_id") @db.Uuid
+  approvedAt      DateTime?       @map("approved_at") @db.Timestamptz(3)
+  rejectionReason String          @default("") @map("rejection_reason") @db.VarChar(500)
+  cancelReason    String          @default("") @map("cancel_reason") @db.VarChar(500)
+  createdById     String?         @map("created_by_id") @db.Uuid
+  version         Int             @default(1)
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  warehouse   Warehouse       @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  requestedBy User?           @relation("StocktakeRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
+  approvedBy  User?           @relation("StocktakeApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
+  createdBy   User?           @relation("StocktakeCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  lines       StocktakeLine[]
+
+  @@index([countDate(sort: Desc)])
+  @@map("stocktakes")
+}
+
+model StocktakeLine {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  stocktakeId     String    @map("stocktake_id") @db.Uuid
+  itemId          String    @map("item_id") @db.Uuid
+  /// 実棚数を入力した時点の、帳簿の在庫数。未入力の間は、一覧に加えた時点の数
+  bookQuantity    Decimal   @map("book_quantity") @db.Decimal(14, 3)
+  /// 未入力は NULL
+  countedQuantity Decimal?  @map("counted_quantity") @db.Decimal(14, 3)
+  /// 差異の理由
+  reason          String    @default("") @db.VarChar(200)
+  countedById     String?   @map("counted_by_id") @db.Uuid
+  countedAt       DateTime? @map("counted_at") @db.Timestamptz(3)
+
+  stocktake Stocktake      @relation(fields: [stocktakeId], references: [id], onDelete: Cascade)
+  item      Item           @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  countedBy User?          @relation(fields: [countedById], references: [id], onDelete: Restrict)
+  movement  StockMovement?
+
+  @@unique([stocktakeId, itemId])
+  @@index([itemId])
+  @@map("stocktake_lines")
+}
+
+// ============================================================
+// 勤怠
+// ============================================================
+
+enum AttendanceType {
+  WORK
+  /// 有給休暇(全日)
+  PAID_LEAVE
+  /// 有給休暇(半日)。残りの半日は勤務する
+  HALF_LEAVE
+  /// 慶弔などの特別休暇
+  SPECIAL_LEAVE
+  ABSENCE
+}
+
+/// 社員の 1 日分の勤怠。退勤が翌日になっても、出勤した日の記録にする
+model AttendanceRecord {
+  id           String         @id @default(uuid(7)) @db.Uuid
+  employeeId   String         @map("employee_id") @db.Uuid
+  workDate     DateTime       @map("work_date") @db.Date
+  type         AttendanceType @default(WORK)
+  clockInAt    DateTime?      @map("clock_in_at") @db.Timestamptz(3)
+  clockOutAt   DateTime?      @map("clock_out_at") @db.Timestamptz(3)
+  breakMinutes Int            @default(0) @map("break_minutes")
+  /// 打刻ではなく、入力や修正をした記録
+  isManual     Boolean        @default(false) @map("is_manual")
+  notes        String         @default("") @db.VarChar(200)
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@unique([employeeId, workDate])
+  @@index([workDate])
+  @@map("attendance_records")
+}
+
+enum AttendanceMonthStatus {
+  OPEN
+  PENDING
+  APPROVED
+}
+
+/// 社員の 1 か月分の申請と承認。集計は、承認した時点の値を残す
+model AttendanceMonth {
+  id               String                @id @default(uuid(7)) @db.Uuid
+  employeeId       String                @map("employee_id") @db.Uuid
+  /// 月の初日
+  month            DateTime              @db.Date
+  status           AttendanceMonthStatus @default(OPEN)
+  workDays         Decimal               @default(0) @map("work_days") @db.Decimal(4, 1)
+  leaveDays        Decimal               @default(0) @map("leave_days") @db.Decimal(4, 1)
+  absenceDays      Int                   @default(0) @map("absence_days")
+  lateCount        Int                   @default(0) @map("late_count")
+  workedMinutes    Int                   @default(0) @map("worked_minutes")
+  overtimeMinutes  Int                   @default(0) @map("overtime_minutes")
+  holidayMinutes   Int                   @default(0) @map("holiday_minutes")
+  lateNightMinutes Int                   @default(0) @map("late_night_minutes")
+  requestedById    String?               @map("requested_by_id") @db.Uuid
+  approvedById     String?               @map("approved_by_id") @db.Uuid
+  approvedAt       DateTime?             @map("approved_at") @db.Timestamptz(3)
+  rejectionReason  String                @default("") @map("rejection_reason") @db.VarChar(500)
+  version          Int                   @default(1)
+  createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  requestedBy User?    @relation("AttendanceRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
+  approvedBy  User?    @relation("AttendanceApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
+
+  @@unique([employeeId, month])
+  @@index([month])
+  @@map("attendance_months")
 }

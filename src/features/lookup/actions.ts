@@ -7,6 +7,7 @@ import type {
   LookupOption,
   SalesCustomerOption,
 } from "@/features/lookup/types";
+import { ITEM_TYPE_LABELS } from "@/features/items/schema";
 import { codeNameKanaFilter } from "@/lib/search-text";
 import { toLineItemOption, toPurchaseItemOption, toSalesCustomerOption } from "@/features/lookup/options";
 import { authorizedAction } from "@/server/authorized";
@@ -43,6 +44,28 @@ export const lookupPayersAction = authorizedAction({
       take: LIMIT,
       select: { id: true, code: true, name: true },
     }),
+});
+
+/** 棚卸で見つかった品目。使用を停止した品目も、現物が残っていれば数える */
+export const lookupStocktakeItemsAction = authorizedAction({
+  permission: "stocktakes.edit",
+  schema,
+  handler: async (_context, { query }): Promise<LookupOption[]> => {
+    const rows = await db.item.findMany({
+      where: query
+        ? {
+            OR: [
+              { code: { contains: query.normalize("NFKC"), mode: "insensitive" } },
+              { name: { contains: query, mode: "insensitive" } },
+            ],
+          }
+        : {},
+      orderBy: [{ type: "desc" }, { code: "asc" }],
+      take: LIMIT,
+      select: { id: true, code: true, name: true, type: true },
+    });
+    return rows.map(({ type, ...row }) => ({ ...row, description: ITEM_TYPE_LABELS[type] }));
+  },
 });
 
 export const lookupSuppliersAction = authorizedAction({
@@ -102,7 +125,7 @@ export const lookupComponentsAction = authorizedAction({
     });
     return rows.map(({ type, ...row }) => ({
       ...row,
-      description: type === "MATERIAL" ? "材料" : "製品",
+      description: ITEM_TYPE_LABELS[type],
     }));
   },
 });

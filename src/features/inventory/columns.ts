@@ -1,6 +1,7 @@
 import type { InventoryRow, MovementRow } from "@/features/inventory/queries";
 import { DEFAULT_ITEM_TYPE_LABELS, MOVEMENT_TYPE_LABELS } from "@/features/inventory/schema";
 import { canViewStockCost } from "@/features/items/access";
+import { ITEM_TYPE_LABELS } from "@/features/items/schema";
 import type { Prisma } from "@/generated/prisma/client";
 import type { Column } from "@/lib/audit";
 import { formatDate } from "@/lib/format";
@@ -11,10 +12,8 @@ type Permissions = ReadonlySet<Permission>;
 const canViewAnyCost = (permissions: Permissions) =>
   canViewStockCost(permissions, "MATERIAL") || canViewStockCost(permissions, "PRODUCT");
 
-const typeLabel = (type: "PRODUCT" | "MATERIAL") => (type === "MATERIAL" ? "材料" : "製品");
-
 export const inventoryColumns = (permissions: Permissions): readonly Column<InventoryRow>[] => [
-  ["種類", (row) => typeLabel(row.type)],
+  ["種類", (row) => ITEM_TYPE_LABELS[row.type]],
   ["コード", (row) => row.code],
   ["品名", (row) => row.name],
   ["単位", (row) => row.unit],
@@ -37,7 +36,7 @@ export const inventoryColumns = (permissions: Permissions): readonly Column<Inve
 export const movementColumns = (permissions: Permissions): readonly Column<MovementRow>[] => [
   ["日付", (row) => formatDate(row.movedOn)],
   ["区分", (row) => MOVEMENT_TYPE_LABELS[row.type] + (row.reversesId ? "(取消)" : "")],
-  ["種類", (row) => typeLabel(row.item.type)],
+  ["種類", (row) => ITEM_TYPE_LABELS[row.item.type]],
   ["コード", (row) => row.item.code],
   ["品名", (row) => row.item.name],
   ["倉庫", (row) => row.warehouse.name],

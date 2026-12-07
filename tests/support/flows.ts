@@ -1,11 +1,20 @@
+import { randomUUID } from "node:crypto";
 import { goodsReceiptSchema } from "@/features/goods-receipts/schema";
 import { createGoodsReceipt } from "@/features/goods-receipts/service";
 import { getPositions } from "@/features/inventory/positions";
+import { adjustStock } from "@/features/inventory/service";
+import { createInvoicesSchema } from "@/features/invoices/schema";
+import { createInvoices } from "@/features/invoices/service";
+import { paymentSchema } from "@/features/payments/schema";
+import { createPayment } from "@/features/payments/service";
 import { productionPlanSchema } from "@/features/production/schema";
 import * as production from "@/features/production/service";
 import * as purchasing from "@/features/purchase-orders/service";
 import { salesOrderSchema } from "@/features/sales-orders/schema";
 import * as orders from "@/features/sales-orders/service";
+import { shipmentSchema } from "@/features/shipments/schema";
+import { createShipment } from "@/features/shipments/service";
+import type { Prisma } from "@/generated/prisma/client";
 import { businessToday } from "@/lib/format";
 import { addCalendarDays } from "@/lib/work-calendar";
 import type { ServiceContext } from "@/server/context";
@@ -19,8 +28,10 @@ export const planner = await contextFor("production");
 export const buyer = await contextFor("purchasing");
 export const warehouse = await contextFor("warehouse");
 export const management = await contextFor("management");
+export const accounting = await contextFor("accounting");
 export const today = businessToday();
 export const materialWarehouse = await db.warehouse.findUniqueOrThrow({ where: { code: "W01" } });
+export const productWarehouse = await db.warehouse.findUniqueOrThrow({ where: { code: "W02" } });
 export const secondWarehouse = await db.warehouse.findUniqueOrThrow({ where: { code: "W03" } });
 
 export const positionOf = async (itemId: string) => (await getPositions(db, { itemIds: [itemId] }))[0]!;
@@ -132,3 +143,75 @@ export async function receive(
     }),
   );
 }
+
+// ---- 出荷から入金まで --------------------------------------
+
+export const stockProduct = async (code: string) =>
+  adjustStock(warehouse, {
+    itemId: (await itemByCode(code)).id,
+    warehouseId: productWarehouse.id,
+    direction: "IN",
+    quantity: "5000",
+    movedOn: today,
+    reason: "結合テストの準備",
+  });
+
+/** ほかのテストと売掛金が混ざらないよう、テストごとに得意先を作る */
+export async function newCustomer(data: Partial<Prisma.CustomerUncheckedCreateInput> = {}) {
+  const base = await customerByCode("C0003");
+  return db.customer.create({
+    data: {
+      ...base,
+      id: undefined,
+      code: `T-${randomUUID().slice(0, 8)}`,
+      creditLimit: null,
+      closingDay: 31,
+      paymentMonthOffset: 1,
+      paymentDay: 31,
+      ...data,
+    },
+  });
+}
+
+export const ship = (order: { orderId: string; lineIds: string[] }, quantities: string[], shippedOn = today) =>
+  createShipment(
+    warehouse,
+    shipmentSchema.parse({
+      salesOrderId: order.orderId,
+      warehouseId: productWarehouse.id,
+      shippedOn,
+      deliveryPlace: "",
+      carrier: "架空運輸",
+      trackingNumber: "",
+      notes: "",
+      lines: order.lineIds.map((salesOrderLineId, index) => ({ salesOrderLineId, quantity: quantities[index] ?? "" })),
+    }),
+  );
+
+export const bill = async (customerId: string, closingDate: string) =>
+  (
+    await createInvoices(
+      accounting,
+      createInvoicesSchema.parse({ issueDate: today, notes: "", targets: [{ customerId, closingDate }] }),
+    )
+  )[0]!.id;
+
+export const pay = (
+  customerId: string,
+  amount: string,
+  allocations: [invoiceId: string, amount: string][],
+  feeAmount = "",
+) =>
+  createPayment(
+    accounting,
+    paymentSchema.parse({
+      customerId,
+      receivedOn: today,
+      method: "TRANSFER",
+      amount,
+      feeAmount,
+      payerName: "",
+      notes: "",
+      allocations: allocations.map(([invoiceId, value]) => ({ invoiceId, amount: value })),
+    }),
+  );

@@ -8,6 +8,7 @@ import { PRODUCTION_STATUS } from "@/features/production/schema";
 import { PURCHASE_ORDER_STATUS } from "@/features/purchase-orders/schema";
 import { saleTypeLabel } from "@/features/sales/columns";
 import { SHIPMENT_STATUS, shipmentStatusOf } from "@/features/shipments/schema";
+import { STOCKTAKE_STATUS } from "@/features/stocktakes/schema";
 import type { Prisma } from "@/generated/prisma/client";
 import type { ItemType } from "@/generated/prisma/enums";
 import { businessToday, formatDate, formatYen } from "@/lib/format";
@@ -257,6 +258,29 @@ const SOURCES: SearchSource[] = [
     },
   },
   {
+    label: "棚卸",
+    permission: "stocktakes.view",
+    find: async (query) => {
+      const rows = await db.stocktake.findMany({
+        where: {
+          OR: [
+            { number: { contains: query.normalize("NFKC"), mode: "insensitive" } },
+            { warehouse: { name: { contains: query, mode: "insensitive" } } },
+          ],
+        },
+        orderBy: { number: "desc" },
+        take,
+        include: { warehouse: true },
+      });
+      return rows.map((row) => ({
+        id: row.id,
+        title: `${row.number} ${row.warehouse.name}`,
+        description: `${formatDate(row.countDate)} / ${STOCKTAKE_STATUS[row.status].label}`,
+        href: `/stocktakes/${row.id}`,
+      }));
+    },
+  },
+  {
     label: "得意先",
     permission: "customers.view",
     find: async (query) =>
@@ -350,7 +374,7 @@ export const searchAction = authorizedAction({
   handler: async ({ actor }, { query }): Promise<SearchGroup[]> => {
     const screens = visibleNavigation(actor.permissions)
       .flatMap((group) => group.items.map((item) => ({ ...item, group: group.label })))
-      .filter((item) => !item.upcoming && `${item.group} ${item.label}`.includes(query))
+      .filter((item) => `${item.group} ${item.label}`.includes(query))
       .slice(0, take)
       .map((item) => ({
         id: item.href,

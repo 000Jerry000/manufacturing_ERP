@@ -89,7 +89,7 @@ const statuses = Object.keys(PURCHASE_ORDER_STATUS) as PurchaseOrderStatus[];
 
 export const purchaseOrderListSchema = z.object({
   q: listParams.text,
-  status: listParams.choice(["ALL", ...statuses] as ["ALL", ...PurchaseOrderStatus[]], "ALL"),
+  status: listParams.choice(["ALL", "LATE", ...statuses] as ["ALL", "LATE", ...PurchaseOrderStatus[]], "ALL"),
   type: listParams.choice(["ALL", "MATERIAL", "SUBCONTRACT"], "ALL"),
   dueFrom: listParams.date,
   dueTo: listParams.date,

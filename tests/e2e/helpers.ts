@@ -17,6 +17,8 @@ export async function pick(page: Page, label: string, query: string, option: Reg
   await page.getByRole("combobox", { name: label }).click();
   await page.getByPlaceholder("コードや名称で検索").fill(query);
   await page.getByRole("option", { name: option }).click();
+  // 続けて別の欄を開くときに、閉じかけの候補と取り違えないようにする
+  await expect(page.getByPlaceholder("コードや名称で検索")).toHaveCount(0);
 }
 
 export async function choose(page: Page, label: string, option: string) {
@@ -24,10 +26,22 @@ export async function choose(page: Page, label: string, option: string) {
   await page.getByRole("option", { name: option, exact: true }).click();
 }
 
-/** 利用者を切り替える */
+type Cookies = Awaited<ReturnType<ReturnType<Page["context"]>["cookies"]>>;
+const sessions = new Map<string, Cookies>();
+
+/** 利用者を切り替える。ログインの試行回数の制限にかからないよう、2 回目からは同じセッションを使う */
 export async function loginAs(page: Page, account: string, password: string) {
-  await page.context().clearCookies();
+  const context = page.context();
+  await context.clearCookies();
+  const cookies = sessions.get(account);
+  if (cookies) {
+    await context.addCookies(cookies);
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: /お疲れさまです/ })).toBeVisible();
+    return;
+  }
   await login(page, `${account}@arctech.example`, password);
+  sessions.set(account, await context.cookies());
 }
 
 /** 今日から days 日後の日付(日本時間) */

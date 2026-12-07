@@ -1,12 +1,6 @@
 import type { Permission } from "@/lib/permissions";
 
-export type NavItem = {
-  label: string;
-  href: string;
-  permission: Permission;
-  /** 開発フェーズ未到達の画面。メニューには「準備中」と表示し、リンクにはしない */
-  upcoming?: true;
-};
+export type NavItem = { label: string; href: string; permission: Permission };
 
 export type NavGroupKey =
   | "sales"
@@ -57,7 +51,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     label: "在庫管理",
     items: [
       { label: "在庫照会", href: "/inventory", permission: "inventory.view" },
-      { label: "棚卸", href: "/stocktakes", permission: "stocktakes.view", upcoming: true },
+      { label: "棚卸", href: "/stocktakes", permission: "stocktakes.view" },
     ],
   },
   {
@@ -72,7 +66,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     key: "hr",
     label: "人事・勤怠",
     items: [
-      { label: "勤怠", href: "/attendance", permission: "attendance.view", upcoming: true },
+      { label: "勤怠", href: "/attendance", permission: "attendance.view" },
       { label: "社員", href: "/employees", permission: "employees.view" },
     ],
   },
@@ -91,7 +85,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
   {
     key: "analysis",
     label: "経営分析",
-    items: [{ label: "レポート", href: "/reports", permission: "reports.view", upcoming: true }],
+    items: [{ label: "レポート", href: "/reports", permission: "reports.view" }],
   },
   {
     key: "system",

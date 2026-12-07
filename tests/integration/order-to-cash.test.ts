@@ -1,7 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { adjustStock } from "@/features/inventory/service";
 import { getReceivableLedger, listBillingTargets, listReceivables } from "@/features/invoices/queries";
-import { createInvoicesSchema } from "@/features/invoices/schema";
 import * as invoices from "@/features/invoices/service";
 import { allocatePaymentSchema, paymentSchema } from "@/features/payments/schema";
 import * as payments from "@/features/payments/service";
@@ -9,21 +7,29 @@ import { getCreditStatus } from "@/features/sales-orders/credit";
 import { closeSalesOrder } from "@/features/sales-orders/service";
 import { SCRAP, salesDiscountSchema, salesReturnSchema } from "@/features/sales/schema";
 import * as salesService from "@/features/sales/service";
-import { shipmentSchema } from "@/features/shipments/schema";
 import * as shipments from "@/features/shipments/service";
-import type { Prisma } from "@/generated/prisma/client";
 import { toIsoDate } from "@/lib/format";
 import { sum } from "@/lib/money";
 import { latestClosingDate, paymentDueDate } from "@/lib/payment-terms";
 import { addCalendarDays } from "@/lib/work-calendar";
 import { db } from "@/server/db";
-import { contextFor, customerByCode, itemByCode } from "../support/actors";
-import { confirmSalesOrder, positionOf, sales, today, warehouse } from "../support/flows";
+import {
+  accounting,
+  bill,
+  confirmSalesOrder,
+  newCustomer,
+  pay,
+  positionOf,
+  productWarehouse,
+  sales,
+  ship,
+  stockProduct,
+  today,
+  warehouse,
+} from "../support/flows";
 
 afterAll(() => db.$disconnect());
 
-const accounting = await contextFor("accounting");
-const productWarehouse = await db.warehouse.findUniqueOrThrow({ where: { code: "W02" } });
 // どの得意先にも出荷できる製品
 const [FIRST, SECOND] = ["P00019", "P00020"] as const;
 /** 直前の月末締めと、その期間に入る日 */
@@ -31,35 +37,8 @@ const closing = latestClosingDate(today, 31);
 const inPeriod = addCalendarDays(closing, -5);
 
 beforeAll(async () => {
-  for (const code of [FIRST, SECOND]) {
-    await adjustStock(warehouse, {
-      itemId: (await itemByCode(code)).id,
-      warehouseId: productWarehouse.id,
-      direction: "IN",
-      quantity: "5000",
-      movedOn: today,
-      reason: "結合テストの準備",
-    });
-  }
+  for (const code of [FIRST, SECOND]) await stockProduct(code);
 });
-
-let sequence = 0;
-/** ほかのテストと売掛金が混ざらないよう、テストごとに得意先を作る */
-async function newCustomer(data: Partial<Prisma.CustomerUncheckedCreateInput> = {}) {
-  const base = await customerByCode("C0003");
-  return db.customer.create({
-    data: {
-      ...base,
-      id: undefined,
-      code: `CASH-${++sequence}`,
-      creditLimit: null,
-      closingDay: 31,
-      paymentMonthOffset: 1,
-      paymentDay: 31,
-      ...data,
-    },
-  });
-}
 
 const versionOf = async (table: "shipment" | "invoice" | "payment" | "salesOrder", id: string) => {
   const row = await (db[table] as typeof db.shipment).findUniqueOrThrow({ where: { id } });
@@ -70,55 +49,12 @@ const salesOf = (shipmentId: string) =>
   db.sale.findMany({ where: { shipmentId }, orderBy: { id: "asc" }, include: { lines: { orderBy: { lineNumber: "asc" } } } });
 const invoiceOf = (id: string) => db.invoice.findUniqueOrThrow({ where: { id }, include: { taxes: true } });
 
-const ship = (order: { orderId: string; lineIds: string[] }, quantities: string[], shippedOn = today) =>
-  shipments.createShipment(
-    warehouse,
-    shipmentSchema.parse({
-      salesOrderId: order.orderId,
-      warehouseId: productWarehouse.id,
-      shippedOn,
-      deliveryPlace: "",
-      carrier: "架空運輸",
-      trackingNumber: "",
-      notes: "",
-      lines: order.lineIds.map((salesOrderLineId, index) => ({ salesOrderLineId, quantity: quantities[index] ?? "" })),
-    }),
-  );
-
 /** 期間内に、指定した金額(税抜)の売上を 1 件計上する */
 async function postedSale(customerId: string, unitPrice: string, quantity = "1") {
   const order = await confirmSalesOrder(customerId, [{ product: FIRST, quantity, unitPrice }], addCalendarDays(inPeriod, -10));
   const shipment = await ship(order, [quantity], inPeriod);
   return { order, shipment, sale: (await salesOf(shipment.id))[0]! };
 }
-
-const bill = async (customerId: string, closingDate = closing) =>
-  (
-    await invoices.createInvoices(
-      accounting,
-      createInvoicesSchema.parse({ issueDate: today, notes: "", targets: [{ customerId, closingDate }] }),
-    )
-  )[0]!.id;
-
-const pay = (
-  customerId: string,
-  amount: string,
-  allocations: [invoiceId: string, amount: string][],
-  feeAmount = "",
-) =>
-  payments.createPayment(
-    accounting,
-    paymentSchema.parse({
-      customerId,
-      receivedOn: today,
-      method: "TRANSFER",
-      amount,
-      feeAmount,
-      payerName: "",
-      notes: "",
-      allocations: allocations.map(([invoiceId, value]) => ({ invoiceId, amount: value })),
-    }),
-  );
 
 /** 売掛金の残高が、台帳・請求・入金のどこから求めても同じになる */
 async function expectReceivable(customerId: string, expected: string) {
@@ -293,7 +229,7 @@ describe("検収・返品・値引", () => {
   it("売上と売掛金の台帳は、SQL でも変更・削除できない", async () => {
     const customer = await newCustomer();
     const { sale } = await postedSale(customer.id, "1000");
-    await bill(customer.id);
+    await bill(customer.id, closing);
     await expect(db.sale.update({ where: { id: sale.id }, data: { amount: 1 } })).rejects.toThrow();
     await expect(db.saleLine.deleteMany({ where: { saleId: sale.id } })).rejects.toThrow();
     await expect(db.receivableEntry.deleteMany({ where: { customerId: customer.id } })).rejects.toThrow();
@@ -320,7 +256,7 @@ describe("請求", () => {
     expect(target).toMatchObject({ closingDate: closing, saleCount: isSameDay ? 5 : 4 });
     if (isSameDay) return;
 
-    const id = await bill(customer.id);
+    const id = await bill(customer.id, closing);
     const invoice = await invoiceOf(id);
     expect(String(invoice.subtotal)).toBe("1335");
     expect(
@@ -334,7 +270,7 @@ describe("請求", () => {
     expect(toIsoDate(invoice.dueDate)).toBe(paymentDueDate(closing, customer));
     await expectReceivable(customer.id, "1448");
     expect((await listBillingTargets(today)).some((row) => row.customerId === customer.id)).toBe(false);
-    await expect(bill(customer.id)).rejects.toThrow("締めの請求");
+    await expect(bill(customer.id, closing)).rejects.toThrow("締めの請求");
     const credit = await getCreditStatus(db, customer.id);
     expect([credit.receivable, credit.unbilled, credit.used].map(String)).toEqual(["1448", "5500", "6948"]);
   });
@@ -346,7 +282,7 @@ describe("請求", () => {
 
     const returned = await newCustomer();
     const { sale } = await postedSale(returned.id, "1000");
-    await bill(returned.id);
+    await bill(returned.id, closing);
     await salesService.createSalesReturn(
       accounting,
       salesReturnSchema.parse({
@@ -366,13 +302,13 @@ describe("請求", () => {
   it("請求した売上は取り消せず、請求を取り消すと作り直せる", async () => {
     const customer = await newCustomer();
     const { shipment, sale } = await postedSale(customer.id, "1000");
-    const id = await bill(customer.id);
+    const id = await bill(customer.id, closing);
     await expect(shipments.cancelShipment(warehouse, await versionOf("shipment", shipment.id), "誤り")).rejects.toThrow(
       "請求を取り消すか、返品・値引を登録してください",
     );
     await invoices.cancelInvoice(accounting, await versionOf("invoice", id), "単価の誤り");
     await expectReceivable(customer.id, "0");
-    const recreated = await bill(customer.id);
+    const recreated = await bill(customer.id, closing);
     await expectReceivable(customer.id, "1100");
     // 取り消した請求の内容も残る
     expect(await db.invoiceSale.findMany({ where: { saleId: sale.id }, orderBy: { isActive: "asc" } })).toMatchObject([
@@ -390,7 +326,7 @@ describe("請求", () => {
     await postedSale(customer.id, "2000");
     const target = await versionOf("shipment", shipment.id);
     const [billed, cancelled] = await Promise.allSettled([
-      bill(customer.id),
+      bill(customer.id, closing),
       shipments.cancelShipment(warehouse, target, "誤り"),
     ]);
     expect(billed.status).toBe("fulfilled");
@@ -411,7 +347,7 @@ describe("入金", () => {
     );
     await ship(older, ["1"], addCalendarDays(previous, -3));
     const first = await bill(customer.id, previous);
-    const second = await bill(customer.id);
+    const second = await bill(customer.id, closing);
     expect(String((await invoiceOf(second)).carriedOver)).toBe("5500");
     await expectReceivable(customer.id, "16500");
 
@@ -435,7 +371,7 @@ describe("入金", () => {
   it("多い入金は未消込として残し、あとから消し込める", async () => {
     const customer = await newCustomer();
     await postedSale(customer.id, "1000");
-    const id = await bill(customer.id);
+    const id = await bill(customer.id, closing);
     const { id: paymentId } = await pay(customer.id, "3000", []);
     await expectReceivable(customer.id, "-1900");
     const allocate = async (amount: string) =>
@@ -453,7 +389,7 @@ describe("入金", () => {
   it("ほかの得意先の請求には消し込めず、入金額を超える消込はできない", async () => {
     const [customer, other] = [await newCustomer(), await newCustomer()];
     await postedSale(customer.id, "1000");
-    const id = await bill(customer.id);
+    const id = await bill(customer.id, closing);
     await expect(pay(other.id, "1100", [[id, "1100"]])).rejects.toThrow("請求の内容が変更されています");
     const input = {
       customerId: customer.id,
@@ -474,7 +410,7 @@ describe("入金", () => {
   it("同じ請求への入金が重なっても、二重に消し込まない", async () => {
     const customer = await newCustomer();
     await postedSale(customer.id, "1000");
-    const id = await bill(customer.id);
+    const id = await bill(customer.id, closing);
     const results = await Promise.allSettled([1, 2, 3].map(() => pay(customer.id, "1100", [[id, "1100"]])));
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
     await expectReceivable(customer.id, "0");

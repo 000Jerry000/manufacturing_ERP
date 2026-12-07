@@ -52,6 +52,9 @@ async function seedCompany() {
       bankAccountNumber: "0012345",
       bankAccountHolder: "カ)アークテックセイサクショ",
       fiscalYearStartMonth: 4,
+      workStartTime: "08:30",
+      workEndTime: "17:30",
+      breakMinutes: 60,
     },
   });
 }

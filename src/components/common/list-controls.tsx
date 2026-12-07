@@ -24,10 +24,11 @@ type FilterBarProps = {
   state: ListState;
   /** 検索しても引き継ぐ項目(並び順・表示件数) */
   keep: string[];
+  submitLabel?: string;
   children: ReactNode;
 };
 
-export function FilterBar({ pathname, state, keep, children }: FilterBarProps) {
+export function FilterBar({ pathname, state, keep, submitLabel = "検索", children }: FilterBarProps) {
   return (
     <Form
       // 「条件をクリア」などで URL が変わったとき、入力欄を URL の内容に戻す
@@ -42,7 +43,7 @@ export function FilterBar({ pathname, state, keep, children }: FilterBarProps) {
       <div className="flex gap-2">
         <Button type="submit">
           <Search />
-          検索
+          {submitLabel}
         </Button>
         <Button variant="ghost" asChild>
           <Link href={pathname}>条件をクリア</Link>

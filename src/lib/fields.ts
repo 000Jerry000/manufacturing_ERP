@@ -160,10 +160,13 @@ export const filterOptionsOf = <K extends string>(labels: Record<K, string>) => 
   ...optionsOf(labels),
 ];
 
-/** 状態の定義({ 値: { label } })から、絞り込みの選択肢を作る */
-export const statusFilterOptions = (statuses: Record<string, { label: string }>) => [
+/** 状態の定義({ 値: { label } })から、絞り込みの選択肢を作る。extra は、状態を組み合わせた条件 */
+export const statusFilterOptions = (
+  statuses: Record<string, { label: string }>,
+  extra: Record<string, { label: string }> = {},
+) => [
   { value: "ALL", label: "すべて" },
-  ...Object.entries(statuses).map(([value, { label }]) => ({ value, label })),
+  ...Object.entries({ ...extra, ...statuses }).map(([value, { label }]) => ({ value, label })),
 ];
 
 export const enumOf = <K extends string>(labels: Record<K, string>, label: string) =>

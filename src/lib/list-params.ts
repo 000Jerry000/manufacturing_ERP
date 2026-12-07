@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { businessToday } from "@/lib/format";
 
 export type RawSearchParams = Record<string, string | string[] | undefined>;
 
@@ -19,6 +20,15 @@ export const listParams = {
       .default(PAGE_SIZES[0]),
   ),
   date: z.preprocess(first, z.iso.date().or(z.literal("")).catch("").default("")),
+  /** 「YYYY-MM」。指定がなければ今月 */
+  month: z.preprocess(
+    first,
+    z
+      .string()
+      .regex(/^20\d{2}-(0[1-9]|1[0-2])$/)
+      .catch(() => businessToday().slice(0, 7))
+      .default(() => businessToday().slice(0, 7)),
+  ),
   /** 関連データの ID。「ALL」は絞り込みなし */
   id: z.preprocess(first, z.uuid().or(z.literal("ALL")).catch("ALL").default("ALL")),
   direction: (fallback: "asc" | "desc") =>

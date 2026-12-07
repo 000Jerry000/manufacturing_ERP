@@ -14,6 +14,7 @@ import {
 } from "@/features/inventory/queries";
 import { StockActions } from "@/features/inventory/stock-actions";
 import { canViewStockCost } from "@/features/items/access";
+import { ITEM_TYPE_LABELS } from "@/features/items/schema";
 import { businessToday, formatDate, formatDecimal, formatYen } from "@/lib/format";
 import { findByRouteId } from "@/lib/route-params";
 import { requirePermission } from "@/server/auth/session";
@@ -77,7 +78,7 @@ export default async function InventoryItemPage({ params }: PageProps<"/inventor
             title="品目"
             items={[
               [
-                isMaterial ? "材料" : "製品",
+                ITEM_TYPE_LABELS[item.type],
                 <RelatedLink
                   key="item"
                   href={`/${isMaterial ? "materials" : "products"}/${item.id}`}

@@ -63,7 +63,7 @@ const statuses = Object.keys(PRODUCTION_STATUS) as ProductionOrderStatus[];
 
 export const productionListSchema = z.object({
   q: listParams.text,
-  status: listParams.choice(["OPEN", "ALL", ...statuses] as ["OPEN", "ALL", ...ProductionOrderStatus[]], "OPEN"),
+  status: listParams.choice(["OPEN", "LATE", "ALL", ...statuses] as ["OPEN", "LATE", "ALL", ...ProductionOrderStatus[]], "OPEN"),
   dueFrom: listParams.date,
   dueTo: listParams.date,
   sort: listParams.choice(["number", "plannedStart", "dueDate"], "plannedStart"),

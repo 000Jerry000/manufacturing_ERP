@@ -59,6 +59,20 @@ export const toIsoDate = (value: Date) => value.toISOString().slice(0, 10);
 /** 「YYYY-MM-DD」を DATE 型の列に保存する値にする */
 export const fromIsoDate = (isoDate: string) => new Date(`${isoDate}T00:00:00Z`);
 
+const timeFormat = new Intl.DateTimeFormat("ja-JP", {
+  timeZone: BUSINESS_TIME_ZONE,
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/** 09:30 */
+export const formatTime = (value: Date) => timeFormat.format(value);
+
+/** 分を「8:15」(8 時間 15 分)にする */
+export const formatMinutes = (minutes: number) =>
+  `${formatCount(Math.floor(minutes / 60))}:${String(minutes % 60).padStart(2, "0")}`;
+
 /** DATE 型の値を「2026/12/07」で表示する */
 export const formatDate = (value: Date) => toIsoDate(value).replaceAll("-", "/");
 

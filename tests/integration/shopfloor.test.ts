@@ -20,6 +20,7 @@ import {
   materialWarehouse,
   planTarget,
   planner,
+  productWarehouse,
   positionOf,
   receiptTarget,
   receive,
@@ -31,7 +32,6 @@ import {
 afterAll(() => db.$disconnect());
 
 const worker = await contextFor("worker");
-const productWarehouse = await db.warehouse.findUniqueOrThrow({ where: { code: "W02" } });
 
 const orderOf = (id: string) =>
   db.productionOrder.findUniqueOrThrow({

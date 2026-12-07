@@ -174,4 +174,8 @@ export const ROLE_DEFAULTS: Record<RoleCode, RoleDefault> = {
   },
 };
 
+/** 参照できる画面だけにリンクを付ける */
+export const hrefIf = (permissions: ReadonlySet<Permission>, permission: Permission, href: string) =>
+  permissions.has(permission) ? href : undefined;
+
 export const ROLE_CODES = Object.keys(ROLE_DEFAULTS) as RoleCode[];
