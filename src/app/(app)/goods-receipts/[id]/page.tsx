@@ -10,6 +10,7 @@ import { StatusBadge } from "@/components/common/status-badge";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { cancelGoodsReceiptAction } from "@/features/goods-receipts/actions";
 import { getGoodsReceipt } from "@/features/goods-receipts/queries";
+import { listInspectionsOf } from "@/features/inspections/queries";
 import { canViewMaterialCost } from "@/features/items/access";
 import { formatDate, formatDateTime, formatDecimal, formatYen } from "@/lib/format";
 import { findByRouteId } from "@/lib/route-params";
@@ -21,6 +22,8 @@ export default async function GoodsReceiptDetailPage({ params }: PageProps<"/goo
   const { permissions } = await requirePermission("goodsReceipts.view");
   const receipt = await findByRouteId(params, getGoodsReceipt);
   const showPrice = canViewMaterialCost(permissions);
+  const showInspection = permissions.has("inspections.view");
+  const inspections = showInspection ? await listInspectionsOf({ goodsReceiptId: receipt.id }) : [];
 
   return (
     <>
@@ -149,13 +152,24 @@ export default async function GoodsReceiptDetailPage({ params }: PageProps<"/goo
             ),
           },
           { label: "返品の理由", value: (line) => line.rejectReason || "–" },
+          showInspection && {
+            label: "受入検査",
+            value: (line) =>
+              inspections
+                .filter((row) => row.goodsReceiptLineId === line.id && row.status !== "CANCELLED")
+                .map((row) => (
+                  <RelatedLink key={row.id} href={`/inspections/${row.id}`} allowed>
+                    {row.number}
+                  </RelatedLink>
+                )),
+          },
           showPrice && { label: "単価", align: "right", value: (line) => formatDecimal(line.unitPrice) },
           showPrice && { label: "金額", align: "right", value: (line) => formatYen(line.amount) },
         ]}
         footer={
           showPrice && (
             <TableRow className="hover:bg-transparent">
-              <TableCell colSpan={7} className="text-right font-normal text-muted-foreground">
+              <TableCell colSpan={showInspection ? 8 : 7} className="text-right font-normal text-muted-foreground">
                 合計(税抜)
               </TableCell>
               <TableCell className="text-right font-bold tabular-nums">{formatYen(receipt.amount)}</TableCell>

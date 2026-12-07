@@ -128,7 +128,7 @@ function PermissionMatrix({ role, canEdit }: { role: RoleRow; canEdit: boolean }
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead className="w-40">業務</TableHead>
+            <TableHead className="w-40 min-w-40">業務</TableHead>
             <TableHead>機能</TableHead>
             {ACTIONS.map((action) => (
               <TableHead key={action} className="w-28 text-center">

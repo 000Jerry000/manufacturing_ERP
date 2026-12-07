@@ -14,6 +14,8 @@ export type LockableTable =
   | "production_orders"
   | "purchase_orders"
   | "goods_receipts"
+  | "work_logs"
+  | "inspections"
   | "warehouses";
 
 /**

@@ -73,8 +73,8 @@ export function GoodsReceiptForm({ defaultValues, lines, warehouses, isSubcontra
               <TableHead>納期</TableHead>
               <TableHead className="text-right">発注数</TableHead>
               <TableHead className="text-right">発注残</TableHead>
-              <TableHead className="w-32">納品数</TableHead>
-              <TableHead className="w-32">うち返品</TableHead>
+              <TableHead className="w-32 min-w-32">納品数</TableHead>
+              <TableHead className="w-32 min-w-32">うち返品</TableHead>
               <TableHead className="min-w-52">返品の理由</TableHead>
             </TableRow>
           </TableHeader>

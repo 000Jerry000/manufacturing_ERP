@@ -1,5 +1,7 @@
 "use server";
 
+import { materialMovementSchema } from "@/features/production/material-schema";
+import { moveMaterials } from "@/features/production/materials";
 import {
   fromStockSchema,
   productionPlanSchema,
@@ -43,6 +45,19 @@ export const cancelProductionOrderAction = authorizedMutation({
   permission: "productionPlans.edit",
   schema: reasonInput,
   handler: (context, { reason, ...target }) => service.cancelProductionOrder(context, target, reason),
+});
+
+export const abortProductionOrderAction = authorizedMutation({
+  permission: "productionOrders.approve",
+  schema: reasonInput,
+  handler: (context, { reason, ...target }) => service.abortProductionOrder(context, target, reason),
+});
+
+/** 部材は、現場の作業者と倉庫のどちらも出し入れできる */
+export const moveMaterialsAction = authorizedMutation({
+  permission: ["workLogs.edit", "inventory.edit"],
+  schema: materialMovementSchema,
+  handler: moveMaterials,
 });
 
 export const setLineFromStockAction = authorizedMutation({

@@ -31,6 +31,8 @@ export const AUDIT_ENTITIES = {
   productionOrder: "生産計画・製造指示",
   purchaseOrder: "発注",
   goodsReceipt: "入荷",
+  workLog: "作業実績",
+  inspection: "品質検査",
   warehouse: "倉庫",
   stock: "在庫",
   companySetting: "自社情報",

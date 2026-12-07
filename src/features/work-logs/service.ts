@@ -1,0 +1,346 @@
+import "server-only";
+import { fitsUnit } from "@/features/items/schema";
+import { timeCost } from "@/features/production/cost";
+import {
+  applyProgress,
+  completeOperation as completeOperationIn,
+  inputQuantityOf,
+  loadProductionForUpdate,
+} from "@/features/production/progress";
+import { productionLabel } from "@/features/production/service";
+import { workLogInclude } from "@/features/work-logs/queries";
+import { workLogColumns } from "@/features/work-logs/columns";
+import {
+  type FinishWorkInput,
+  MAX_WORK_MINUTES,
+  WORK_TYPE_LABELS,
+  type WorkLogInput,
+} from "@/features/work-logs/schema";
+import type { Prisma } from "@/generated/prisma/client";
+import type { WorkType } from "@/generated/prisma/enums";
+import { describe, diffDescriptions } from "@/lib/audit";
+import { businessToday, formatDateTime, fromIsoDate, toIsoDate } from "@/lib/format";
+import { Decimal, toDecimal } from "@/lib/money";
+import { assertStatus } from "@/server/approvals";
+import { writeAudit } from "@/server/audit";
+import { BusinessError, type ServiceContext, nowOf } from "@/server/context";
+import { db, isUniqueViolation } from "@/server/db";
+import { auditStatusChange } from "@/server/documents";
+import { lockRow } from "@/server/locks";
+
+/**
+ * 作業実績。製造指示 → 作業実績の順にロックする。
+ * 工程の良品数・不良数・状態は、必ず applyProgress を通して変える。
+ */
+
+/** ほかの社員の実績を扱えるのは、工程を管理する人だけ */
+const canManageOthers = (context: ServiceContext) =>
+  context.actor === null || context.actor.permissions.has("processes.edit");
+
+async function resolveEmployee(tx: Prisma.TransactionClient, context: ServiceContext, employeeId: string | null) {
+  const own = context.actor
+    ? await tx.user.findUnique({ where: { id: context.actor.id }, select: { employeeId: true } })
+    : null;
+  const id = employeeId ?? own?.employeeId;
+  if (!id) {
+    throw new BusinessError(
+      "ログイン中の利用者に社員がひも付いていないため、作業を記録できません。システム管理者に設定を依頼してください。",
+    );
+  }
+  if (id !== own?.employeeId && !canManageOthers(context)) {
+    const message = "ほかの社員の作業は登録できません。";
+    throw new BusinessError(message, { employeeId: message });
+  }
+  const employee = await tx.employee.findUniqueOrThrow({ where: { id } });
+  if (employee.retirementDate && employee.retirementDate < fromIsoDate(businessToday(nowOf(context)))) {
+    const message = "在籍中の社員を選択してください。";
+    throw new BusinessError(message, { employeeId: message });
+  }
+  return employee;
+}
+
+async function loadOperation(tx: Prisma.TransactionClient, operationId: string) {
+  const found = await tx.productionOrderOperation.findUnique({ where: { id: operationId } });
+  if (!found) throw new BusinessError("対象の工程が見つかりません。画面を再読み込みしてください。");
+  const order = await loadProductionForUpdate(tx, found.productionOrderId);
+  const operation = order.operations.find((row) => row.id === operationId)!;
+  if (operation.isOutsourced) throw new BusinessError("外注する工程の実績は、入荷として登録してください。");
+  assertStatus(
+    order.status,
+    ["RELEASED", "IN_PROGRESS", "INSPECTION"],
+    "製造指示を発行してから完成するまでの間だけ、作業を登録できます。",
+  );
+  return { order, operation };
+}
+
+const alreadyWorking = (name: string) =>
+  new BusinessError(`${name}さんには、作業中の記録があります。先に終了してください。`);
+
+/** 作業を始めた時刻を記録する */
+export async function startWork(context: ServiceContext, input: { operationId: string; workType: WorkType }) {
+  let name = "";
+  return db
+    .$transaction(async (tx) => {
+      const { order, operation } = await loadOperation(tx, input.operationId);
+      if (operation.status === "COMPLETED") throw new BusinessError("この工程は完了しています。");
+      const employee = await resolveEmployee(tx, context, null);
+      name = employee.name;
+      const remaining = inputQuantityOf(order, operation.id)
+        .sub(toDecimal(operation.goodQuantity))
+        .sub(toDecimal(operation.defectQuantity));
+      // 段取りは、前の工程から物が届く前に始められる
+      if (input.workType === "RUN" && remaining.lte(0)) {
+        throw new BusinessError("加工する物がまだ届いていません。前の工程の実績を確認してください。");
+      }
+      const running = await tx.workLog.findFirst({
+        where: { employeeId: employee.id, minutes: null, cancelledAt: null },
+      });
+      if (running) throw alreadyWorking(employee.name);
+      const now = nowOf(context);
+      const log = await tx.workLog.create({
+        data: {
+          operationId: operation.id,
+          employeeId: employee.id,
+          workType: input.workType,
+          workDate: fromIsoDate(businessToday(now)),
+          startedAt: now,
+          laborRate: operation.laborRate,
+          overheadRate: operation.overheadRate,
+          createdById: context.actor?.id,
+          createdAt: context.now,
+        },
+      });
+      await applyProgress(tx, context, order.id, {
+        operationId: operation.id,
+        good: 0,
+        defect: 0,
+        status: "IN_PROGRESS",
+      });
+      return { id: log.id, version: log.version };
+    })
+    .catch((error: unknown) => {
+      // 2 つの画面から同時に始めた場合
+      if (isUniqueViolation(error)) throw alreadyWorking(name);
+      throw error;
+    });
+}
+
+type WorkResult = Pick<
+  WorkLogInput,
+  "goodQuantity" | "defectQuantity" | "defectType" | "notes" | "complete"
+> & { minutes: number };
+
+/** 時間と出来高を確定し、工程の進み具合と原価に反映する */
+async function postResult(
+  tx: Prisma.TransactionClient,
+  context: ServiceContext,
+  logId: string,
+  { order, operation }: Awaited<ReturnType<typeof loadOperation>>,
+  result: WorkResult,
+) {
+  for (const field of ["goodQuantity", "defectQuantity"] as const) {
+    if (!fitsUnit(result[field], order.item.unit)) {
+      const message = `${order.item.unit}単位の整数で入力してください`;
+      throw new BusinessError(message, { [field]: message });
+    }
+  }
+  const hasQuantity = result.goodQuantity !== "0" || result.defectQuantity !== "0";
+  if (operation.status === "COMPLETED" && hasQuantity) {
+    throw new BusinessError("完了した工程には、時間だけを追加できます。数量を直すときは、工程の完了を取り消してください。");
+  }
+  const cost = (rate: Prisma.Decimal) =>
+    timeCost(result.minutes, rate).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toString();
+  const log = await tx.workLog.update({
+    where: { id: logId },
+    data: {
+      minutes: result.minutes,
+      goodQuantity: result.goodQuantity,
+      defectQuantity: result.defectQuantity,
+      defectType: result.defectQuantity === "0" ? null : result.defectType,
+      laborCost: cost(operation.laborRate),
+      overheadCost: cost(operation.overheadRate),
+      notes: result.notes,
+      version: { increment: 1 },
+    },
+    include: workLogInclude,
+  });
+  await applyProgress(tx, context, order.id, {
+    operationId: operation.id,
+    good: result.goodQuantity,
+    defect: result.defectQuantity,
+    status: operation.status === "COMPLETED" ? "COMPLETED" : "IN_PROGRESS",
+  });
+  await writeAudit(tx, context, {
+    action: "CREATE",
+    entityType: "workLog",
+    entityId: log.id,
+    entityLabel: workLabel(log),
+    summary: `作業実績「${workLabel(log)}」を登録しました`,
+    changes: diffDescriptions({}, describe(workLogColumns(false), log)),
+  });
+  if (result.complete) await completeAndAudit(tx, context, order.id, operation.id);
+}
+
+const workLabel = (log: {
+  employee: { name: string };
+  operation: { process: { name: string }; productionOrder: { number: string } };
+}) => `${log.operation.productionOrder.number} ${log.operation.process.name} ${log.employee.name}`;
+
+export async function finishWork(context: ServiceContext, input: FinishWorkInput) {
+  await db.$transaction(async (tx) => {
+    const found = await tx.workLog.findUnique({ where: { id: input.id } });
+    if (!found) throw new BusinessError("対象の作業が見つかりません。");
+    const target = await loadOperation(tx, found.operationId);
+    await lockRow(tx, "work_logs", input.id, input.version);
+    const log = await tx.workLog.findUniqueOrThrow({ where: { id: input.id } });
+    if (log.minutes !== null || log.cancelledAt || !log.startedAt) throw new BusinessError("この作業は、既に終了しています。");
+    await resolveEmployee(tx, context, log.employeeId);
+
+    const now = nowOf(context);
+    const elapsed = Math.round((now.getTime() - log.startedAt.getTime()) / 60_000);
+    if (elapsed > MAX_WORK_MINUTES) {
+      throw new BusinessError(
+        `開始(${formatDateTime(log.startedAt)})から${MAX_WORK_MINUTES / 60}時間を超えています。この記録を取り消して、正しい時間を手入力してください。`,
+      );
+    }
+    const minutes = Math.max(elapsed, 1) - input.breakMinutes;
+    if (minutes < 1) {
+      const message = `開始してからの時間(${elapsed}分)より短くしてください`;
+      throw new BusinessError(message, { breakMinutes: message });
+    }
+    await tx.workLog.update({ where: { id: log.id }, data: { endedAt: now, minutes } });
+    await postResult(tx, context, log.id, target, { ...input, minutes });
+  });
+}
+
+/** 終わった作業を、時間を入力して登録する */
+export async function recordWork(context: ServiceContext, input: WorkLogInput) {
+  return db.$transaction(async (tx) => {
+    const target = await loadOperation(tx, input.operationId);
+    const { order, operation } = target;
+    const dateError =
+      input.workDate > businessToday(nowOf(context))
+        ? "今日までの日付を入力してください。"
+        : order.releasedAt && input.workDate < businessToday(order.releasedAt)
+          ? "製造指示を発行した日以降の日付を入力してください。"
+          : null;
+    if (dateError) throw new BusinessError(dateError, { workDate: dateError });
+    const employee = await resolveEmployee(tx, context, input.employeeId);
+    const log = await tx.workLog.create({
+      data: {
+        operationId: operation.id,
+        employeeId: employee.id,
+        workType: input.workType,
+        workDate: fromIsoDate(input.workDate),
+        minutes: input.minutes,
+        laborRate: operation.laborRate,
+        overheadRate: operation.overheadRate,
+        createdById: context.actor?.id,
+        createdAt: context.now,
+      },
+    });
+    await postResult(tx, context, log.id, target, input);
+    return { id: log.id, productionOrderId: order.id };
+  });
+}
+
+/** 登録を取り消し、工程の数量と原価から除く */
+export async function cancelWork(context: ServiceContext, target: { id: string; version: number }, reason: string) {
+  await db.$transaction(async (tx) => {
+    const found = await tx.workLog.findUnique({ where: { id: target.id } });
+    if (!found) throw new BusinessError("対象の作業が見つかりません。");
+    const { order, operation } = await loadOperation(tx, found.operationId);
+    await lockRow(tx, "work_logs", target.id, target.version);
+    const log = await tx.workLog.findUniqueOrThrow({ where: { id: target.id }, include: workLogInclude });
+    if (log.cancelledAt) throw new BusinessError("この作業は、既に取り消しています。");
+    if (!canManageOthers(context)) await resolveEmployee(tx, context, log.employeeId);
+
+    await tx.workLog.update({
+      where: { id: log.id },
+      data: {
+        cancelledAt: nowOf(context),
+        cancelledById: context.actor?.id ?? null,
+        cancelReason: reason,
+        version: { increment: 1 },
+      },
+    });
+    const hadQuantity = !log.goodQuantity.isZero() || !log.defectQuantity.isZero();
+    if (operation.status !== "COMPLETED" || hadQuantity) {
+      const others = await tx.workLog.count({ where: { operationId: operation.id, cancelledAt: null } });
+      await applyProgress(tx, context, order.id, {
+        operationId: operation.id,
+        good: log.goodQuantity.neg(),
+        defect: log.defectQuantity.neg(),
+        status: others > 0 ? "IN_PROGRESS" : "PENDING",
+      });
+    }
+    await auditStatusChange(tx, context, {
+      entityType: "workLog",
+      entityId: log.id,
+      label: workLabel(log),
+      summary: `作業実績「${workLabel(log)}」(${toIsoDate(log.workDate)} ${WORK_TYPE_LABELS[log.workType]})を取り消しました`,
+      before: log.minutes === null ? "作業中" : "登録済",
+      after: "取消",
+      details: { 取消理由: reason },
+    });
+  });
+}
+
+async function auditOperation(
+  tx: Prisma.TransactionClient,
+  context: ServiceContext,
+  productionOrderId: string,
+  operationId: string,
+  change: { before: string; after: string; verb: string },
+) {
+  const order = await loadProductionForUpdate(tx, productionOrderId);
+  const { process } = order.operations.find((row) => row.id === operationId)!;
+  await auditStatusChange(tx, context, {
+    entityType: "productionOrder",
+    entityId: order.id,
+    label: productionLabel(order),
+    summary: `製造指示「${productionLabel(order)}」の工程「${process.name}」を${change.verb}`,
+    before: change.before,
+    after: change.after,
+  });
+}
+
+async function completeAndAudit(
+  tx: Prisma.TransactionClient,
+  context: ServiceContext,
+  productionOrderId: string,
+  operationId: string,
+) {
+  await completeOperationIn(tx, context, productionOrderId, operationId);
+  await auditOperation(tx, context, productionOrderId, operationId, {
+    before: "作業中",
+    after: "完了",
+    verb: "完了にしました",
+  });
+}
+
+export async function completeOperation(context: ServiceContext, { id }: { id: string }) {
+  await db.$transaction(async (tx) => {
+    const { order, operation } = await loadOperation(tx, id);
+    if (operation.status === "COMPLETED") throw new BusinessError("この工程は、既に完了しています。");
+    await completeAndAudit(tx, context, order.id, operation.id);
+  });
+}
+
+export async function reopenOperation(context: ServiceContext, { id }: { id: string }) {
+  await db.$transaction(async (tx) => {
+    const { order, operation } = await loadOperation(tx, id);
+    assertStatus(operation.status, ["COMPLETED"], "完了した工程だけ、完了を取り消せます。");
+    await applyProgress(tx, context, order.id, {
+      operationId: operation.id,
+      good: 0,
+      defect: 0,
+      status: "IN_PROGRESS",
+    });
+    await auditOperation(tx, context, order.id, operation.id, {
+      before: "完了",
+      after: "作業中",
+      verb: "作業中に戻しました",
+    });
+  });
+}

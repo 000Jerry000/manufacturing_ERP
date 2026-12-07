@@ -1,4 +1,5 @@
 import "server-only";
+import { notify } from "@/features/notifications/service";
 import { productionLabel, transitionProduction } from "@/features/production/service";
 import type { Prisma } from "@/generated/prisma/client";
 import type { OperationStatus } from "@/generated/prisma/enums";
@@ -71,7 +72,9 @@ export async function applyProgress(
   const input = inputQuantityOf(order, operation.id);
   const used = next ? toDecimal(next.goodQuantity).add(toDecimal(next.defectQuantity)) : toDecimal(0);
   if (good.isNegative() || defect.isNegative()) {
-    throw new BusinessError("良品数と不良数は、0より小さくできません。");
+    throw new BusinessError(
+      `工程「${operation.process.name}」の${good.isNegative() ? "良品数" : "不良数"}が0を下回るため、この操作は行えません。工程内検査で不良にした分がある場合は、先に検査を取り消してください。`,
+    );
   }
   if (good.add(defect).gt(input)) {
     const source = index > 0 ? `前の工程「${order.operations[index - 1]!.process.name}」の良品数` : "製造数";
@@ -92,6 +95,11 @@ export async function applyProgress(
   const status =
     change.status ??
     (operation.status === "COMPLETED" ? "COMPLETED" : hasStarted ? "IN_PROGRESS" : operation.status);
+  if (operation.status === "COMPLETED" && status !== "COMPLETED" && next?.status === "COMPLETED") {
+    throw new BusinessError(
+      `次の工程「${next.process.name}」が完了しているため、工程「${operation.process.name}」の完了を取り消せません。先に次の工程の完了を取り消してください。`,
+    );
+  }
   const now = nowOf(context);
   await tx.productionOrderOperation.update({
     where: { id: operation.id },
@@ -119,6 +127,16 @@ export async function refreshProductionStatus(
   const isFinished = order.operations.every((row) => row.status === "COMPLETED");
   const to = isFinished ? "INSPECTION" : isStarted ? "IN_PROGRESS" : "RELEASED";
   if (order.status === to) return;
+  if (order.status === "INSPECTION") {
+    const inspection = await tx.inspection.findFirst({
+      where: { productionOrderId, type: "FINAL", status: { not: "CANCELLED" } },
+    });
+    if (inspection) {
+      throw new BusinessError(
+        `最終検査「${inspection.number}」を登録しているため、工程の実績を変更できません。先に検査を取り消してください。`,
+      );
+    }
+  }
   const verbs = {
     RELEASED: "製造開始前に戻しました",
     IN_PROGRESS: order.status === "INSPECTION" ? "製造中に戻しました" : "開始しました",
@@ -131,4 +149,46 @@ export async function refreshProductionStatus(
     verb: verbs[to],
     data: { startedAt: to === "RELEASED" ? null : (order.startedAt ?? nowOf(context)) },
   });
+  if (to === "INSPECTION" && order.createdById && order.createdById !== context.actor?.id) {
+    await notify(tx, [order.createdById], {
+      title: "すべての工程が完了しました",
+      body: `${productionLabel(order)} は最終検査待ちです。`,
+      href: `/production-orders/${order.id}`,
+    });
+  }
+}
+
+/** 社内の工程を完了にする。前の工程から届いた数を、すべて良品か不良に分けてから行う */
+export async function completeOperation(
+  tx: Prisma.TransactionClient,
+  context: ServiceContext,
+  productionOrderId: string,
+  operationId: string,
+) {
+  const order = await loadProductionForUpdate(tx, productionOrderId);
+  const index = order.operations.findIndex((row) => row.id === operationId);
+  const operation = order.operations[index];
+  if (!operation || operation.isOutsourced) {
+    throw new BusinessError("外注する工程は、入荷を登録すると完了します。");
+  }
+  if (operation.status === "COMPLETED") return;
+  const { name } = operation.process;
+  const previous = order.operations[index - 1];
+  if (previous && previous.status !== "COMPLETED") {
+    throw new BusinessError(`前の工程「${previous.process.name}」が完了していないため、「${name}」を完了にできません。`);
+  }
+  const remaining = inputQuantityOf(order, operationId)
+    .sub(toDecimal(operation.goodQuantity))
+    .sub(toDecimal(operation.defectQuantity));
+  if (remaining.gt(0)) {
+    throw new BusinessError(
+      `工程「${name}」には、良品にも不良にもなっていない分が${formatDecimal(remaining)}${order.item.unit}あります。実績を登録してから完了にしてください。`,
+    );
+  }
+  const running = await tx.workLog.findFirst({
+    where: { operationId, minutes: null, cancelledAt: null },
+    include: { employee: { select: { name: true } } },
+  });
+  if (running) throw new BusinessError(`${running.employee.name}さんが作業中のため、「${name}」を完了にできません。`);
+  await applyProgress(tx, context, productionOrderId, { operationId, good: 0, defect: 0, status: "COMPLETED" });
 }

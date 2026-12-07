@@ -59,14 +59,14 @@ export function RoutingForm({ product, processes, defaultValues }: RoutingFormPr
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead className="w-12 text-right">順</TableHead>
+            <TableHead className="w-12 min-w-12 text-right">順</TableHead>
             <TableHead className="min-w-48">工程</TableHead>
-            <TableHead className="w-32">段取り(分)</TableHead>
-            <TableHead className="w-36">加工(分/{product.unit})</TableHead>
-            <TableHead className="w-36">外注単価(円/{product.unit})</TableHead>
-            <TableHead className="w-28">外注日数</TableHead>
+            <TableHead className="w-32 min-w-32">段取り(分)</TableHead>
+            <TableHead className="w-36 min-w-36">加工(分/{product.unit})</TableHead>
+            <TableHead className="w-36 min-w-36">外注単価(円/{product.unit})</TableHead>
+            <TableHead className="w-28 min-w-28">外注日数</TableHead>
             <TableHead className="min-w-40">作業の注意点</TableHead>
-            <TableHead className="w-32">
+            <TableHead className="w-32 min-w-32">
               <span className="sr-only">行の操作</span>
             </TableHead>
           </TableRow>

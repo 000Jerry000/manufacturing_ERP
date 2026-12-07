@@ -52,6 +52,11 @@ model User {
   purchaseOrdersApproved   PurchaseOrder[]   @relation("PurchaseOrderApprovedBy")
   goodsReceiptsCreated     GoodsReceipt[]    @relation("GoodsReceiptCreatedBy")
   goodsReceiptsCancelled   GoodsReceipt[]    @relation("GoodsReceiptCancelledBy")
+  workLogsCreated          WorkLog[]         @relation("WorkLogCreatedBy")
+  workLogsCancelled        WorkLog[]         @relation("WorkLogCancelledBy")
+  inspectionsCreated       Inspection[]      @relation("InspectionCreatedBy")
+  inspectionsRequested     Inspection[]      @relation("InspectionRequestedBy")
+  inspectionsApproved      Inspection[]      @relation("InspectionApprovedBy")
   stockMovements           StockMovement[]
 
   @@index([isActive, nameKana])
@@ -323,6 +328,8 @@ model Employee {
   customers   Customer[]
   quotations  Quotation[]
   salesOrders SalesOrder[]
+  workLogs    WorkLog[]
+  inspections Inspection[]
 
   @@index([departmentId])
   @@index([nameKana])
@@ -460,6 +467,7 @@ model Item {
   stock                    ItemStock?
   stockBalances            StockBalance[]
   stockMovements           StockMovement[]
+  inspections              Inspection[]
 
   /// Product / Material 側で種類の一致を保証する複合外部キーの参照先
   @@unique([id, type])
@@ -864,6 +872,7 @@ model ProductionOrder {
   releasedBy     User?                      @relation("ProductionOrderReleasedBy", fields: [releasedById], references: [id], onDelete: Restrict)
   materials      ProductionOrderMaterial[]
   operations     ProductionOrderOperation[]
+  inspections    Inspection[]
   stockMovements StockMovement[]
 
   @@index([status, plannedStart])
@@ -924,6 +933,8 @@ model ProductionOrderOperation {
   process            Process             @relation(fields: [processId], references: [id], onDelete: Restrict)
   supplier           Supplier?           @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   purchaseOrderLines PurchaseOrderLine[]
+  workLogs           WorkLog[]
+  inspections        Inspection[]
 
   @@unique([productionOrderId, sequence])
   @@index([processId, plannedStart])
@@ -1070,6 +1081,7 @@ model GoodsReceiptLine {
   goodsReceipt      GoodsReceipt      @relation(fields: [goodsReceiptId], references: [id], onDelete: Cascade)
   purchaseOrderLine PurchaseOrderLine @relation(fields: [purchaseOrderLineId], references: [id], onDelete: Restrict)
   stockMovements    StockMovement[]
+  inspections       Inspection[]
 
   @@unique([goodsReceiptId, lineNumber])
   @@index([purchaseOrderLineId])
@@ -1094,6 +1106,7 @@ model Warehouse {
   balances      StockBalance[]
   movements     StockMovement[]
   goodsReceipts GoodsReceipt[]
+  inspections   Inspection[]
 
   @@map("warehouses")
 }
@@ -1163,6 +1176,7 @@ model StockMovement {
   reason             String            @default("") @db.VarChar(200)
   goodsReceiptLineId String?           @map("goods_receipt_line_id") @db.Uuid
   productionOrderId  String?           @map("production_order_id") @db.Uuid
+  inspectionId       String?           @map("inspection_id") @db.Uuid
   /// 取り消す対象の行。1 つの行は 1 回だけ取り消せる
   reversesId         String?           @unique @map("reverses_id") @db.Uuid
   createdById        String?           @map("created_by_id") @db.Uuid
@@ -1172,6 +1186,7 @@ model StockMovement {
   warehouse        Warehouse         @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
   goodsReceiptLine GoodsReceiptLine? @relation(fields: [goodsReceiptLineId], references: [id], onDelete: Restrict)
   productionOrder  ProductionOrder?  @relation(fields: [productionOrderId], references: [id], onDelete: Restrict)
+  inspection       Inspection?       @relation(fields: [inspectionId], references: [id], onDelete: Restrict)
   reverses         StockMovement?    @relation("StockMovementReversal", fields: [reversesId], references: [id], onDelete: Restrict)
   reversedBy       StockMovement?    @relation("StockMovementReversal")
   createdBy        User?             @relation(fields: [createdById], references: [id], onDelete: Restrict)
@@ -1180,5 +1195,172 @@ model StockMovement {
   @@index([movedOn(sort: Desc), id(sort: Desc)])
   @@index([productionOrderId])
   @@index([goodsReceiptLineId])
+  @@index([inspectionId])
   @@map("stock_movements")
+}
+
+// ============================================================
+// 作業実績・品質
+// ============================================================
+
+enum WorkType {
+  /// 段取り
+  SETUP
+  /// 加工
+  RUN
+  /// 手直し
+  REWORK
+}
+
+enum DefectType {
+  /// 寸法不良
+  DIMENSION
+  /// 外観不良(傷、打痕、汚れなど)
+  APPEARANCE
+  /// 材料不良
+  MATERIAL
+  /// 加工ミス
+  PROCESSING
+  OTHER
+}
+
+/// 作業実績。工程ごと、社員ごとに、かかった時間と出来高を記録する
+model WorkLog {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  operationId    String      @map("operation_id") @db.Uuid
+  employeeId     String      @map("employee_id") @db.Uuid
+  workType       WorkType    @map("work_type")
+  workDate       DateTime    @map("work_date") @db.Date
+  /// 開始と終了を画面で記録した場合の時刻。手入力では NULL
+  startedAt      DateTime?   @map("started_at") @db.Timestamptz(3)
+  endedAt        DateTime?   @map("ended_at") @db.Timestamptz(3)
+  /// 休憩を除いた作業時間(分)。作業中は NULL
+  minutes        Int?
+  goodQuantity   Decimal     @default(0) @map("good_quantity") @db.Decimal(14, 3)
+  defectQuantity Decimal     @default(0) @map("defect_quantity") @db.Decimal(14, 3)
+  defectType     DefectType? @map("defect_type")
+  /// 製造指示の工程から写した時間単価と、それで計算した原価
+  laborRate      Decimal     @map("labor_rate") @db.Decimal(10, 2)
+  overheadRate   Decimal     @map("overhead_rate") @db.Decimal(10, 2)
+  laborCost      Decimal     @default(0) @map("labor_cost") @db.Decimal(14, 2)
+  overheadCost   Decimal     @default(0) @map("overhead_cost") @db.Decimal(14, 2)
+  notes          String      @default("") @db.VarChar(200)
+  cancelledAt    DateTime?   @map("cancelled_at") @db.Timestamptz(3)
+  cancelledById  String?     @map("cancelled_by_id") @db.Uuid
+  cancelReason   String      @default("") @map("cancel_reason") @db.VarChar(500)
+  createdById    String?     @map("created_by_id") @db.Uuid
+  version        Int         @default(1)
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  operation   ProductionOrderOperation @relation(fields: [operationId], references: [id], onDelete: Restrict)
+  employee    Employee                 @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  createdBy   User?                    @relation("WorkLogCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  cancelledBy User?                    @relation("WorkLogCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict)
+
+  @@index([operationId])
+  @@index([employeeId, workDate(sort: Desc)])
+  @@index([workDate(sort: Desc), id(sort: Desc)])
+  @@map("work_logs")
+}
+
+enum InspectionType {
+  /// 受入検査(仕入れた材料)
+  RECEIVING
+  /// 工程内検査
+  IN_PROCESS
+  /// 最終検査。承認すると完成品を入庫する
+  FINAL
+}
+
+enum InspectionStatus {
+  DRAFT
+  PENDING
+  APPROVED
+  CANCELLED
+}
+
+model Inspection {
+  id                 String           @id @default(uuid(7)) @db.Uuid
+  number             String           @unique @db.VarChar(20)
+  type               InspectionType
+  status             InspectionStatus @default(DRAFT)
+  itemId             String           @map("item_id") @db.Uuid
+  /// 受入検査の対象
+  goodsReceiptLineId String?          @map("goods_receipt_line_id") @db.Uuid
+  /// 工程内検査と最終検査の対象
+  productionOrderId  String?          @map("production_order_id") @db.Uuid
+  operationId        String?          @map("operation_id") @db.Uuid
+  /// 最終検査では完成品の入庫先、受入検査では材料のある倉庫
+  warehouseId        String?          @map("warehouse_id") @db.Uuid
+  inspectionDate     DateTime         @map("inspection_date") @db.Date
+  inspectorId        String           @map("inspector_id") @db.Uuid
+  /// 検査した数。合格数は、ここから不合格数を引いて求める
+  quantity           Decimal          @db.Decimal(14, 3)
+  defectQuantity     Decimal          @default(0) @map("defect_quantity") @db.Decimal(14, 3)
+  notes              String           @default("") @db.VarChar(1000)
+  requestedById      String?          @map("requested_by_id") @db.Uuid
+  approvedById       String?          @map("approved_by_id") @db.Uuid
+  approvedAt         DateTime?        @map("approved_at") @db.Timestamptz(3)
+  rejectionReason    String           @default("") @map("rejection_reason") @db.VarChar(500)
+  cancelReason       String           @default("") @map("cancel_reason") @db.VarChar(500)
+  createdById        String?          @map("created_by_id") @db.Uuid
+  version            Int              @default(1)
+  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  item             Item                      @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  goodsReceiptLine GoodsReceiptLine?         @relation(fields: [goodsReceiptLineId], references: [id], onDelete: Restrict)
+  productionOrder  ProductionOrder?          @relation(fields: [productionOrderId], references: [id], onDelete: Restrict)
+  operation        ProductionOrderOperation? @relation(fields: [operationId], references: [id], onDelete: Restrict)
+  warehouse        Warehouse?                @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  inspector        Employee                  @relation(fields: [inspectorId], references: [id], onDelete: Restrict)
+  requestedBy      User?                     @relation("InspectionRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
+  approvedBy       User?                     @relation("InspectionApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
+  createdBy        User?                     @relation("InspectionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  measurements     InspectionMeasurement[]
+  defects          InspectionDefect[]
+  stockMovements   StockMovement[]
+
+  @@index([status, inspectionDate(sort: Desc)])
+  @@index([itemId, type])
+  @@index([productionOrderId])
+  @@index([operationId])
+  @@index([goodsReceiptLineId])
+  @@map("inspections")
+}
+
+/// 検査項目ごとの測定結果
+model InspectionMeasurement {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  inspectionId  String   @map("inspection_id") @db.Uuid
+  lineNumber    Int      @map("line_number")
+  name          String   @db.VarChar(50)
+  /// 規格の下限と上限。外観など、数値で判定しない項目では NULL
+  lowerLimit    Decimal? @map("lower_limit") @db.Decimal(12, 4)
+  upperLimit    Decimal? @map("upper_limit") @db.Decimal(12, 4)
+  unit          String   @default("") @db.VarChar(10)
+  measuredValue Decimal? @map("measured_value") @db.Decimal(12, 4)
+  isPassed      Boolean  @map("is_passed")
+  notes         String   @default("") @db.VarChar(100)
+
+  inspection Inspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+
+  @@unique([inspectionId, lineNumber])
+  @@map("inspection_measurements")
+}
+
+/// 不合格の内訳
+model InspectionDefect {
+  id           String     @id @default(uuid(7)) @db.Uuid
+  inspectionId String     @map("inspection_id") @db.Uuid
+  lineNumber   Int        @map("line_number")
+  type         DefectType
+  quantity     Decimal    @db.Decimal(14, 3)
+  notes        String     @default("") @db.VarChar(200)
+
+  inspection Inspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+
+  @@unique([inspectionId, lineNumber])
+  @@map("inspection_defects")
 }
