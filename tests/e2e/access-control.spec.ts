@@ -14,8 +14,10 @@ const SCREENS = [
   { path: "/shipments/waiting", title: "出荷", permission: "shipments.view" },
   { path: "/sales", title: "売上", permission: "sales.view" },
   { path: "/sales/acceptance", title: "売上", permission: "sales.view" },
+  { path: "/sales/summary", title: "売上", permission: "sales.view" },
   { path: "/invoices", title: "請求", permission: "invoices.view" },
   { path: "/invoices/closing", title: "請求", permission: "invoices.view" },
+  { path: "/invoices/individual", title: "請求", permission: "invoices.edit" },
   { path: "/invoices/receivables", title: "請求", permission: "invoices.view" },
   { path: "/payments", title: "入金", permission: "payments.view" },
   { path: "/payments/new", title: "入金の登録", permission: "payments.edit" },
@@ -122,8 +124,11 @@ for (const account of DEMO_ACCOUNTS) {
       const csv = await page.request.get(`/${path}/export`);
       expect(csv.status(), path).toBe(permissions.has(permission) ? 200 : 403);
     }
-    const report = await page.request.get("/reports/export?table=sales-by-month");
-    expect(report.status()).toBe(permissions.has("reports.view") ? 200 : 403);
+    // 売上の表は売上の画面からも使うため、どちらかの権限があれば出力できる
+    const report = async (table: string) => (await page.request.get(`/reports/export?table=${table}`)).status();
+    const canExportSales = permissions.has("reports.view") || permissions.has("sales.view");
+    expect(await report("sales-by-month")).toBe(canExportSales ? 200 : 403);
+    expect(await report("receivable-aging")).toBe(permissions.has("reports.view") ? 200 : 403);
 
     // 自分の勤怠は、どのロールでも使える
     expect((await page.goto("/my-attendance"))?.status()).toBe(200);

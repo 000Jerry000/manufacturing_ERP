@@ -16,7 +16,7 @@ export function nextDueDateOf(lines: LineProgress[]): Date | null {
 export const isOverdue = (dueDate: Date | null, today: string) => !!dueDate && toIsoDate(dueDate) < today;
 
 /** 進み具合(%)。単位の違う行が混ざるため、行ごとの割合を平均する */
-export function progressPercent(lines: LineProgress[]): number {
+export function progressPercent(lines: Omit<LineProgress, "dueDate">[]): number {
   if (lines.length === 0) return 0;
   const ratios = lines.map((line) => toDecimal(line.done).div(toDecimal(line.quantity)));
   return sum(ratios).mul(100).div(lines.length).floor().toNumber();

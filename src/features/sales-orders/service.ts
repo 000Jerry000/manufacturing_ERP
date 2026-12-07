@@ -4,10 +4,11 @@ import { exceedsCredit, getCreditStatus } from "@/features/sales-orders/credit";
 import { type SalesOrderDetail, salesOrderInclude } from "@/features/sales-orders/queries";
 import { SALES_ORDER_STATUS, type SalesOrderInput } from "@/features/sales-orders/schema";
 import { notify } from "@/features/notifications/service";
+import { OFFERED_QUOTATION_STATUSES, QUOTATION_STATUS } from "@/features/quotations/schema";
 import type { Prisma } from "@/generated/prisma/client";
 import type { SalesOrderStatus } from "@/generated/prisma/enums";
 import { describe, diffDescriptions } from "@/lib/audit";
-import { formatYen, fromIsoDate } from "@/lib/format";
+import { formatDate, formatYen, fromIsoDate, toIsoDate } from "@/lib/format";
 import { summarizeTax } from "@/lib/money";
 import {
   assertNotSelfApproval,
@@ -76,9 +77,13 @@ async function markQuotationOrdered(
   const quotation = await tx.quotation.findUniqueOrThrow({ where: { id: quotationId } });
   assertStatus(
     quotation.status,
-    ["APPROVED", "SUBMITTED"],
+    OFFERED_QUOTATION_STATUSES,
     "受注にできるのは、承認済または提出済の見積だけです。",
   );
+  if (toIsoDate(quotation.validUntil) < input.orderDate) {
+    const message = `見積の有効期限(${formatDate(quotation.validUntil)})までの受注日を入力するか、見積の有効期限を見直してください。`;
+    throw new BusinessError(message, { orderDate: message });
+  }
   if (quotation.customerId !== input.customerId) {
     const message = "見積と同じ得意先を選択してください。";
     throw new BusinessError(message, { customerId: message });
@@ -96,8 +101,8 @@ async function markQuotationOrdered(
     entityId: quotationId,
     label: labelOf(quotation),
     summary: `見積「${labelOf(quotation)}」を受注にしました`,
-    before: quotation.status === "APPROVED" ? "承認済" : "提出済",
-    after: "受注",
+    before: QUOTATION_STATUS[quotation.status].label,
+    after: QUOTATION_STATUS.ORDERED.label,
   });
 }
 
@@ -120,8 +125,8 @@ async function releaseQuotation(
     entityId: quotation.id,
     label: labelOf(quotation),
     summary: `受注「${order.number}」がなくなったため、見積「${labelOf(quotation)}」を提出済に戻しました`,
-    before: "受注",
-    after: "提出済",
+    before: QUOTATION_STATUS.ORDERED.label,
+    after: QUOTATION_STATUS.SUBMITTED.label,
   });
 }
 

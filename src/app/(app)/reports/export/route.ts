@@ -8,7 +8,7 @@ import { exportTable } from "@/server/table-export";
 
 const tableKey = z.enum(Object.keys(REPORT_TABLES) as [ReportTableKey, ...ReportTableKey[]]);
 
-export const GET = authorizedRoute("reports.view", async (context, request) => {
+export const GET = authorizedRoute(["reports.view", "sales.view"], async (context, request) => {
   const params = searchParamsOf(request);
   const key = tableKey.safeParse(params.table);
   if (!key.success) return new Response("対象の表が見つかりません", { status: 404 });

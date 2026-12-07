@@ -20,12 +20,36 @@ import { requirePermission } from "@/server/auth/session";
 export type ReportContext = { permissions: ReadonlySet<Permission>; period: Period; range: MonthRange };
 
 /** 権限を確認し、集計する期間を決める。どの分析画面も、最初にこれを呼ぶ */
-export async function loadReportContext(report: ReportKey, searchParams: RawSearchParams): Promise<ReportContext> {
-  const { permissions } = await requirePermission("reports.view");
+export async function loadReportContext(
+  report: ReportKey,
+  searchParams: RawSearchParams,
+  permission: Permission = "reports.view",
+): Promise<ReportContext> {
+  const { permissions } = await requirePermission(permission);
   if (!REPORTS[report].allowed(permissions)) forbidden();
   const { period } = periodParams.parse(searchParams);
   const { fiscalYearStartMonth } = await getCompanySetting();
   return { permissions, period, range: rangeOf(period, fiscalYearStartMonth) };
+}
+
+/** 集計する期間の選択。pathname は、この欄を置く画面 */
+export async function PeriodFilter({ pathname, context }: { pathname: string; context: ReportContext }) {
+  const { fiscalYearStartMonth } = await getCompanySetting();
+  return (
+    <div className="mb-5 [&>form]:rounded-b-lg [&>form]:border-b">
+      <FilterBar pathname={pathname} state={{ period: context.period }} keep={[]} submitLabel="表示">
+        <FilterField id="period" label="集計する期間">
+          <FilterSelect
+            id="period"
+            name="period"
+            defaultValue={context.period}
+            options={periodOptions(fiscalYearStartMonth)}
+          />
+        </FilterField>
+        <p className="self-end py-2 text-sm text-muted-foreground tabular-nums">{rangeLabel(context.range)}</p>
+      </FilterBar>
+    </div>
+  );
 }
 
 type ReportPageProps = {
@@ -37,8 +61,7 @@ type ReportPageProps = {
   children: ReactNode;
 };
 
-export async function ReportPage({ report, context, description, hasPeriod = true, children }: ReportPageProps) {
-  const { fiscalYearStartMonth } = await getCompanySetting();
+export function ReportPage({ report, context, description, hasPeriod = true, children }: ReportPageProps) {
   const { label, href } = REPORTS[report];
   return (
     <>
@@ -48,21 +71,7 @@ export async function ReportPage({ report, context, description, hasPeriod = tru
         current={href}
         items={Object.values(REPORTS).map((item) => item.allowed(context.permissions) && item)}
       />
-      {hasPeriod && (
-        <div className="mb-5 [&>form]:rounded-b-lg [&>form]:border-b">
-          <FilterBar pathname={href} state={{ period: context.period }} keep={[]} submitLabel="表示">
-            <FilterField id="period" label="集計する期間">
-              <FilterSelect
-                id="period"
-                name="period"
-                defaultValue={context.period}
-                options={periodOptions(fiscalYearStartMonth)}
-              />
-            </FilterField>
-            <p className="self-end py-2 text-sm text-muted-foreground tabular-nums">{rangeLabel(context.range)}</p>
-          </FilterBar>
-        </div>
-      )}
+      {hasPeriod && <PeriodFilter pathname={href} context={context} />}
       {children}
     </>
   );

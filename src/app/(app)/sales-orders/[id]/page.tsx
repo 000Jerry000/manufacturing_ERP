@@ -7,16 +7,20 @@ import { Notice } from "@/components/common/notice";
 import { PageHeader } from "@/components/common/page-header";
 import { Quantity } from "@/components/common/quantity";
 import { StatusBadge } from "@/components/common/status-badge";
+import { UnitPrice } from "@/components/common/unit-price";
+import { DocumentHistory } from "@/features/audit-logs/document-history";
 import { canViewSalesPrice } from "@/features/items/access";
 import { ProductionLinks } from "@/features/production/production-links";
 import { exceedsCredit, getCreditStatus } from "@/features/sales-orders/credit";
+import { backlogAmountOf, outstandingOf, producedOf } from "@/features/sales-orders/progress";
 import { getSalesOrder } from "@/features/sales-orders/queries";
 import { SalesOrderActions } from "@/features/sales-orders/sales-order-actions";
 import { SalesOrderStatusBadge } from "@/features/sales-orders/sales-order-status";
 import { ShipmentStatusBadge } from "@/features/shipments/shipment-status";
 import { businessToday, formatDate, formatDateTime, formatDecimal, formatYen } from "@/lib/format";
 import { isOverdue } from "@/lib/line-progress";
-import { summarizeTax, taxRateLabel } from "@/lib/money";
+import { discountTotal, summarizeTax, taxRateLabel } from "@/lib/money";
+import type { Permission } from "@/lib/permissions";
 import { findByRouteId } from "@/lib/route-params";
 import { requirePermission } from "@/server/auth/session";
 import { db } from "@/server/db";
@@ -26,6 +30,7 @@ export const metadata: Metadata = { title: "受注の詳細" };
 export default async function SalesOrderDetailPage({ params }: PageProps<"/sales-orders/[id]">) {
   const user = await requirePermission("salesOrders.view");
   const order = await findByRouteId(params, getSalesOrder);
+  const can = (permission: Permission) => user.permissions.has(permission);
   const showPrice = canViewSalesPrice(user.permissions);
   const { status } = order;
   const today = businessToday();
@@ -63,7 +68,7 @@ export default async function SalesOrderDetailPage({ params }: PageProps<"/sales
               <RelatedLink
                 key="customer"
                 href={`/customers/${order.customerId}`}
-                allowed={user.permissions.has("customers.view")}
+                allowed={can("customers.view")}
               >
                 {order.customer.name}
               </RelatedLink>,
@@ -83,7 +88,7 @@ export default async function SalesOrderDetailPage({ params }: PageProps<"/sales
               order.quotation && (
                 <RelatedLink
                   href={`/quotations/${order.quotation.id}`}
-                  allowed={user.permissions.has("quotations.view")}
+                  allowed={can("quotations.view")}
                 >
                   {order.quotation.number} {order.quotation.subject}
                 </RelatedLink>
@@ -113,7 +118,7 @@ export default async function SalesOrderDetailPage({ params }: PageProps<"/sales
             label: "製品",
             value: (line) => (
               <>
-                <RelatedLink href={`/products/${line.itemId}`} allowed={user.permissions.has("products.view")}>
+                <RelatedLink href={`/products/${line.itemId}`} allowed={can("products.view")}>
                   {line.name}
                 </RelatedLink>
                 {line.notes && <p className="text-xs text-muted-foreground">{line.notes}</p>}
@@ -133,38 +138,83 @@ export default async function SalesOrderDetailPage({ params }: PageProps<"/sales
             ),
           },
           { label: "数量", align: "right", value: (line) => <Quantity value={line.quantity} unit={line.unit} /> },
-          {
-            label: "出荷済",
-            align: "right",
-            value: (line) => <Quantity value={line.shippedQuantity} unit={line.unit} />,
-          },
-          {
-            label: "手配",
-            value: (line) =>
-              line.fromStock ? (
-                "在庫から出荷"
-              ) : line.productionOrders.length > 0 ? (
-                <ProductionLinks
-                  orders={line.productionOrders}
-                  allowed={user.permissions.has("productionOrders.view")}
-                />
-              ) : status === "CONFIRMED" && user.permissions.has("productionPlans.edit") ? (
-                <RelatedLink href={`/production-plans/new?line=${line.id}`} allowed>
-                  生産を計画
-                </RelatedLink>
-              ) : (
-                "–"
-              ),
-          },
-          showPrice && { label: "単価", align: "right", value: (line) => formatDecimal(line.unitPrice) },
+          showPrice && { label: "単価", align: "right", value: (line) => <UnitPrice line={line} /> },
           showPrice && { label: "消費税", align: "right", value: (line) => taxRateLabel(line.taxRate) },
           showPrice && { label: "金額", align: "right", value: (line) => formatYen(line.amount) },
         ]}
         footer={
-          showPrice && <DocumentTotals tax={summarizeTax(order.lines, order.taxRounding)} colSpan={10} />
+          showPrice && (
+            <DocumentTotals
+              tax={summarizeTax(order.lines, order.taxRounding)}
+              discount={discountTotal(order.lines)}
+              colSpan={8}
+            />
+          )
         }
       />
-      {user.permissions.has("shipments.view") && order.shipments.length > 0 && (
+      {!isUnconfirmed && status !== "CANCELLED" && (
+        <TableCard
+          className="mt-5"
+          title="生産と出荷の進み具合"
+          aside={
+            showPrice &&
+            status === "CONFIRMED" && (
+              <span className="text-sm text-muted-foreground">
+                受注残高(税抜){" "}
+                <strong className="text-base text-foreground tabular-nums">{formatYen(backlogAmountOf(order))}</strong>
+              </span>
+            )
+          }
+          rows={order.lines}
+          rowKey={(line) => line.id}
+          empty="明細はありません。"
+          columns={[
+            { label: "行", align: "right", value: (line) => line.lineNumber },
+            { label: "製品", value: (line) => line.name },
+            {
+              label: "手配",
+              value: (line) =>
+                line.fromStock ? (
+                  "在庫から出荷"
+                ) : line.productionOrders.length > 0 ? (
+                  <ProductionLinks orders={line.productionOrders} allowed={can("productionOrders.view")} />
+                ) : status === "CONFIRMED" && can("productionPlans.edit") ? (
+                  <RelatedLink href={`/production-plans/new?line=${line.id}`} allowed>
+                    生産を計画
+                  </RelatedLink>
+                ) : (
+                  "未手配"
+                ),
+            },
+            {
+              label: "終わった工程",
+              align: "right",
+              value: (line) => {
+                const operations = line.productionOrders.flatMap((row) => row.operations);
+                const completed = operations.filter((row) => row.status === "COMPLETED");
+                return operations.length > 0 ? `${completed.length} / ${operations.length}` : "–";
+              },
+            },
+            { label: "受注数", align: "right", value: (line) => <Quantity value={line.quantity} unit={line.unit} /> },
+            {
+              label: "完成数",
+              align: "right",
+              value: (line) => (line.fromStock ? "–" : <Quantity value={producedOf(line)} unit={line.unit} />),
+            },
+            {
+              label: "出荷済",
+              align: "right",
+              value: (line) => <Quantity value={line.shippedQuantity} unit={line.unit} />,
+            },
+            {
+              label: "受注残",
+              align: "right",
+              value: (line) => <Quantity value={outstandingOf(line, status)} unit={line.unit} className="font-bold" />,
+            },
+          ]}
+        />
+      )}
+      {can("shipments.view") && order.shipments.length > 0 && (
         <TableCard
           className="mt-5"
           title={`出荷(${order.shipments.length}件)`}
@@ -186,6 +236,14 @@ export default async function SalesOrderDetailPage({ params }: PageProps<"/sales
           ]}
         />
       )}
+      <DocumentHistory
+        targets={[
+          { entityType: "salesOrder", ids: [order.id] },
+          ...(can("shipments.view")
+            ? [{ entityType: "shipment" as const, ids: order.shipments.map((row) => row.id) }]
+            : []),
+        ]}
+      />
     </>
   );
 }

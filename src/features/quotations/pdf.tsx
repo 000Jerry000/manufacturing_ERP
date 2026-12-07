@@ -2,11 +2,11 @@ import "server-only";
 import type { QuotationDetail } from "@/features/quotations/queries";
 import type { CompanySettingInput } from "@/features/settings/schema";
 import { formatDate, formatDecimal } from "@/lib/format";
-import { summarizeTax, taxRateLabel } from "@/lib/money";
-import { BusinessDocument, yen } from "@/server/pdf/business-document";
+import { discountTotal, summarizeTax, taxRateLabel } from "@/lib/money";
+import { BusinessDocument, salesPriceColumns, yen } from "@/server/pdf/business-document";
 
 export function QuotationPdf({ quotation, company }: { quotation: QuotationDetail; company: CompanySettingInput }) {
-  const isApproved = !["DRAFT", "PENDING"].includes(quotation.status);
+  const isApproved = !["DRAFT", "PENDING", "REJECTED"].includes(quotation.status);
   return (
     <BusinessDocument
       title="御見積書"
@@ -33,12 +33,13 @@ export function QuotationPdf({ quotation, company }: { quotation: QuotationDetai
         { label: "品名", flex: 3, value: (line) => line.name },
         { label: "図番・仕様", flex: 1.8, value: (line) => line.specification },
         { label: "数量", flex: 1, align: "right", value: (line) => `${formatDecimal(line.quantity)} ${line.unit}` },
-        { label: "単価", flex: 1.1, align: "right", value: (line) => formatDecimal(line.unitPrice) },
+        ...salesPriceColumns(quotation.lines),
         { label: "税率", flex: 0.8, align: "right", value: (line) => taxRateLabel(line.taxRate) },
         { label: "金額", flex: 1.3, align: "right", value: (line) => yen(line.amount) },
       ]}
       rows={quotation.lines}
       tax={summarizeTax(quotation.lines, quotation.taxRounding)}
+      discount={discountTotal(quotation.lines)}
       notes={quotation.notes}
       watermark={isApproved ? undefined : "未承認"}
     />

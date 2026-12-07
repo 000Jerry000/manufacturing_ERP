@@ -15,6 +15,7 @@ import {
   withdrawQuotationAction,
 } from "@/features/quotations/actions";
 import type { QuotationDetail } from "@/features/quotations/queries";
+import { EDITABLE_QUOTATION_STATUSES, OFFERED_QUOTATION_STATUSES } from "@/features/quotations/schema";
 import { businessToday } from "@/lib/format";
 import type { CurrentUser } from "@/server/auth/session";
 
@@ -25,7 +26,7 @@ export function QuotationActions({ quotation, user }: { quotation: QuotationDeta
   const canEdit = user.permissions.has("quotations.edit");
   const canApprove =
     user.permissions.has("quotations.approve") && (user.isAdmin || quotation.requestedById !== user.id);
-  const isOpen = status === "APPROVED" || status === "SUBMITTED";
+  const isOffered = OFFERED_QUOTATION_STATUSES.includes(status);
 
   return (
     <>
@@ -36,7 +37,7 @@ export function QuotationActions({ quotation, user }: { quotation: QuotationDeta
           複製
         </ActionButton>
       )}
-      {status === "DRAFT" && canEdit && (
+      {EDITABLE_QUOTATION_STATUSES.includes(status) && canEdit && (
         <>
           <ActionButton
             action={removeQuotationAction}
@@ -84,7 +85,7 @@ export function QuotationActions({ quotation, user }: { quotation: QuotationDeta
             success="見積を差し戻しました"
             dialog={{
               title: "見積を差し戻す",
-              description: "申請者に理由を通知し、作成中に戻します。",
+              description: "申請者に理由を通知します。申請者は、内容を直してもう一度申請できます。",
               confirmLabel: "差し戻す",
               fields: [{ name: "reason", label: "差し戻しの理由", type: "textarea", required: true }],
             }}
@@ -103,7 +104,7 @@ export function QuotationActions({ quotation, user }: { quotation: QuotationDeta
           </ActionButton>
         </>
       )}
-      {(isOpen || status === "LOST") && canEdit && (
+      {(isOffered || status === "LOST") && canEdit && (
         <ActionButton
           action={reopenQuotationAction}
           input={target}
@@ -118,7 +119,7 @@ export function QuotationActions({ quotation, user }: { quotation: QuotationDeta
           作成中に戻す
         </ActionButton>
       )}
-      {isOpen && canEdit && (
+      {isOffered && canEdit && (
         <ActionButton
           action={loseQuotationAction}
           input={target}
@@ -152,7 +153,7 @@ export function QuotationActions({ quotation, user }: { quotation: QuotationDeta
           提出済にする
         </ActionButton>
       )}
-      {isOpen && user.permissions.has("salesOrders.edit") && (
+      {isOffered && user.permissions.has("salesOrders.edit") && (
         <Button asChild>
           <Link href={`/sales-orders/new?quotation=${id}`}>
             <ClipboardCheck />

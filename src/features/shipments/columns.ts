@@ -2,11 +2,12 @@ import type { ShipmentLineRow } from "@/features/shipments/queries";
 import { SHIPMENT_STATUS, shipmentStatusOf } from "@/features/shipments/schema";
 import type { Column } from "@/lib/audit";
 import { formatDate } from "@/lib/format";
-import { lineAmount } from "@/lib/money";
+import { salesAmount } from "@/lib/money";
 
 const PRICE_COLUMNS: readonly Column<ShipmentLineRow>[] = [
   ["単価", ({ line }) => line.salesOrderLine.unitPrice.toString(), "number"],
-  ["金額(税抜)", ({ line }) => lineAmount(line.quantity, line.salesOrderLine.unitPrice).toString(), "number"],
+  ["値引率(%)", ({ line }) => line.salesOrderLine.discountRate.toString(), "number"],
+  ["金額(税抜)", ({ line }) => salesAmount(line.quantity, line.salesOrderLine).toString(), "number"],
 ];
 
 export const shipmentColumns = (showPrice: boolean): readonly Column<ShipmentLineRow>[] => [

@@ -1,5 +1,5 @@
 import { type InvoiceRow, type LedgerRow, type ReceivableRow, invoiceStatusOf } from "@/features/invoices/queries";
-import { INVOICE_STATUS } from "@/features/invoices/schema";
+import { BILLING_TYPE_LABELS, INVOICE_STATUS } from "@/features/invoices/schema";
 import { PAYMENT_METHOD_LABELS } from "@/features/payments/schema";
 import type { Column } from "@/lib/audit";
 import { businessToday, formatDate } from "@/lib/format";
@@ -8,7 +8,8 @@ export const INVOICE_COLUMNS: readonly Column<InvoiceRow>[] = [
   ["請求番号", (row) => row.number],
   ["得意先コード", (row) => row.customer.code],
   ["得意先名", (row) => row.customer.name],
-  ["締日", (row) => formatDate(row.closingDate)],
+  ["請求の種類", (row) => BILLING_TYPE_LABELS[row.billingType]],
+  ["締日", (row) => (row.billingType === "CLOSING" ? formatDate(row.closingDate) : "")],
   ["請求日", (row) => formatDate(row.issueDate)],
   ["支払期限", (row) => formatDate(row.dueDate)],
   ["小計(税抜)", (row) => row.subtotal.toString(), "number"],

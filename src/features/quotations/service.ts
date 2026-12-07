@@ -1,11 +1,16 @@
 import "server-only";
 import { QUOTATION_AUDIT_COLUMNS } from "@/features/quotations/columns";
 import { type QuotationDetail, quotationInclude } from "@/features/quotations/queries";
-import { QUOTATION_STATUS, type QuotationInput } from "@/features/quotations/schema";
+import {
+  EDITABLE_QUOTATION_STATUSES,
+  OFFERED_QUOTATION_STATUSES,
+  QUOTATION_STATUS,
+  type QuotationInput,
+} from "@/features/quotations/schema";
 import type { Prisma } from "@/generated/prisma/client";
 import type { QuotationStatus } from "@/generated/prisma/enums";
 import { describe, diffDescriptions } from "@/lib/audit";
-import { businessToday, formatYen, fromIsoDate, toIsoDate } from "@/lib/format";
+import { businessToday, formatDate, formatYen, fromIsoDate, toIsoDate } from "@/lib/format";
 import { summarizeTax } from "@/lib/money";
 import {
   assertNotSelfApproval,
@@ -102,7 +107,7 @@ export async function updateQuotation(
   await db.$transaction(async (tx) => {
     await lockRow(tx, "quotations", id, version);
     const before = await tx.quotation.findUniqueOrThrow({ where: { id }, include: quotationInclude });
-    assertStatus(before.status, ["DRAFT"], "作成中の見積だけ編集できます。");
+    assertStatus(before.status, EDITABLE_QUOTATION_STATUSES, "作成中か差戻しの見積だけ編集できます。");
     const { header, lines } = await buildData(tx, input, before);
     await tx.quotationLine.deleteMany({ where: { quotationId: id } });
     const after = await tx.quotation.update({
@@ -128,7 +133,7 @@ export async function removeQuotation(context: ServiceContext, { id, version }: 
   await db.$transaction(async (tx) => {
     await lockRow(tx, "quotations", id, version);
     const row = await tx.quotation.findUniqueOrThrow({ where: { id } });
-    assertStatus(row.status, ["DRAFT"], "作成中の見積だけ削除できます。");
+    assertStatus(row.status, EDITABLE_QUOTATION_STATUSES, "作成中か差戻しの見積だけ削除できます。");
     await tx.quotationLine.deleteMany({ where: { quotationId: id } });
     await tx.quotation.delete({ where: { id } });
     await writeAudit(tx, context, {
@@ -180,13 +185,20 @@ async function transition(context: ServiceContext, target: Target, options: Tran
   });
 }
 
+/** 期限の切れた見積を、得意先に渡せる状態にしない */
+function assertValid(context: ServiceContext, row: QuotationDetail, advice: string) {
+  if (toIsoDate(row.validUntil) >= businessToday(nowOf(context))) return;
+  throw new BusinessError(`有効期限(${formatDate(row.validUntil)})を過ぎています。${advice}`);
+}
+
 export async function requestQuotationApproval(context: ServiceContext, target: Target) {
   await transition(context, target, {
-    from: ["DRAFT"],
+    from: EDITABLE_QUOTATION_STATUSES,
     to: "PENDING",
-    invalid: "作成中の見積だけ承認を申請できます。",
+    invalid: "作成中か差戻しの見積だけ承認を申請できます。",
     verb: "承認申請しました",
     data: { requestedById: context.actor?.id ?? null, rejectionReason: "" },
+    before: (row) => assertValid(context, row, "編集して、有効期限を見直してから申請してください。"),
     after: (tx, row) =>
       notifyApprovers(tx, context, "quotations.approve", {
         title: "見積の承認依頼があります",
@@ -213,7 +225,10 @@ export async function approveQuotation(context: ServiceContext, target: Target) 
     invalid: "承認待ちの見積だけ承認できます。",
     verb: "承認しました",
     data: { approvedById: context.actor?.id ?? null, approvedAt: nowOf(context) },
-    before: (row) => assertNotSelfApproval(context, row.requestedById),
+    before: (row) => {
+      assertNotSelfApproval(context, row.requestedById);
+      assertValid(context, row, "差し戻して、有効期限の見直しを依頼してください。");
+    },
     after: (tx, row) =>
       notifyRequester(tx, context, row.requestedById, {
         title: "見積が承認されました",
@@ -223,10 +238,11 @@ export async function approveQuotation(context: ServiceContext, target: Target) 
   });
 }
 
+/** 申請者に返す。内容を直せば、もう一度申請できる */
 export async function rejectQuotation(context: ServiceContext, target: Target, reason: string) {
   await transition(context, target, {
     from: ["PENDING"],
-    to: "DRAFT",
+    to: "REJECTED",
     invalid: "承認待ちの見積だけ差し戻せます。",
     verb: "差し戻しました",
     data: { rejectionReason: reason },
@@ -248,12 +264,18 @@ export async function submitQuotation(context: ServiceContext, target: Target, s
     verb: "得意先へ提出しました",
     data: { submittedOn: fromIsoDate(submittedOn) },
     details: { 提出日: submittedOn },
+    before: (row) => {
+      if (submittedOn <= toIsoDate(row.validUntil)) return;
+      throw new BusinessError(
+        `提出日が、有効期限(${formatDate(row.validUntil)})を過ぎています。作成中に戻して、有効期限を見直してください。`,
+      );
+    },
   });
 }
 
 export async function loseQuotation(context: ServiceContext, target: Target, reason: string) {
   await transition(context, target, {
-    from: ["APPROVED", "SUBMITTED"],
+    from: OFFERED_QUOTATION_STATUSES,
     to: "LOST",
     invalid: "承認済または提出済の見積だけ失注にできます。",
     verb: "失注にしました",
@@ -265,7 +287,7 @@ export async function loseQuotation(context: ServiceContext, target: Target, rea
 /** 条件を見直して再提出するとき。承認からやり直す */
 export async function reopenQuotation(context: ServiceContext, target: Target) {
   await transition(context, target, {
-    from: ["APPROVED", "SUBMITTED", "LOST"],
+    from: [...OFFERED_QUOTATION_STATUSES, "LOST"],
     to: "DRAFT",
     invalid: "この見積は作成中に戻せません。",
     verb: "作成中に戻しました",
@@ -305,6 +327,7 @@ export async function duplicateQuotation(context: ServiceContext, id: string) {
       quantity: line.quantity.toString(),
       unit: line.unit as QuotationInput["lines"][number]["unit"],
       unitPrice: line.unitPrice.toString(),
+      discountRate: line.discountRate.toString(),
       taxRate: line.taxRate,
       dueDate: "",
       notes: line.notes,

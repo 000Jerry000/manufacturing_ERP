@@ -5,13 +5,16 @@ import { DocumentTotals } from "@/components/common/document-totals";
 import { Notice } from "@/components/common/notice";
 import { PageHeader } from "@/components/common/page-header";
 import { Quantity } from "@/components/common/quantity";
+import { UnitPrice } from "@/components/common/unit-price";
+import { DocumentHistory } from "@/features/audit-logs/document-history";
 import { canViewProductCost } from "@/features/items/access";
 import { getQuotation } from "@/features/quotations/queries";
 import { QuotationActions } from "@/features/quotations/quotation-actions";
 import { QuotationStatusBadge } from "@/features/quotations/quotation-status";
+import { quotationStatusOf } from "@/features/quotations/schema";
 import { SALES_ORDER_STATUS } from "@/features/sales-orders/schema";
-import { businessToday, formatDate, formatDateTime, formatDecimal, formatYen, toIsoDate } from "@/lib/format";
-import { lineAmount, marginOf, summarizeTax, sum, taxRateLabel } from "@/lib/money";
+import { businessToday, formatDate, formatDateTime, formatDecimal, formatYen } from "@/lib/format";
+import { discountTotal, lineAmount, marginOf, summarizeTax, sum, taxRateLabel } from "@/lib/money";
 import { findByRouteId } from "@/lib/route-params";
 import { requirePermission } from "@/server/auth/session";
 
@@ -22,8 +25,7 @@ export default async function QuotationDetailPage({ params }: PageProps<"/quotat
   const quotation = await findByRouteId(params, getQuotation);
   const { lines, status } = quotation;
   const showCost = canViewProductCost(user.permissions);
-  const isExpired =
-    ["APPROVED", "SUBMITTED"].includes(status) && toIsoDate(quotation.validUntil) < businessToday();
+  const isExpired = quotationStatusOf(quotation, businessToday()) === "EXPIRED";
 
   // 標準原価のない新規品が含まれると粗利を計算できない
   const hasAllCosts = lines.every((line) => line.standardCost);
@@ -40,17 +42,19 @@ export default async function QuotationDetailPage({ params }: PageProps<"/quotat
       <PageHeader
         title={quotation.number}
         description={quotation.subject}
-        badge={<QuotationStatusBadge status={status} />}
+        badge={<QuotationStatusBadge quotation={quotation} />}
         trail={[{ label: "販売管理" }, { label: "見積", href: "/quotations" }]}
         actions={<QuotationActions quotation={quotation} user={user} />}
       />
-      {status === "DRAFT" && quotation.rejectionReason && (
-        <Notice tone="warning">差し戻されました。理由: {quotation.rejectionReason}</Notice>
+      {status === "REJECTED" && (
+        <Notice tone="warning">
+          差し戻されました。理由: {quotation.rejectionReason}(内容を直すと、もう一度申請できます)
+        </Notice>
       )}
       {status === "LOST" && <Notice>失注しました。理由: {quotation.lostReason}</Notice>}
       {isExpired && (
         <Notice tone="warning">
-          有効期限({formatDate(quotation.validUntil)})を過ぎています。条件を見直す場合は、作成中に戻すか複製してください。
+          有効期限({formatDate(quotation.validUntil)})を過ぎています。受注日が期限より後になる受注は登録できません。作成中に戻すか複製し、条件と期限を見直してください。
         </Notice>
       )}
       <div className="grid items-start gap-5 xl:grid-cols-2">
@@ -146,7 +150,7 @@ export default async function QuotationDetailPage({ params }: PageProps<"/quotat
           },
           { label: "図番・仕様", value: (line) => line.specification || "–" },
           { label: "数量", align: "right", value: (line) => <Quantity value={line.quantity} unit={line.unit} /> },
-          { label: "単価", align: "right", value: (line) => formatDecimal(line.unitPrice) },
+          { label: "単価", align: "right", value: (line) => <UnitPrice line={line} /> },
           showCost && {
             label: "標準原価",
             align: "right",
@@ -155,8 +159,15 @@ export default async function QuotationDetailPage({ params }: PageProps<"/quotat
           { label: "消費税", align: "right", value: (line) => taxRateLabel(line.taxRate) },
           { label: "金額", align: "right", value: (line) => formatYen(line.amount) },
         ]}
-        footer={<DocumentTotals tax={summarizeTax(lines, quotation.taxRounding)} colSpan={showCost ? 8 : 7} />}
+        footer={
+          <DocumentTotals
+            tax={summarizeTax(lines, quotation.taxRounding)}
+            discount={discountTotal(lines)}
+            colSpan={showCost ? 8 : 7}
+          />
+        }
       />
+      <DocumentHistory targets={[{ entityType: "quotation", ids: [quotation.id] }]} />
     </>
   );
 }

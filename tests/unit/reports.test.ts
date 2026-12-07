@@ -1,11 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { fiscalYearStart, monthsBetween, periodOptions, periodParams, rangeLabel, rangeOf } from "@/features/reports/period";
+import {
+  fiscalYearStart,
+  monthsBetween,
+  periodOptions,
+  periodParams,
+  rangeLabel,
+  rangeOf,
+  yearRange,
+} from "@/features/reports/period";
 
 describe("集計する期間", () => {
   it("期首月を境に会計年度を分ける", () => {
     expect(fiscalYearStart("2026-04", 4)).toBe("2026-04");
     expect(fiscalYearStart("2027-03", 4)).toBe("2026-04");
     expect(fiscalYearStart("2026-01", 1)).toBe("2026-01");
+    expect(yearRange(2026, 4)).toEqual({ from: "2026-04", to: "2027-03" });
+    expect(yearRange(2026, 1)).toEqual({ from: "2026-01", to: "2026-12" });
   });
 
   it("今期は今月まで、前期は 1 年分を集計する", () => {

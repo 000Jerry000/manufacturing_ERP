@@ -4,6 +4,8 @@ import { pendingApprovals } from "@/features/dashboard/queries";
 import { getPositions } from "@/features/inventory/positions";
 import { listBillingTargets } from "@/features/invoices/queries";
 import { latePurchaseOrders } from "@/features/purchase-orders/queries";
+import { listQuotations } from "@/features/quotations/queries";
+import { quotationListSchema } from "@/features/quotations/schema";
 import { Prisma } from "@/generated/prisma/client";
 import { businessToday, fromIsoDate } from "@/lib/format";
 import { db } from "@/server/db";
@@ -48,6 +50,14 @@ const MISMATCHES: Record<string, Prisma.Sql> = {
       WHERE l.operation_id IS NOT NULL GROUP BY 1
     ) w ON w.operation_id = o.id
     WHERE o.good_quantity <> COALESCE(w.good, 0)`,
+  "受注の明細の金額は、数量、単価、値引率から計算した額と同じ": Prisma.sql`
+    SELECT id FROM sales_order_lines
+    WHERE amount <> TRUNC(quantity * unit_price * (100 - discount_rate) / 100)`,
+  "売上の明細は、受注と同じ単価と値引率で計上している": Prisma.sql`
+    SELECT l.id FROM sale_lines l
+    JOIN shipment_lines s ON s.id = l.shipment_line_id
+    JOIN sales_order_lines o ON o.id = s.sales_order_line_id
+    WHERE (l.unit_price, l.discount_rate) <> (o.unit_price, o.discount_rate)`,
   "請求の金額は、含まれる売上の合計と同じ": Prisma.sql`
     SELECT i.id FROM invoices i
     JOIN invoice_sales link ON link.invoice_id = i.id
@@ -159,6 +169,14 @@ describe("デモで試せる仕事が残っている", () => {
     });
     expect(unplanned).toBeGreaterThan(0);
     expect((await listBillingTargets(businessToday())).length).toBeGreaterThan(0);
+  });
+
+  test("値引のある受注、期限の切れた見積、差し戻された見積、都度請求", async () => {
+    expect(await db.salesOrderLine.count({ where: { discountRate: { gt: 0 } } })).toBeGreaterThan(0);
+    const count = async (status: string) => (await listQuotations(quotationListSchema.parse({ status }))).total;
+    expect(await count("EXPIRED")).toBe(1);
+    expect(await count("REJECTED")).toBe(1);
+    expect(await db.invoice.count({ where: { billingType: "INDIVIDUAL" } })).toBeGreaterThan(0);
   });
 
   test("製造中の製造指示と、届いていない材料", async () => {

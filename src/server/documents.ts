@@ -2,7 +2,7 @@ import "server-only";
 import { fitsUnit } from "@/features/items/schema";
 import type { Prisma } from "@/generated/prisma/client";
 import type { AuditChanges, AuditEntityType } from "@/lib/audit";
-import { lineAmount } from "@/lib/money";
+import { discountLabel, salesAmount } from "@/lib/money";
 import { writeAudit } from "@/server/audit";
 import { BusinessError, type ServiceContext } from "@/server/context";
 
@@ -13,6 +13,7 @@ type LineInput = {
   quantity: string;
   unit: string;
   unitPrice: string;
+  discountRate: string;
   taxRate: number;
   notes: string;
 };
@@ -55,7 +56,8 @@ export async function resolveSalesLines<T extends LineInput>(
         quantity: line.quantity,
         unit: line.unit,
         unitPrice: line.unitPrice,
-        amount: lineAmount(line.quantity, line.unitPrice).toString(),
+        discountRate: line.discountRate,
+        amount: salesAmount(line.quantity, line).toString(),
         taxRate: line.taxRate,
         notes: line.notes,
       },
@@ -110,6 +112,7 @@ export function describeLines(
     quantity: { toString(): string };
     unit: string;
     unitPrice: { toString(): string };
+    discountRate?: { toString(): string };
     amount: { toString(): string };
     dueDate?: Date;
   }[],
@@ -120,6 +123,7 @@ export function describeLines(
       [
         line.name,
         `${line.quantity}${line.unit} × ${line.unitPrice}円 = ${line.amount}円`,
+        line.discountRate && discountLabel({ discountRate: line.discountRate }) && `値引 ${line.discountRate}%`,
         line.dueDate && `納期 ${line.dueDate.toISOString().slice(0, 10)}`,
       ]
         .filter(Boolean)

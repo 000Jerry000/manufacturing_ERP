@@ -1,10 +1,11 @@
 import "server-only";
 import { postReceivables, reverseReceivables } from "@/features/invoices/ledger";
 import { OPEN_INVOICE } from "@/features/invoices/queries";
-import type { CreateInvoicesInput } from "@/features/invoices/schema";
+import { type CreateInvoicesInput, type IndividualInvoiceInput, billingLabel } from "@/features/invoices/schema";
 import { UNBILLED_SALE } from "@/features/sales/queries";
-import type { CompanySetting, Prisma } from "@/generated/prisma/client";
-import { businessToday, formatDate, formatYen, fromIsoDate } from "@/lib/format";
+import type { CompanySetting, Customer, Prisma } from "@/generated/prisma/client";
+import type { BillingType } from "@/generated/prisma/enums";
+import { businessToday, formatDate, formatYen, fromIsoDate, toIsoDate } from "@/lib/format";
 import { sum, summarizeTax } from "@/lib/money";
 import { latestClosingDate, paymentDueDate } from "@/lib/payment-terms";
 import { writeAudit } from "@/server/audit";
@@ -14,17 +15,21 @@ import { auditStatusChange } from "@/server/documents";
 import { lockRow } from "@/server/locks";
 import { nextDocumentNumber } from "@/server/numbering";
 
-/** 選んだ得意先の請求をまとめて作る。1 件でも作れなければ、すべて取りやめる */
+/** 先の日付の請求書は作らない */
+function assertIssued(context: ServiceContext, issueDate: string) {
+  if (issueDate <= businessToday(nowOf(context))) return;
+  const message = "今日までの日付を入力してください。";
+  throw new BusinessError(message, { issueDate: message });
+}
+
+/** 締日が来た得意先の請求をまとめて作る。1 件でも作れなければ、すべて取りやめる */
 export async function createInvoices(context: ServiceContext, input: CreateInvoicesInput) {
   return db.$transaction(
     async (tx) => {
-      if (input.issueDate > businessToday(nowOf(context))) {
-        const message = "今日までの日付を入力してください。";
-        throw new BusinessError(message, { issueDate: message });
-      }
+      assertIssued(context, input.issueDate);
       const targets = input.targets.toSorted((a, b) => (a.customerId < b.customerId ? -1 : 1));
       const created: { id: string; number: string }[] = [];
-      for (const target of targets) created.push(await createInvoice(tx, context, { ...input, ...target }));
+      for (const target of targets) created.push(await createClosingInvoice(tx, context, { ...input, ...target }));
       return created;
     },
     { timeout: 60_000 },
@@ -42,15 +47,34 @@ const bankAccountOf = (company: CompanySetting) =>
     company.bankAccountHolder,
   ].join(" ");
 
-/** 得意先、自社、明細の内容は請求に写して残し、あとでマスタを変えても発行した請求書が変わらないようにする */
-async function createInvoice(
+async function lockCustomer(tx: Prisma.TransactionClient, customerId: string) {
+  await lockRow(tx, "customers", customerId);
+  return tx.customer.findUniqueOrThrow({ where: { id: customerId } });
+}
+
+const billedSaleInclude = {
+  lines: { orderBy: { lineNumber: "asc" } },
+  shipment: { select: { number: true } },
+} satisfies Prisma.SaleInclude;
+
+type BilledSale = Prisma.SaleGetPayload<{ include: typeof billedSaleInclude }>;
+
+/** 請求の対象にする売上。得意先の行をロックしてから呼ぶこと */
+const unbilledSales = (tx: Prisma.TransactionClient, customerId: string, where: Prisma.SaleWhereInput) =>
+  tx.sale.findMany({
+    where: { ...UNBILLED_SALE, ...where, customerId },
+    include: billedSaleInclude,
+    orderBy: [{ salesDate: "asc" }, { number: "asc" }],
+  });
+
+/** 締日までの売上を、得意先ごとに 1 つの請求にまとめる */
+async function createClosingInvoice(
   tx: Prisma.TransactionClient,
   context: ServiceContext,
   input: { customerId: string; closingDate: string; issueDate: string; notes: string },
 ) {
-  const { closingDate, issueDate } = input;
-  await lockRow(tx, "customers", input.customerId);
-  const customer = await tx.customer.findUniqueOrThrow({ where: { id: input.customerId } });
+  const { closingDate, issueDate, notes } = input;
+  const customer = await lockCustomer(tx, input.customerId);
   if (latestClosingDate(closingDate, customer.closingDay) !== closingDate) {
     throw new BusinessError(`${customer.name}の締日が変更されています。画面を再読み込みしてください。`);
   }
@@ -58,40 +82,97 @@ async function createInvoice(
     const message = `請求日は、締日(${closingDate.replaceAll("-", "/")})以降の日付を入力してください。`;
     throw new BusinessError(`${customer.name}: ${message}`, { issueDate: message });
   }
-  const later = await tx.invoice.findFirst({
-    where: { customerId: customer.id, cancelledAt: null, closingDate: { gte: fromIsoDate(closingDate) } },
-  });
+  const closed = { customerId: customer.id, billingType: "CLOSING", cancelledAt: null } as const;
+  const later = await tx.invoice.findFirst({ where: { ...closed, closingDate: { gte: fromIsoDate(closingDate) } } });
   if (later) {
     throw new BusinessError(
       `${customer.name}には、${formatDate(later.closingDate)}締めの請求「${later.number}」があります。`,
     );
   }
-  const sales = await tx.sale.findMany({
-    where: { ...UNBILLED_SALE, customerId: customer.id, salesDate: { lte: fromIsoDate(closingDate) } },
-    include: { lines: { orderBy: { lineNumber: "asc" } }, shipment: { select: { number: true } } },
-    orderBy: [{ salesDate: "asc" }, { number: "asc" }],
-  });
+  const sales = await unbilledSales(tx, customer.id, { salesDate: { lte: fromIsoDate(closingDate) } });
   if (sales.length === 0) {
     throw new BusinessError(`${customer.name}には、請求していない売上がありません。画面を再読み込みしてください。`);
   }
+  // 都度請求は、請求書ごとに支払いを受けるため、前回までの未入金に含めない
+  const open = await tx.invoice.findMany({ where: { ...OPEN_INVOICE, ...closed } });
+  return issueInvoice(tx, context, {
+    customer,
+    sales,
+    billingType: "CLOSING",
+    closingDate,
+    issueDate,
+    dueDate: paymentDueDate(closingDate, customer),
+    carriedOver: sum(open.map((invoice) => invoice.totalAmount.sub(invoice.paidAmount))).toString(),
+    notes,
+    negative: `${customer.name}は、返品や値引が売上を上回っています。次回の締日に繰り越してください。`,
+  });
+}
+
+/** 選んだ売上だけを、締日を待たずに請求する */
+export async function createIndividualInvoice(context: ServiceContext, input: IndividualInvoiceInput) {
+  return db.$transaction(async (tx) => {
+    const { issueDate, dueDate, notes } = input;
+    assertIssued(context, issueDate);
+    const customer = await lockCustomer(tx, input.customerId);
+    const saleIds = [...new Set(input.saleIds)];
+    const sales = await unbilledSales(tx, customer.id, { id: { in: saleIds } });
+    if (sales.length !== saleIds.length) {
+      throw new BusinessError("選んだ売上に、請求済か取消済のものがあります。画面を再読み込みしてください。");
+    }
+    if (sales.some((sale) => toIsoDate(sale.salesDate) > issueDate)) {
+      const message = "選んだ売上の計上日以降の日付を入力してください。";
+      throw new BusinessError(message, { issueDate: message });
+    }
+    return issueInvoice(tx, context, {
+      customer,
+      sales,
+      billingType: "INDIVIDUAL",
+      closingDate: issueDate,
+      issueDate,
+      dueDate,
+      carriedOver: "0",
+      notes,
+      negative: "返品や値引が売上を上回っています。元の売上も一緒に選んでください。",
+    });
+  });
+}
+
+type InvoiceDraft = {
+  customer: Customer;
+  sales: BilledSale[];
+  billingType: BillingType;
+  closingDate: string;
+  issueDate: string;
+  dueDate: string;
+  carriedOver: string;
+  notes: string;
+  /** 合計が負になる場合のメッセージ */
+  negative: string;
+};
+
+/**
+ * 売上を請求にして、売掛金に計上する。
+ * 得意先、自社、明細の内容は請求に写して残し、あとでマスタを変えても発行した請求書が変わらないようにする。
+ */
+async function issueInvoice(
+  tx: Prisma.TransactionClient,
+  context: ServiceContext,
+  { customer, sales, negative, ...draft }: InvoiceDraft,
+) {
   const tax = summarizeTax(
     sales.flatMap((sale) => sale.lines),
     customer.taxRounding,
   );
-  if (tax.totalAmount.isNegative()) {
-    throw new BusinessError(`${customer.name}は、返品や値引が売上を上回っています。次回の締日に繰り越してください。`);
-  }
-  const open = await tx.invoice.findMany({ where: { ...OPEN_INVOICE, customerId: customer.id } });
-
+  if (tax.totalAmount.isNegative()) throw new BusinessError(negative);
   const company = await tx.companySetting.findUniqueOrThrow({ where: { id: 1 } });
-
   const row = await tx.invoice.create({
     data: {
-      number: await nextDocumentNumber(tx, "IV", issueDate),
+      number: await nextDocumentNumber(tx, "IV", draft.issueDate),
       customerId: customer.id,
-      closingDate: fromIsoDate(closingDate),
-      issueDate: fromIsoDate(issueDate),
-      dueDate: fromIsoDate(paymentDueDate(closingDate, customer)),
+      billingType: draft.billingType,
+      closingDate: fromIsoDate(draft.closingDate),
+      issueDate: fromIsoDate(draft.issueDate),
+      dueDate: fromIsoDate(draft.dueDate),
       customerName: customer.name,
       customerPostalCode: customer.postalCode,
       customerAddress: customer.address,
@@ -106,8 +187,8 @@ async function createInvoice(
       subtotal: tax.subtotal.toString(),
       taxAmount: tax.taxAmount.toString(),
       totalAmount: tax.totalAmount.toString(),
-      carriedOver: sum(open.map((invoice) => invoice.totalAmount.sub(invoice.paidAmount))).toString(),
-      notes: input.notes,
+      carriedOver: draft.carriedOver,
+      notes: draft.notes,
       createdById: context.actor?.id ?? null,
       createdAt: context.now,
       lines: {
@@ -124,6 +205,7 @@ async function createInvoice(
             quantity: line.quantity,
             unit: line.unit,
             unitPrice: line.unitPrice,
+            discountRate: line.discountRate,
             amount: line.amount,
             taxRate: line.taxRate,
           })),
@@ -155,7 +237,7 @@ async function createInvoice(
     entityLabel: label,
     summary: `請求「${label}」を作成しました`,
     changes: {
-      締日: { before: "", after: closingDate },
+      請求の種類: { before: "", after: billingLabel(row) },
       支払期限: { before: "", after: formatDate(row.dueDate) },
       "請求額(税込)": { before: "", after: formatYen(row.totalAmount) },
       売上の件数: { before: "", after: `${sales.length}件` },
@@ -180,10 +262,18 @@ export async function cancelInvoice(
     if (!row.paidAmount.isZero()) {
       throw new BusinessError("入金を消し込んでいるため、取り消せません。先に入金を取り消してください。");
     }
-    const later = await tx.invoice.findFirst({
-      where: { customerId: row.customerId, cancelledAt: null, closingDate: { gt: row.closingDate } },
-      orderBy: { closingDate: "desc" },
-    });
+    // 新しい締め請求には、前回までの未入金としてこの請求を載せている。都度請求は載せないため、いつでも取り消せる
+    const later =
+      row.billingType === "CLOSING" &&
+      (await tx.invoice.findFirst({
+        where: {
+          customerId: row.customerId,
+          billingType: "CLOSING",
+          cancelledAt: null,
+          closingDate: { gt: row.closingDate },
+        },
+        orderBy: { closingDate: "desc" },
+      }));
     if (later) {
       throw new BusinessError(`この請求より新しい請求「${later.number}」があります。新しいものから順に取り消してください。`);
     }

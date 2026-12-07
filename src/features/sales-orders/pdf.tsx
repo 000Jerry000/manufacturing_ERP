@@ -2,8 +2,8 @@ import "server-only";
 import type { SalesOrderDetail } from "@/features/sales-orders/queries";
 import type { CompanySettingInput } from "@/features/settings/schema";
 import { formatDate, formatDecimal } from "@/lib/format";
-import { summarizeTax, taxRateLabel } from "@/lib/money";
-import { BusinessDocument, yen } from "@/server/pdf/business-document";
+import { discountTotal, summarizeTax, taxRateLabel } from "@/lib/money";
+import { BusinessDocument, salesPriceColumns, yen } from "@/server/pdf/business-document";
 
 export function SalesOrderPdf({ order, company }: { order: SalesOrderDetail; company: CompanySettingInput }) {
   const isConfirmed = order.status === "CONFIRMED" || order.status === "COMPLETED";
@@ -32,12 +32,13 @@ export function SalesOrderPdf({ order, company }: { order: SalesOrderDetail; com
         { label: "図番・仕様", flex: 1.7, value: (line) => line.specification },
         { label: "納期", flex: 1.2, value: (line) => formatDate(line.dueDate) },
         { label: "数量", flex: 1, align: "right", value: (line) => `${formatDecimal(line.quantity)} ${line.unit}` },
-        { label: "単価", flex: 1.1, align: "right", value: (line) => formatDecimal(line.unitPrice) },
+        ...salesPriceColumns(order.lines),
         { label: "税率", flex: 0.8, align: "right", value: (line) => taxRateLabel(line.taxRate) },
         { label: "金額", flex: 1.3, align: "right", value: (line) => yen(line.amount) },
       ]}
       rows={order.lines}
       tax={summarizeTax(order.lines, order.taxRounding)}
+      discount={discountTotal(order.lines)}
       notes={order.notes}
       watermark={isConfirmed ? undefined : order.status === "CANCELLED" ? "取消" : "未確定"}
     />

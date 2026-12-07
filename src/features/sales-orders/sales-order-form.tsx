@@ -123,6 +123,7 @@ export function SalesOrderForm({
           items={items}
           load={(query) => lookupSalesProductsAction({ query, customerId: customer?.id ?? "" })}
           defaultDueDate=""
+          withDiscount
           taxRounding={customer?.taxRounding ?? "FLOOR"}
         />
         <FormSection title="備考" description="分けて納める場合は、納期ごとに明細の行を分けてください。">

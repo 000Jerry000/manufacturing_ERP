@@ -13,9 +13,11 @@ import { db } from "@/server/db";
 import { ORDERS, type OrderSeed, QUOTATIONS, type QuotationSeed } from "./scenario";
 import type { Day } from "./world";
 
-/** 金額の大きい注文では単価を少し下げ、10 円単位にそろえる */
-const unitPriceOf = (standardPrice: number, quantity: number) =>
-  standardPrice * quantity >= 1_000_000 ? Math.round((standardPrice * 0.96) / 10) * 10 : standardPrice;
+/** 標準の単価で見積もり、金額の大きい注文には値引を付ける */
+const priceOf = (standardPrice: number, quantity: number) => {
+  const amount = standardPrice * quantity;
+  return { unitPrice: String(standardPrice), discountRate: amount >= 1_000_000 ? "5" : amount >= 600_000 ? "3" : "" };
+};
 
 /** 営業の 1 日。見積と受注を登録し、届いた検収の連絡を処理する */
 export class SalesDesk {
@@ -73,7 +75,7 @@ export class SalesDesk {
             name: line.name ?? "",
             specification: product ? `図番 ${product.drawingNumber}` : "",
             quantity: String(line.quantity),
-            unitPrice: String(line.unitPrice ?? unitPriceOf(standard, line.quantity)),
+            ...(line.unitPrice ? { unitPrice: String(line.unitPrice) } : priceOf(standard, line.quantity)),
           };
         }),
       }),
@@ -152,7 +154,7 @@ export class SalesDesk {
             itemId: product.itemId,
             specification: `図番 ${product.drawingNumber}`,
             quantity: String(quantity),
-            unitPrice: String(unitPriceOf(product.standardPrice.toNumber(), quantity)),
+            ...priceOf(product.standardPrice.toNumber(), quantity),
             dueDate: day.shift(leadDays),
           };
         }),

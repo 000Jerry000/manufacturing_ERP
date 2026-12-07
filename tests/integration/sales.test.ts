@@ -1,9 +1,13 @@
 import { afterAll, describe, expect, it } from "vitest";
+import { toLineValues } from "@/features/lookup/line-values";
 import { getCreditStatus } from "@/features/sales-orders/credit";
 import { salesOrderSchema } from "@/features/sales-orders/schema";
 import * as orders from "@/features/sales-orders/service";
-import { quotationSchema } from "@/features/quotations/schema";
+import { listQuotations } from "@/features/quotations/queries";
+import { quotationListSchema, quotationSchema } from "@/features/quotations/schema";
 import * as quotations from "@/features/quotations/service";
+import { businessToday } from "@/lib/format";
+import { addCalendarDays } from "@/lib/work-calendar";
 import { SYSTEM_CONTEXT } from "@/server/context";
 import { db } from "@/server/db";
 import { contextFor, customerByCode, itemByCode } from "../support/actors";
@@ -16,6 +20,7 @@ const admin = await contextFor("admin");
 const customer = await customerByCode("C0002");
 const other = await customerByCode("C0001");
 const product = await itemByCode("P00001");
+const today = businessToday();
 
 const line = (overrides: Record<string, string> = {}) => ({
   itemId: product.id,
@@ -24,13 +29,14 @@ const line = (overrides: Record<string, string> = {}) => ({
   quantity: "10",
   unit: "個" as const,
   unitPrice: "1,250.5",
+  discountRate: "",
   taxRate: "10",
   dueDate: "",
   notes: "",
   ...overrides,
 });
 
-const newQuotation = (lines = [line()]) =>
+const newQuotation = (lines = [line()], dates: { issueDate?: string; validUntil?: string } = {}) =>
   quotations.createQuotation(
     sales,
     quotationSchema.parse({
@@ -47,6 +53,7 @@ const newQuotation = (lines = [line()]) =>
       notes: "",
       internalNotes: "",
       lines,
+      ...dates,
     }),
   );
 
@@ -124,12 +131,71 @@ describe("見積", () => {
     await quotations.requestQuotationApproval(sales, stale);
     await expect(quotations.withdrawQuotation(sales, stale)).rejects.toThrow("ほかの利用者が");
     await expect(quotations.removeQuotation(sales, await quotationTarget(id))).rejects.toThrow(
-      "作成中の見積だけ削除できます",
+      "作成中か差戻しの見積だけ削除できます",
     );
     await quotations.rejectQuotation(management, await quotationTarget(id), "単価を見直してください");
-    expect(await quotationOf(id)).toMatchObject({ status: "DRAFT", rejectionReason: "単価を見直してください" });
+    expect(await quotationOf(id)).toMatchObject({ status: "REJECTED", rejectionReason: "単価を見直してください" });
+    // 差し戻された見積は、直してもう一度申請できる
+    await quotations.requestQuotationApproval(sales, await quotationTarget(id));
+    expect(await quotationOf(id)).toMatchObject({ status: "PENDING", rejectionReason: "" });
+    await quotations.rejectQuotation(management, await quotationTarget(id), "もう一度見直してください");
     await quotations.removeQuotation(sales, await quotationTarget(id));
     expect(await db.quotation.findUnique({ where: { id } })).toBeNull();
+  });
+
+  it("明細ごとの値引率で金額を計算し、受注にも引き継ぐ", async () => {
+    const { id } = await newQuotation([line({ discountRate: "5" }), line({ quantity: "3", unitPrice: "333.35" })]);
+    const row = await db.quotation.findUniqueOrThrow({
+      where: { id },
+      include: { lines: { orderBy: { lineNumber: "asc" } } },
+    });
+    // 12,505 円の 5% 引きは 11,879.75 円。円未満を切り捨てる
+    expect(row.lines.map((item) => [String(item.discountRate), String(item.amount)])).toEqual([
+      ["5", "11879"],
+      ["0", "1000"],
+    ]);
+    expect([row.subtotal, row.taxAmount, row.totalAmount].map(String)).toEqual(["12879", "1287", "14166"]);
+
+    const { id: copyId } = await quotations.duplicateQuotation(sales, id);
+    const copied = await db.quotationLine.findMany({ where: { quotationId: copyId }, orderBy: { lineNumber: "asc" } });
+    expect(copied.map((item) => String(item.discountRate))).toEqual(["5", "0"]);
+    // 受注の登録画面には、見積の値引率を入れておく
+    const { id: orderId } = await orders.createSalesOrder(
+      sales,
+      orderInput({ lines: row.lines.map((item) => ({ ...toLineValues(item), dueDate: "2031-05-20" })) }),
+    );
+    expect(await orderOf(orderId)).toMatchObject({ subtotal: row.subtotal, totalAmount: row.totalAmount });
+
+    for (const discountRate of ["100.1", "-1", "5.555"]) {
+      expect(() => newQuotation([line({ discountRate })])).toThrow();
+    }
+  });
+
+  it("有効期限を過ぎた見積は、申請も承認も提出も受注もできない", async () => {
+    const past = { issueDate: addCalendarDays(today, -30), validUntil: addCalendarDays(today, -1) };
+    const { id } = await newQuotation([line()], past);
+    await expect(quotations.requestQuotationApproval(sales, await quotationTarget(id))).rejects.toThrow("有効期限");
+
+    // 申請したあと、承認を待っている間に期限が過ぎた
+    const yesterday = { now: new Date(`${past.validUntil}T10:00:00+09:00`) };
+    await quotations.requestQuotationApproval({ ...sales, ...yesterday }, await quotationTarget(id));
+    await expect(quotations.approveQuotation(management, await quotationTarget(id))).rejects.toThrow("有効期限");
+    await quotations.approveQuotation({ ...management, ...yesterday }, await quotationTarget(id));
+    await expect(quotations.submitQuotation(sales, await quotationTarget(id), today)).rejects.toThrow("有効期限");
+    await quotations.submitQuotation(sales, await quotationTarget(id), past.validUntil);
+
+    const list = async (status: string) =>
+      (await listQuotations(quotationListSchema.parse({ status, size: "100" }))).rows.map((row) => row.id);
+    expect(await list("EXPIRED")).toContain(id);
+    expect(await list("SUBMITTED")).not.toContain(id);
+    expect(await list("OPEN")).not.toContain(id);
+
+    const order = (orderDate: string) =>
+      orders.createSalesOrder(sales, orderInput({ quotationId: id, orderDate, lines: [line({ dueDate: "2031-05-20" })] }));
+    await expect(order(today)).rejects.toMatchObject({ fieldErrors: { orderDate: expect.stringContaining("有効期限") } });
+    // 期限までに受けた注文を、あとから登録する場合は受け付ける
+    await order(past.validUntil);
+    expect((await quotationOf(id)).status).toBe("ORDERED");
   });
 
   it("ほかの得意先の専用品は選べない", async () => {

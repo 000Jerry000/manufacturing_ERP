@@ -11,7 +11,7 @@ import { loadShipmentForUpdate } from "@/features/shipments/lock";
 import type { ShipmentDetail } from "@/features/shipments/queries";
 import type { Prisma } from "@/generated/prisma/client";
 import { businessToday, formatDecimal, formatYen, fromIsoDate, toIsoDate } from "@/lib/format";
-import { type Decimal, lineAmount, sum, taxRateLabel, toDecimal } from "@/lib/money";
+import { type Decimal, salesAmount, sum, taxRateLabel, toDecimal } from "@/lib/money";
 import { writeAudit } from "@/server/audit";
 import { BusinessError, type ServiceContext, nowOf } from "@/server/context";
 import { db } from "@/server/db";
@@ -91,7 +91,8 @@ export async function postShipmentSale(
         quantity: line.quantity.toString(),
         unit: ordered.unit,
         unitPrice: ordered.unitPrice.toString(),
-        amount: lineAmount(line.quantity, ordered.unitPrice).toString(),
+        discountRate: ordered.discountRate.toString(),
+        amount: salesAmount(line.quantity, ordered).toString(),
         taxRate: ordered.taxRate,
         cost: cost.neg().toString(),
       };
@@ -143,6 +144,7 @@ export async function reverseSale(tx: Prisma.TransactionClient, context: Service
       quantity: line.quantity.neg().toString(),
       unit: line.unit,
       unitPrice: line.unitPrice.toString(),
+      discountRate: line.discountRate.toString(),
       amount: line.amount.neg().toString(),
       taxRate: line.taxRate,
       cost: line.cost.neg().toString(),
@@ -277,8 +279,9 @@ export async function createSalesReturn(context: ServiceContext, input: SalesRet
             quantity: quantity.neg().toString(),
             unit: line.unit,
             unitPrice: line.unitPrice.toString(),
+            discountRate: line.discountRate.toString(),
             // 残りをすべて返品するときは、端数が残らないように残額を使う
-            amount: (quantity.eq(rest.quantity) ? rest.amount : lineAmount(quantity, line.unitPrice)).neg().toString(),
+            amount: (quantity.eq(rest.quantity) ? rest.amount : salesAmount(quantity, line)).neg().toString(),
             taxRate: line.taxRate,
             // 在庫に戻さない分は、原価の負担が残る
             cost: warehouse ? quantity.mul(unitCost).toDecimalPlaces(2).neg().toString() : "0",

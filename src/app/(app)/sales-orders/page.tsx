@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { DataList, PrimaryLink } from "@/components/common/data-list";
 import { StatusBadge } from "@/components/common/status-badge";
 import { canViewSalesPrice } from "@/features/items/access";
-import { listSalesOrders, shipmentProgress } from "@/features/sales-orders/queries";
+import { backlogAmountOf, producedPercent, shipmentProgress } from "@/features/sales-orders/progress";
+import { listSalesOrders } from "@/features/sales-orders/queries";
 import { SalesOrderStatusBadge } from "@/features/sales-orders/sales-order-status";
 import { SALES_ORDER_STATUS, salesOrderListSchema } from "@/features/sales-orders/schema";
 import { statusFilterOptions } from "@/lib/fields";
@@ -22,7 +23,7 @@ export default async function SalesOrdersPage({ searchParams }: PageProps<"/sale
   return (
     <DataList
       title="受注"
-      description="得意先からの注文を登録し、納期と出荷の進み具合を確認します。"
+      description="得意先からの注文を登録し、納期、生産と出荷の進み具合、受注残を確認します。"
       trail={[{ label: "販売管理" }]}
       path="/sales-orders"
       params={params}
@@ -49,13 +50,18 @@ export default async function SalesOrdersPage({ searchParams }: PageProps<"/sale
           value: (row) => <PrimaryLink href={`/sales-orders/${row.id}`}>{row.number}</PrimaryLink>,
         },
         { label: "受注日", sortKey: "orderDate", value: (row) => formatDate(row.orderDate) },
-        { label: "得意先", value: (row) => row.customer.name },
-        { label: "件名", value: (row) => row.subject, className: "max-w-60 truncate" },
+        { label: "得意先", value: (row) => row.customer.name, className: "max-w-40 truncate" },
+        { label: "件名", value: (row) => row.subject, className: "max-w-40 truncate" },
         showPrice && {
           label: "金額(税抜)",
           sortKey: "subtotal",
           align: "right",
           value: (row) => formatYen(row.subtotal),
+        },
+        showPrice && {
+          label: "受注残(税抜)",
+          align: "right",
+          value: (row) => (row.status === "CONFIRMED" ? formatYen(backlogAmountOf(row)) : "–"),
         },
         {
           label: "次の納期",
@@ -70,6 +76,14 @@ export default async function SalesOrdersPage({ searchParams }: PageProps<"/sale
                 )}
               </span>
             );
+          },
+        },
+        {
+          label: "完成",
+          align: "right",
+          value: (row) => {
+            const percent = producedPercent(row.lines);
+            return percent === null ? "在庫" : `${percent}%`;
           },
         },
         { label: "出荷", align: "right", value: (row) => `${progressPercent(shipmentProgress(row.lines))}%` },

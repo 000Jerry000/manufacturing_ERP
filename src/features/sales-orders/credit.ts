@@ -1,7 +1,7 @@
 import "server-only";
 import { UNBILLED_SALE } from "@/features/sales/queries";
 import type { Prisma } from "@/generated/prisma/client";
-import { type Decimal, type DecimalInput, lineAmount, sum, summarizeTax, toDecimal } from "@/lib/money";
+import { type Decimal, type DecimalInput, type SalesPrice, salesAmount, sum, summarizeTax, toDecimal } from "@/lib/money";
 
 /** 金額はすべて税込 */
 export type CreditStatus = {
@@ -16,10 +16,10 @@ export type CreditStatus = {
   used: Decimal;
 };
 
-type PricedLine = { quantity: DecimalInput; unitPrice: DecimalInput; taxRate: number };
+type PricedLine = SalesPrice & { quantity: DecimalInput; taxRate: number };
 
 const amountsOf = (lines: PricedLine[]) =>
-  lines.map((line) => ({ amount: lineAmount(line.quantity, line.unitPrice), taxRate: line.taxRate }));
+  lines.map((line) => ({ amount: salesAmount(line.quantity, line), taxRate: line.taxRate }));
 
 /** 得意先の与信の使用状況。受注してから入金されるまでの金額を合計する */
 export async function getCreditStatus(

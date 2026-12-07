@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { UNITS } from "@/features/items/schema";
-import { decimal, optionalText, positiveDecimal } from "@/lib/fields";
-import { TAX_RATES } from "@/lib/money";
+import { decimal, optionalDecimal, optionalText, positiveDecimal } from "@/lib/fields";
+import { TAX_RATES, toDecimal } from "@/lib/money";
 
 /** 見積・受注・発注の明細行に共通する入力。画面では、使わない項目も空文字で持つ */
 export type LineValues = {
@@ -11,6 +11,8 @@ export type LineValues = {
   quantity: string;
   unit: string;
   unitPrice: string;
+  /** 値引率(%)。見積と受注だけで使う */
+  discountRate: string;
   taxRate: string;
   dueDate: string;
   notes: string;
@@ -25,6 +27,7 @@ export const EMPTY_LINE: LineValues = {
   quantity: "1",
   unit: "個",
   unitPrice: "",
+  discountRate: "",
   taxRate: "10",
   dueDate: "",
   notes: "",
@@ -43,6 +46,14 @@ export const lineFields = {
   /** 納期を使わない伝票では空文字のまま。受注と発注では必須に上書きする */
   dueDate: z.string(),
   notes: optionalText(200),
+};
+
+/** 見積と受注の明細。空欄の値引率は 0 にする */
+export const salesLineFields = {
+  ...lineFields,
+  discountRate: optionalDecimal({ label: "値引率", integerDigits: 3, scale: 2 })
+    .transform((value) => value ?? "0")
+    .refine((value) => toDecimal(value).lte(100), "100以下で入力してください"),
 };
 
 export const linesOf = <T extends z.ZodType>(line: T) =>

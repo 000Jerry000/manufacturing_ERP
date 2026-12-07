@@ -7,6 +7,7 @@ import { Notice } from "@/components/common/notice";
 import { PageHeader } from "@/components/common/page-header";
 import { PdfLink } from "@/components/common/pdf-link";
 import { Quantity } from "@/components/common/quantity";
+import { UnitPrice } from "@/components/common/unit-price";
 import { canViewSalesPrice } from "@/features/items/access";
 import { AcceptShipmentButton } from "@/features/sales/sale-actions";
 import { saleTypeLabel } from "@/features/sales/columns";
@@ -14,8 +15,8 @@ import { cancelShipmentAction } from "@/features/shipments/actions";
 import { getShipment } from "@/features/shipments/queries";
 import { shipmentStatusOf } from "@/features/shipments/schema";
 import { ShipmentStatusBadge } from "@/features/shipments/shipment-status";
-import { formatDate, formatDateTime, formatDecimal, formatYen } from "@/lib/format";
-import { lineAmount } from "@/lib/money";
+import { formatDate, formatDateTime, formatYen } from "@/lib/format";
+import { salesAmount } from "@/lib/money";
 import { findByRouteId } from "@/lib/route-params";
 import { requirePermission } from "@/server/auth/session";
 
@@ -155,12 +156,12 @@ export default async function ShipmentDetailPage({ params }: PageProps<"/shipmen
           showPrice && {
             label: "単価",
             align: "right",
-            value: (line) => formatDecimal(line.salesOrderLine.unitPrice),
+            value: (line) => <UnitPrice line={line.salesOrderLine} />,
           },
           showPrice && {
             label: "金額(税抜)",
             align: "right",
-            value: (line) => formatYen(lineAmount(line.quantity, line.salesOrderLine.unitPrice)),
+            value: (line) => formatYen(salesAmount(line.quantity, line.salesOrderLine)),
           },
         ]}
       />

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { getCustomerSales } from "@/features/customers/queries";
 import * as dashboard from "@/features/dashboard/queries";
 import { listInventory, stockValueOf } from "@/features/inventory/queries";
 import { inventoryListSchema } from "@/features/inventory/schema";
@@ -10,7 +11,7 @@ import { listPurchaseOrders } from "@/features/purchase-orders/queries";
 import { purchaseOrderListSchema } from "@/features/purchase-orders/schema";
 import * as purchasing from "@/features/purchase-orders/service";
 import * as reports from "@/features/reports/queries";
-import { REPORT_TABLES } from "@/features/reports/tables";
+import { REPORTS, REPORT_TABLES } from "@/features/reports/tables";
 import { listSalesOrders } from "@/features/sales-orders/queries";
 import { salesOrderListSchema } from "@/features/sales-orders/schema";
 import { listSales } from "@/features/sales/queries";
@@ -107,9 +108,51 @@ describe("売上", () => {
     expect(months).toHaveLength(12);
 
     const { current: thisMonth, previous, from, to } = await dashboard.monthlySales(today);
-    expect(thisMonth.toString()).toBe(months.at(-1)!.amount.toString());
-    expect(previous.toString()).toBe(months.at(-2)!.amount.toString());
-    expect(thisMonth.toString()).toBe(String((await listSales(saleListSchema.parse({ from, to }))).amount));
+    const monthly = await listSales(saleListSchema.parse({ from, to }));
+    expect([thisMonth.amount, thisMonth.cost].map(String)).toEqual([monthly.amount, monthly.cost].map(String));
+    expect([previous.amount, previous.cost].map(String)).toEqual([months.at(-2)!.amount, months.at(-2)!.cost].map(String));
+  });
+
+  it("年度別の合計は、会計年度の期間で絞り込んだ売上の一覧と一致する", async () => {
+    const customer = await newCustomer();
+    const order = await confirmSalesOrder(
+      customer.id,
+      [{ product: PRODUCT, quantity: "30", unitPrice: "1000" }],
+      addCalendarDays(today, -800),
+    );
+    // 2 年度前の売上を加えて、途中の年度が抜けないことも確かめる
+    await ship(order, ["10"], addCalendarDays(today, -740));
+    await ship(order, ["20"], today);
+    for (const startMonth of [1, 4]) {
+      const years = await reports.salesByYear(startMonth, today);
+      expect(years.length).toBeGreaterThanOrEqual(3);
+      expect(years.map((row) => row.year)).toEqual(years.map((_, index) => years[0]!.year - index));
+      expect(years[0]!.range.from <= month && month <= years[0]!.range.to).toBe(true);
+      for (const [index, row] of years.entries()) {
+        const list = await listSales(
+          saleListSchema.parse({ from: monthRange(row.range.from).from, to: monthRange(row.range.to).to }),
+        );
+        expect([row.amount, row.cost].map(String), `${row.year}年度`).toEqual([list.amount, list.cost].map(String));
+        const before = years[index + 1]?.amount;
+        // 進行中の年度は、1 年分の前年度と比べない
+        const isComparable = index > 0 && !!before?.gt(0);
+        expect(row.growth, `${row.year}年度`).toBe(
+          isComparable ? reports.percentOf(row.amount.sub(before!), before!) : "",
+        );
+      }
+    }
+    const sold = await getCustomerSales(customer.id, 4, today);
+    expect(String(sold.thisMonth.amount)).toBe("20000");
+    expect(String(sold.thisYear.amount)).toBe("20000");
+    expect(String(sold.lastYear.amount)).toBe("0");
+  });
+
+  it("売上を見られる人には売上の表だけを、ほかの分析はレポートの権限がある人だけに出す", () => {
+    const allowed = (...permissions: string[]) =>
+      Object.entries(REPORTS).flatMap(([key, report]) => (report.allowed(new Set(permissions) as never) ? [key] : []));
+    expect(allowed("sales.view")).toEqual(["sales"]);
+    expect(allowed("costs.view", "inventory.view")).toEqual([]);
+    expect(allowed("reports.view")).toEqual(["sales", "orders", "production", "receivables"]);
   });
 
   it("原価と粗利は、原価を見られる人の表にだけ含める", () => {
@@ -314,8 +357,12 @@ describe("売掛金", () => {
     expect(overdue).toBe(total(receivables.map((row) => row.overdue)));
     expect(aging.find((row) => row.id === customer.id)!.buckets.map(String)).toEqual(["0", "0", "9000", "0", "0"]);
 
-    expect((await dashboard.overdueReceivables(later)).amount.toString()).toBe(overdue);
-    expect((await dashboard.overdueReceivables()).count).toBe(await countOf(listInvoices(invoiceListSchema.parse({ status: "OVERDUE" }))));
+    const summary = await dashboard.receivableSummary(later);
+    expect(String(summary.overdue.amount)).toBe(overdue);
+    expect(String(summary.open.amount)).toBe(total(receivables.map((row) => row.outstanding)));
+    const now = await dashboard.receivableSummary();
+    expect(now.open.count).toBe(await countOf(listInvoices(invoiceListSchema.parse({ status: "OPEN" }))));
+    expect(now.overdue.count).toBe(await countOf(listInvoices(invoiceListSchema.parse({ status: "OVERDUE" }))));
   });
 });
 

@@ -112,6 +112,7 @@ export function QuotationForm({ editing, defaultValues, items, ...initial }: Quo
           items={items}
           load={(query) => lookupSalesProductsAction({ query, customerId: customer?.id ?? "" })}
           allowFreeText
+          withDiscount
           taxRounding={customer?.taxRounding ?? "FLOOR"}
         />
         <FormSection title="備考と引合">

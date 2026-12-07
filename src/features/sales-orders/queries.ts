@@ -10,7 +10,17 @@ import { dateRange, pageOf } from "@/server/list-query";
 const listInclude = {
   customer: { select: { id: true, code: true, name: true } },
   salesRep: { select: { name: true } },
-  lines: { select: { dueDate: true, quantity: true, shippedQuantity: true } },
+  lines: {
+    select: {
+      dueDate: true,
+      quantity: true,
+      shippedQuantity: true,
+      unitPrice: true,
+      discountRate: true,
+      fromStock: true,
+      productionOrders: { where: { status: { not: "CANCELLED" } }, select: { completedQuantity: true } },
+    },
+  },
 } satisfies Prisma.SalesOrderInclude;
 
 export const salesOrderInclude = {
@@ -27,7 +37,14 @@ export const salesOrderInclude = {
       productionOrders: {
         where: { status: { not: "CANCELLED" } },
         orderBy: { number: "asc" },
-        select: { id: true, number: true, status: true },
+        select: {
+          id: true,
+          number: true,
+          status: true,
+          quantity: true,
+          completedQuantity: true,
+          operations: { select: { status: true } },
+        },
       },
     },
   },
@@ -50,13 +67,15 @@ export const lateSalesOrders = (today = businessToday()): Prisma.SalesOrderWhere
 
 function whereOf({ q, status, dueFrom, dueTo }: SalesOrderListParams): Prisma.SalesOrderWhereInput {
   const dueDate = dateRange(dueFrom, dueTo);
+  const halfWidth = q.normalize("NFKC");
   return {
     ...(q && {
       OR: [
-        { number: { contains: q.normalize("NFKC"), mode: "insensitive" } },
-        { customerOrderNumber: { contains: q.normalize("NFKC"), mode: "insensitive" } },
+        { number: { contains: halfWidth, mode: "insensitive" } },
+        { customerOrderNumber: { contains: halfWidth, mode: "insensitive" } },
         { subject: { contains: q, mode: "insensitive" } },
         { customer: { name: { contains: q, mode: "insensitive" } } },
+        { customer: { code: { equals: halfWidth, mode: "insensitive" } } },
       ],
     }),
     AND: status === "LATE" ? lateSalesOrders() : status === "ALL" ? {} : { status },
@@ -85,8 +104,3 @@ export async function listSalesOrdersForExport(params: SalesOrderListParams) {
 export async function getSalesOrder(id: string) {
   return db.salesOrder.findUnique({ where: { id }, include: salesOrderInclude });
 }
-
-/** 出荷の進み具合。line-progress の関数に渡す */
-export const shipmentProgress = (
-  lines: Pick<SalesOrderRow["lines"][number], "dueDate" | "quantity" | "shippedQuantity">[],
-) => lines.map((line) => ({ ...line, done: line.shippedQuantity }));

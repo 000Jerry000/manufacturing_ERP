@@ -25,6 +25,7 @@ export const saleColumns = (showCost: boolean): readonly Column<SaleLineRow>[] =
   ["数量", ({ line }) => line.quantity.toString(), "number"],
   ["単位", ({ line }) => line.unit],
   ["単価", ({ line }) => line.unitPrice.toString(), "number"],
+  ["値引率(%)", ({ line }) => line.discountRate.toString(), "number"],
   ["金額(税抜)", ({ line }) => line.amount.toString(), "number"],
   ["税率(%)", ({ line }) => String(line.taxRate), "number"],
   ...(showCost ? COST_COLUMNS : []),

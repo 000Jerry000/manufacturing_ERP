@@ -26,7 +26,7 @@ export default async function ReceivablesPage() {
         trail={[{ label: "請求・入金" }]}
         actions={<ExportButtons path="/invoices/receivables/export" />}
       />
-      <InvoiceNav current="/invoices/receivables" />
+      <InvoiceNav current="/invoices/receivables" permissions={permissions} />
       <TableCard
         title={`売掛金(${rows.length}社、残高 ${formatYen(sum(rows.map((row) => row.balance)))})`}
         rows={rows}

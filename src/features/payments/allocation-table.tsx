@@ -51,7 +51,7 @@ export function AllocationTable<T extends FieldValues, C, O>(props: AllocationTa
         <TableHeader>
           <TableRow>
             <TableHead>請求番号</TableHead>
-            <TableHead>締日</TableHead>
+            <TableHead>請求の種類</TableHead>
             <TableHead>支払期限</TableHead>
             <TableHead className="text-right">請求額(税込)</TableHead>
             <TableHead className="text-right">未入金</TableHead>
@@ -69,7 +69,7 @@ export function AllocationTable<T extends FieldValues, C, O>(props: AllocationTa
           {invoices.map((invoice, index) => (
             <TableRow key={invoice.id} className="hover:bg-transparent">
               <TableCell className="pt-3.5 align-top">{invoice.number}</TableCell>
-              <TableCell className="pt-3.5 align-top">{invoice.closingDate}</TableCell>
+              <TableCell className="pt-3.5 align-top">{invoice.billing}</TableCell>
               <TableCell className="pt-3.5 align-top">{invoice.dueDate}</TableCell>
               <TableCell className="pt-3.5 text-right align-top tabular-nums">{formatYen(invoice.totalAmount)}</TableCell>
               <TableCell className="pt-3.5 text-right align-top tabular-nums">{formatYen(invoice.outstanding)}</TableCell>

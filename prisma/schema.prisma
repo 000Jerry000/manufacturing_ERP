@@ -670,6 +670,8 @@ enum QuotationStatus {
   DRAFT
   /// 承認待ち
   PENDING
+  /// 差戻し(承認されなかった)。内容を直して、もう一度申請できる
+  REJECTED
   /// 承認済(未提出)
   APPROVED
   /// 提出済
@@ -741,6 +743,8 @@ model QuotationLine {
   quantity      Decimal  @db.Decimal(14, 3)
   unit          String   @db.VarChar(10)
   unitPrice     Decimal  @map("unit_price") @db.Decimal(14, 2)
+  /// 値引率(%)
+  discountRate  Decimal  @default(0) @map("discount_rate") @db.Decimal(5, 2)
   amount        Decimal  @db.Decimal(14, 0)
   taxRate       Int      @map("tax_rate")
   /// 登録時の標準原価。粗利の確認に使う
@@ -831,6 +835,8 @@ model SalesOrderLine {
   quantity        Decimal  @db.Decimal(14, 3)
   unit            String   @db.VarChar(10)
   unitPrice       Decimal  @map("unit_price") @db.Decimal(14, 2)
+  /// 値引率(%)
+  discountRate    Decimal  @default(0) @map("discount_rate") @db.Decimal(5, 2)
   amount          Decimal  @db.Decimal(14, 0)
   taxRate         Int      @map("tax_rate")
   /// 納期。分納の場合は納期ごとに行を分ける
@@ -1689,6 +1695,8 @@ model SaleLine {
   quantity       Decimal  @db.Decimal(14, 3)
   unit           String   @db.VarChar(10)
   unitPrice      Decimal  @map("unit_price") @db.Decimal(14, 2)
+  /// 出荷した受注の値引率(%)。返品の金額も、同じ率で計算する
+  discountRate   Decimal  @default(0) @map("discount_rate") @db.Decimal(5, 2)
   amount         Decimal  @db.Decimal(14, 0)
   taxRate        Int      @map("tax_rate")
   cost           Decimal  @db.Decimal(16, 2)
@@ -1706,11 +1714,20 @@ model SaleLine {
   @@map("sale_lines")
 }
 
-/// 締日ごとの請求。消費税は、請求ごと・税率ごとに 1 回だけ端数処理する
+enum BillingType {
+  /// 締め請求。締日までの売上をまとめる
+  CLOSING
+  /// 都度請求。選んだ売上だけを、締日を待たずに請求する
+  INDIVIDUAL
+}
+
+/// 請求。消費税は、請求ごと・税率ごとに 1 回だけ端数処理する
 model Invoice {
   id                       String      @id @default(uuid(7)) @db.Uuid
   number                   String      @unique @db.VarChar(20)
   customerId               String      @map("customer_id") @db.Uuid
+  billingType              BillingType @default(CLOSING) @map("billing_type")
+  /// 締日。都度請求では請求日と同じ
   closingDate              DateTime    @map("closing_date") @db.Date
   issueDate                DateTime    @map("issue_date") @db.Date
   dueDate                  DateTime    @map("due_date") @db.Date
@@ -1732,7 +1749,7 @@ model Invoice {
   totalAmount              Decimal     @map("total_amount") @db.Decimal(14, 0)
   /// 入金を割り当てた金額。入金の登録・取消と同じトランザクションで更新する
   paidAmount               Decimal     @default(0) @map("paid_amount") @db.Decimal(14, 0)
-  /// 作成した時点で残っていた、前回までの未入金額
+  /// 作成した時点で残っていた、前回までの締め請求の未入金額。都度請求では 0
   carriedOver              Decimal     @default(0) @map("carried_over") @db.Decimal(14, 0)
   notes                    String      @default("") @db.VarChar(1000)
   cancelledAt              DateTime?   @map("cancelled_at") @db.Timestamptz(3)
@@ -1773,6 +1790,8 @@ model InvoiceLine {
   quantity       Decimal  @db.Decimal(14, 3)
   unit           String   @db.VarChar(10)
   unitPrice      Decimal  @map("unit_price") @db.Decimal(14, 2)
+  /// 値引率(%)
+  discountRate   Decimal  @default(0) @map("discount_rate") @db.Decimal(5, 2)
   amount         Decimal  @db.Decimal(14, 0)
   taxRate        Int      @map("tax_rate")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)

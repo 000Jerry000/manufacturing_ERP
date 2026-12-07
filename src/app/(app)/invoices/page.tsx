@@ -4,7 +4,8 @@ import { ListTotals } from "@/components/common/list-totals";
 import { InvoiceNav } from "@/features/invoices/invoice-nav";
 import { InvoiceStatusBadge } from "@/features/invoices/invoice-status";
 import { listInvoices } from "@/features/invoices/queries";
-import { INVOICE_STATUS, invoiceListSchema } from "@/features/invoices/schema";
+import { BILLING_TYPE_LABELS, INVOICE_STATUS, billingLabel, invoiceListSchema } from "@/features/invoices/schema";
+import { filterOptionsOf, statusFilterOptions } from "@/lib/fields";
 import { formatDate, formatYen } from "@/lib/format";
 import { requirePermission } from "@/server/auth/session";
 
@@ -18,7 +19,7 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/invoice
   return (
     <DataList
       title="請求"
-      description="得意先ごとに、締日までの売上をまとめた請求です。"
+      description="締日までの売上をまとめた締め請求と、選んだ売上だけの都度請求です。"
       trail={[{ label: "請求・入金" }]}
       path="/invoices"
       params={params}
@@ -33,12 +34,9 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/invoice
           type: "select",
           name: "status",
           label: "状態",
-          options: [
-            { value: "ALL", label: "すべて" },
-            { value: "OPEN", label: "入金が残っている請求" },
-            ...Object.entries(INVOICE_STATUS).map(([value, { label }]) => ({ value, label })),
-          ],
+          options: statusFilterOptions(INVOICE_STATUS, { OPEN: { label: "入金が残っている請求" } }),
         },
+        { type: "select", name: "type", label: "請求の種類", options: filterOptionsOf(BILLING_TYPE_LABELS) },
         { type: "date", name: "from", label: "締日(から)" },
         { type: "date", name: "to", label: "締日(まで)" },
       ]}
@@ -49,7 +47,7 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/invoice
           value: (row) => <PrimaryLink href={`/invoices/${row.id}`}>{row.number}</PrimaryLink>,
         },
         { label: "得意先", value: (row) => row.customer.name },
-        { label: "締日", sortKey: "closingDate", value: (row) => formatDate(row.closingDate) },
+        { label: "請求の種類", sortKey: "closingDate", value: billingLabel },
         { label: "請求日", value: (row) => formatDate(row.issueDate) },
         { label: "支払期限", sortKey: "dueDate", value: (row) => formatDate(row.dueDate) },
         { label: "請求額(税込)", sortKey: "totalAmount", align: "right", value: (row) => formatYen(row.totalAmount) },
@@ -62,7 +60,7 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/invoice
         { label: "状態", value: (row) => <InvoiceStatusBadge invoice={row} /> },
       ]}
     >
-      <InvoiceNav current="/invoices" />
+      <InvoiceNav current="/invoices" permissions={permissions} />
       <ListTotals
         items={[
           ["請求額", formatYen(billed)],

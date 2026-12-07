@@ -1,4 +1,6 @@
+import { FileCheck } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { PrimaryLink } from "@/components/common/data-list";
 import { TableCard } from "@/components/common/data-table";
 import { DetailCard, RelatedLink } from "@/components/common/detail-card";
@@ -6,13 +8,15 @@ import { Notice } from "@/components/common/notice";
 import { PageHeader } from "@/components/common/page-header";
 import { Quantity } from "@/components/common/quantity";
 import { StatusBadge } from "@/components/common/status-badge";
+import { UnitPrice } from "@/components/common/unit-price";
+import { Button } from "@/components/ui/button";
 import { saleTypeLabel } from "@/features/sales/columns";
 import { GrossMargin } from "@/features/sales/gross-margin";
-import { getSale } from "@/features/sales/queries";
+import { getSale, saleStatusOf } from "@/features/sales/queries";
 import { SaleActions } from "@/features/sales/sale-actions";
 import { SaleStatusBadge } from "@/features/sales/sale-status";
 import { SALE_TYPE_LABELS } from "@/features/sales/schema";
-import { formatDate, formatDateTime, formatDecimal, formatYen } from "@/lib/format";
+import { formatDate, formatDateTime, formatYen } from "@/lib/format";
 import { sum, taxRateLabel, toDecimal } from "@/lib/money";
 import { findByRouteId } from "@/lib/route-params";
 import { requirePermission } from "@/server/auth/session";
@@ -35,7 +39,19 @@ export default async function SaleDetailPage({ params }: PageProps<"/sales/[id]"
         description={`${saleTypeLabel(sale)}: ${sale.customer.name}`}
         badge={<SaleStatusBadge sale={sale} />}
         trail={[{ label: "販売管理" }, { label: "売上", href: "/sales" }]}
-        actions={permissions.has("sales.edit") && <SaleActions sale={sale} />}
+        actions={
+          <>
+            {permissions.has("sales.edit") && <SaleActions sale={sale} />}
+            {sale.type === "SALE" && saleStatusOf(sale) === "UNBILLED" && permissions.has("invoices.edit") && (
+              <Button asChild>
+                <Link href={`/invoices/individual?customer=${sale.customerId}&sale=${sale.id}`}>
+                  <FileCheck />
+                  都度請求
+                </Link>
+              </Button>
+            )}
+          </>
+        }
       />
       {related && (
         <Notice>
@@ -139,7 +155,7 @@ export default async function SaleDetailPage({ params }: PageProps<"/sales/[id]"
           },
           { label: "図番・仕様", value: (line) => line.specification || "–" },
           { label: "数量", align: "right", value: (line) => <Quantity value={line.quantity} unit={line.unit} /> },
-          { label: "単価", align: "right", value: (line) => formatDecimal(line.unitPrice) },
+          { label: "単価", align: "right", value: (line) => <UnitPrice line={line} /> },
           { label: "税率", align: "right", value: (line) => taxRateLabel(line.taxRate) },
           { label: "金額(税抜)", align: "right", value: (line) => formatYen(line.amount) },
           showCost && { label: "原価", align: "right", value: (line) => formatYen(line.cost) },

@@ -10,7 +10,7 @@ import { Variance } from "@/features/costs/variance";
 import { operationCost, roundYen } from "@/features/production/cost";
 import { ProductionStatusBadge } from "@/features/production/production-status";
 import { formatCount, formatDecimal, formatYen } from "@/lib/format";
-import { lineAmount, marginOf, sum, toDecimal } from "@/lib/money";
+import { marginOf, salesAmount, sum, toDecimal } from "@/lib/money";
 import { findByRouteId } from "@/lib/route-params";
 import { requirePermission } from "@/server/auth/session";
 
@@ -23,7 +23,7 @@ export default async function CostDetailPage({ params }: PageProps<"/costs/[id]"
   const { item, salesOrderLine, completedQuantity } = order;
   const isCompleted = order.status === "COMPLETED";
   const unitCost = completedQuantity.gt(0) ? roundYen(actualTotal.div(toDecimal(completedQuantity))) : null;
-  const sales = salesOrderLine && completedQuantity.gt(0) ? lineAmount(completedQuantity, salesOrderLine.unitPrice) : null;
+  const sales = salesOrderLine && completedQuantity.gt(0) ? salesAmount(completedQuantity, salesOrderLine) : null;
   const margin = sales && marginOf(sales, actualTotal);
 
   const breakdown = (

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { diffChanges } from "@/lib/audit";
 import { toCsv } from "@/lib/csv";
 import { businessToday, endOfBusinessDay, formatDateTime, startOfBusinessDay } from "@/lib/format";
-import { latestClosingDate, paymentDueDate } from "@/lib/payment-terms";
+import { latestClosingDate, nextClosingDate, paymentDueDate } from "@/lib/payment-terms";
 import { distribute, enteredYen } from "@/features/payments/schema";
 import { userListSchema } from "@/features/users/schema";
 import { toDecimal } from "@/lib/money";
@@ -56,6 +56,10 @@ describe("締日と支払期限", () => {
     expect(latestClosingDate("2026-12-20", 20)).toBe("2026-12-20");
     expect(latestClosingDate("2027-01-19", 20)).toBe("2026-12-20");
     expect(latestClosingDate("2028-03-01", 31)).toBe("2028-02-29");
+    expect(nextClosingDate("2026-12-07", 31)).toBe("2026-12-31");
+    expect(nextClosingDate("2026-12-20", 20)).toBe("2026-12-20");
+    expect(nextClosingDate("2026-12-21", 20)).toBe("2027-01-20");
+    expect(nextClosingDate("2027-02-01", 31)).toBe("2027-02-28");
   });
 
   it("支払期限は、年をまたいでも月末に合わせる", () => {

@@ -3,7 +3,7 @@ import { type InvoiceDetail, invoiceTaxOf } from "@/features/invoices/queries";
 import { SALE_TYPE_LABELS } from "@/features/sales/schema";
 import { formatDate, formatDecimal } from "@/lib/format";
 import { taxRateLabel, toDecimal } from "@/lib/money";
-import { BusinessDocument, yen } from "@/server/pdf/business-document";
+import { BusinessDocument, salesPriceColumns, yen } from "@/server/pdf/business-document";
 
 /** 適格請求書の記載事項(登録番号、取引日、税率ごとの対象額と消費税額)を満たす請求書 */
 export function InvoicePdf({ invoice }: { invoice: InvoiceDetail }) {
@@ -30,7 +30,7 @@ export function InvoicePdf({ invoice }: { invoice: InvoiceDetail }) {
       greeting="下記のとおり、ご請求申し上げます。"
       total={{ label: "ご請求金額", value: invoice.totalAmount }}
       details={[
-        ["締日", formatDate(invoice.closingDate)],
+        ...(invoice.billingType === "CLOSING" ? ([["締日", formatDate(invoice.closingDate)]] as const) : []),
         ["お支払期限", formatDate(invoice.dueDate)],
         ["お振込先", invoice.bankAccount],
       ]}
@@ -43,7 +43,7 @@ export function InvoicePdf({ invoice }: { invoice: InvoiceDetail }) {
           value: ({ saleType, name }) => (saleType === "RETURN" ? `${SALE_TYPE_LABELS.RETURN}: ${name}` : name),
         },
         { label: "数量", flex: 0.9, align: "right", value: (line) => `${formatDecimal(line.quantity)} ${line.unit}` },
-        { label: "単価", flex: 1.1, align: "right", value: (line) => formatDecimal(line.unitPrice) },
+        ...salesPriceColumns(invoice.lines),
         { label: "税率", flex: 0.8, align: "right", value: (line) => taxRateLabel(line.taxRate) },
         { label: "金額", flex: 1.2, align: "right", value: (line) => yen(line.amount) },
       ]}

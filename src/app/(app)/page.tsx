@@ -19,6 +19,7 @@ import { getRunningWork } from "@/features/work-logs/queries";
 import { CurrentWork } from "@/features/work-logs/work-actions";
 import { businessToday, formatLongDate } from "@/lib/format";
 import { isOverdue } from "@/lib/line-progress";
+import { marginOf } from "@/lib/money";
 import type { Permission } from "@/lib/permissions";
 import { addMonths } from "@/lib/work-calendar";
 import { requireUser } from "@/server/auth/session";
@@ -95,11 +96,12 @@ export default async function HomePage() {
             title={showMargin ? "月別の売上高と粗利" : "月別の売上高"}
             description="直近12か月。金額は税抜"
             aside={
-              can("reports.view") && (
-                <Link href="/reports" className="text-sm whitespace-nowrap text-primary hover:underline">
-                  売上の分析
-                </Link>
-              )
+              <Link
+                href={can("reports.view") ? "/reports" : "/sales/summary"}
+                className="text-sm whitespace-nowrap text-primary hover:underline"
+              >
+                売上の分析
+              </Link>
             }
           >
             <ColumnChart
@@ -228,12 +230,30 @@ async function loadStats(
   const groups = await Promise.all([
     when("sales.view", async () => {
       const { current, previous, from, to } = await dashboard.monthlySales();
+      const margin = marginOf(current.amount, current.cost);
+      const href = `/sales?from=${from}&to=${to}`;
+      return [
+        { label: "今月の売上高", value: yen(current.amount), note: `先月 ${yen(previous.amount)}`, href },
+        ...(permissions.has("costs.view")
+          ? [
+              {
+                label: "今月の粗利",
+                value: yen(margin.profit),
+                note: `粗利率 ${margin.rate} / 先月 ${yen(previous.amount.sub(previous.cost))}`,
+                href: "/sales/summary",
+              },
+            ]
+          : []),
+      ];
+    }),
+    when("quotations.view", async () => {
+      const { open, pending, amount } = await dashboard.quotationSummary();
       return [
         {
-          label: "今月の売上高",
-          value: yen(current),
-          note: `先月 ${yen(previous)}`,
-          href: `/sales?from=${from}&to=${to}`,
+          label: "進行中の見積",
+          value: `${open}件`,
+          note: `承認待ち ${pending}件 / 合計 ${yen(amount)}(税抜)`,
+          href: "/quotations?status=OPEN",
         },
       ];
     }),
@@ -241,7 +261,7 @@ async function loadStats(
       const { open, late, backlog } = await dashboard.orderSummary();
       return [
         {
-          label: "出荷が残っている受注",
+          label: "確定している受注(出荷前)",
           value: `${open}件`,
           note: canViewSalesPrice(permissions) ? `受注残高 ${yen(backlog)}` : undefined,
           href: "/sales-orders?status=CONFIRMED",
@@ -281,14 +301,15 @@ async function loadStats(
       return [{ label: "入荷が遅れている発注", value: `${count}件`, href: "/purchase-orders?status=LATE", alert: count > 0 }];
     }),
     when("invoices.view", async () => {
-      const { count, amount } = await dashboard.overdueReceivables();
+      const { open, overdue } = await dashboard.receivableSummary();
       return [
+        { label: "未回収の請求", value: yen(open.amount), note: `${open.count}件`, href: "/invoices?status=OPEN" },
         {
           label: "期日を過ぎた未回収の請求",
-          value: yen(amount),
-          note: `${count}件`,
+          value: yen(overdue.amount),
+          note: `${overdue.count}件`,
           href: "/invoices?status=OVERDUE",
-          alert: count > 0,
+          alert: overdue.count > 0,
         },
       ];
     }),

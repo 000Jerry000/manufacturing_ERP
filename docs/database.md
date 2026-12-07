@@ -122,8 +122,8 @@ customers ──< products ──1:1── items ──1:1── materials >─�
 
 | テーブル | 内容 |
 |---|---|
-| `quotations`、`quotation_lines` | 見積と明細。明細の品目は、新規品の場合は空。登録時の標準原価も残す |
-| `sales_orders`、`sales_order_lines` | 受注と明細。納期と出荷済数は明細ごとに持つ |
+| `quotations`、`quotation_lines` | 見積と明細。明細の品目は、新規品の場合は空。登録時の標準原価も残す。値引率(`discount_rate`)は明細ごとに持つ |
+| `sales_orders`、`sales_order_lines` | 受注と明細。納期、出荷済数、値引率は明細ごとに持つ |
 
 ```
 customers ─┬─< quotations ──< quotation_lines >── items
@@ -136,8 +136,8 @@ customers ─┬─< quotations ──< quotation_lines >── items
 | テーブル | 内容 |
 |---|---|
 | `shipments`、`shipment_lines` | 出荷と明細。売上の計上基準を写し、検収日を持つ |
-| `sales`、`sale_lines` | 売上、返品、値引と、それぞれの取消。追記だけで、更新も削除もしない |
-| `invoices` | 請求。発行したときの得意先、自社、振込先の情報と、入金済の金額を持つ |
+| `sales`、`sale_lines` | 売上、返品、値引と、それぞれの取消。明細に、受注の単価と値引率を写す。追記だけで、更新も削除もしない |
+| `invoices` | 請求。締めの請求か都度請求か(`billing_type`)を持つ。発行したときの得意先、自社、振込先の情報と、入金済の金額を持つ |
 | `invoice_lines`、`invoice_taxes` | 発行したときの明細と、税率ごとの対象額・消費税額。追記だけ |
 | `invoice_sales` | 請求に含めた売上。請求を取り消すと `is_active` を外し、売上を未請求に戻す |
 | `payments`、`payment_allocations` | 入金と、請求ごとに充てた金額 |
@@ -250,6 +250,7 @@ suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_rec
 | `employees` | 退職日は入社日以降 |
 | `quotations` | 有効期限は見積日以降 |
 | `quotation_lines`、`sales_order_lines` | 数量は 0 より大きい、単価は 0 以上、税率は 0・8・10 のいずれか |
+| 見積、受注、売上、請求の明細 | 値引率は 0 以上 100 以下 |
 | `sales_order_lines` | 出荷済数は 0 以上で、受注数を超えない |
 | `processes`、`routing_steps` | 時間、単価、日数は 0 以上、1 日の能力は 0 より大きい |
 | `production_orders` と部材・工程 | 数量は 0 より大きい、終了日は開始日以降、出庫済・良品・不良の数は 0 以上 |
@@ -259,7 +260,7 @@ suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_rec
 | `goods_receipt_lines` | 受け入れた数は、納品数から返品数を引いた数と等しい |
 | `shipments`、`shipment_lines` | 検収日は検収基準の出荷だけ。数量は 0 より大きい |
 | `sales`、`sale_lines` | 売上は 0 以上、返品と値引は 0 以下(取消は反対)。返品と値引には元の売上が必要。更新と削除をトリガーで拒否する |
-| `invoices` | 入金済の金額は 0 以上で、請求額を超えない。取消以外の請求は、得意先と締日ごとに 1 件まで(部分一意索引)。入金済の金額と取消の情報のほかは変更できず、削除もできない(トリガー) |
+| `invoices` | 入金済の金額は 0 以上で、請求額を超えない。取消以外の締めの請求は、得意先と締日ごとに 1 件まで(部分一意索引)。都度請求は、請求日と締日が同じで、前回までの未入金を持たない。入金済の金額と取消の情報のほかは変更できず、削除もできない(トリガー) |
 | `invoice_lines`、`invoice_taxes` | 更新と削除をトリガーで拒否する |
 | `production_costs` | 合計は費目の合計と等しい。有効な行は製造指示ごとに 1 件まで(部分一意索引)。取消は 1 回だけで、金額の変更と削除はトリガーで拒否する |
 | `invoice_sales` | 1 つの売上を、有効な 2 つの請求に含めない(部分一意索引) |

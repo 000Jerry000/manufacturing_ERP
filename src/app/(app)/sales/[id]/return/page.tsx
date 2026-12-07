@@ -40,6 +40,7 @@ export default async function SalesReturnPage({ params }: PageProps<"/sales/[id]
           specification: line.specification,
           unit: line.unit,
           unitPrice: line.unitPrice.toString(),
+          discountRate: line.discountRate.toString(),
           sold: line.quantity.toString(),
           returnable: line.returnable.toString(),
         }))}

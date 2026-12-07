@@ -7,6 +7,8 @@ import { DetailCard, RelatedLink } from "@/components/common/detail-card";
 import { Notice } from "@/components/common/notice";
 import { PageHeader } from "@/components/common/page-header";
 import { Button } from "@/components/ui/button";
+import { DocumentHistory } from "@/features/audit-logs/document-history";
+import { billingLabel } from "@/features/invoices/schema";
 import { cancelPaymentAction } from "@/features/payments/actions";
 import { PaymentStatusBadge } from "@/features/payments/payment-status";
 import { getPayment, listOpenInvoices, paymentStatusOf, unappliedOf } from "@/features/payments/queries";
@@ -121,7 +123,7 @@ export default async function PaymentDetailPage({ params }: PageProps<"/payments
               </RelatedLink>
             ),
           },
-          { label: "締日", value: ({ invoice }) => formatDate(invoice.closingDate) },
+          { label: "請求の種類", value: ({ invoice }) => billingLabel(invoice) },
           { label: "支払期限", value: ({ invoice }) => formatDate(invoice.dueDate) },
           { label: "請求額(税込)", align: "right", value: ({ invoice }) => formatYen(invoice.totalAmount) },
           { label: "充てた金額", align: "right", value: (row) => formatYen(row.amount) },
@@ -131,6 +133,7 @@ export default async function PaymentDetailPage({ params }: PageProps<"/payments
           },
         ]}
       />
+      <DocumentHistory targets={[{ entityType: "payment", ids: [payment.id] }]} />
     </>
   );
 }

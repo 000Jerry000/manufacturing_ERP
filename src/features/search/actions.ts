@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { INSPECTION_STATUS, INSPECTION_TYPE_LABELS } from "@/features/inspections/schema";
 import { invoiceStatusOf } from "@/features/invoices/queries";
-import { INVOICE_STATUS } from "@/features/invoices/schema";
+import { INVOICE_STATUS, billingLabel } from "@/features/invoices/schema";
 import { PRODUCTION_STATUS } from "@/features/production/schema";
 import { PURCHASE_ORDER_STATUS } from "@/features/purchase-orders/schema";
 import { saleTypeLabel } from "@/features/sales/columns";
@@ -234,7 +234,7 @@ const SOURCES: SearchSource[] = [
       return rows.map((row) => ({
         id: row.id,
         title: `${row.number} ${row.customer.name}`,
-        description: `${formatDate(row.closingDate)}締め / ${INVOICE_STATUS[invoiceStatusOf(row, businessToday())].label}`,
+        description: `${billingLabel(row)} / ${INVOICE_STATUS[invoiceStatusOf(row, businessToday())].label}`,
         href: `/invoices/${row.id}`,
       }));
     },
