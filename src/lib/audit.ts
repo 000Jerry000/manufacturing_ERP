@@ -1,0 +1,56 @@
+import type { AuditAction } from "@/generated/prisma/enums";
+
+export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
+  LOGIN: "ログイン",
+  LOGIN_FAILED: "ログイン失敗",
+  LOGOUT: "ログアウト",
+  CREATE: "登録",
+  UPDATE: "更新",
+  DELETE: "削除",
+  STATUS_CHANGE: "状態変更",
+  PERMISSION_CHANGE: "権限変更",
+  PASSWORD_CHANGE: "パスワード変更",
+  PASSWORD_RESET: "パスワード再発行",
+  EXPORT: "データ出力",
+};
+
+/** 監査対象の種類と表示名。モジュール追加時に追記する */
+export const AUDIT_ENTITIES = {
+  user: "利用者",
+  role: "ロール・権限",
+  companySetting: "自社情報",
+  auditLog: "監査ログ",
+} as const;
+
+export type AuditEntityType = keyof typeof AUDIT_ENTITIES;
+
+export type AuditChanges = Record<string, { before: string; after: string }>;
+
+export function auditEntityLabel(entityType: string): string {
+  return AUDIT_ENTITIES[entityType as AuditEntityType] ?? entityType;
+}
+
+/**
+ * 変更前後を比較し、変わった項目だけを表示名つきで返す。
+ * labels に列挙した項目のみ比較するため、記録してはいけない値は labels に含めないこと。
+ */
+export function diffChanges<T extends Record<string, unknown>>(
+  before: T,
+  after: Partial<T>,
+  labels: Partial<Record<keyof T, string>>,
+): AuditChanges {
+  const changes: AuditChanges = {};
+  for (const key of Object.keys(labels) as (keyof T)[]) {
+    if (!(key in after)) continue;
+    const from = displayValue(before[key]);
+    const to = displayValue(after[key]);
+    if (from !== to) changes[labels[key]!] = { before: from, after: to };
+  }
+  return changes;
+}
+
+function displayValue(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "boolean") return value ? "はい" : "いいえ";
+  return String(value);
+}
