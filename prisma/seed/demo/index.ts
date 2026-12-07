@@ -1,0 +1,58 @@
+import { addCalendarDays } from "@/lib/work-calendar";
+import { startOfBusinessDay } from "@/lib/format";
+import { db } from "@/server/db";
+import { Accounting } from "./finance";
+import { Factory } from "./manufacturing";
+import { Purchasing } from "./purchasing";
+import { SalesDesk } from "./sales";
+import { Staff } from "./staff";
+import { takeStock } from "./stocktakes";
+import { Day, createWorld } from "./world";
+
+async function hasTransactions() {
+  const counts = await Promise.all([
+    db.quotation.count(),
+    db.salesOrder.count(),
+    db.productionOrder.count(),
+    db.purchaseOrder.count(),
+    db.stocktake.count(),
+    db.attendanceRecord.count(),
+  ]);
+  return counts.some((count) => count > 0);
+}
+
+/**
+ * 運用開始から昨日までの取引を、1 日ずつ再現する。
+ * 画面と同じ業務サービスを、それぞれの担当者として呼び出すため、在庫・原価・売掛金のつじつまが必ず合う。
+ */
+export async function seedDemoHistory({ opening, today, now }: { opening: string; today: string; now: Date }) {
+  if (await hasTransactions()) return false;
+  const world = await createWorld(opening, today);
+  const staff = new Staff(world);
+  const sales = new SalesDesk();
+  const factory = new Factory(staff);
+  const purchasing = new Purchasing();
+  const accounting = new Accounting();
+  await staff.recordAttendance(now);
+
+  for (const date of world.dates) {
+    const day = new Day(world, date);
+    await purchasing.run(day);
+    await sales.run(day);
+    await factory.run(day);
+    await sales.ship(day);
+    await sales.accept(day);
+    await accounting.run(day);
+    await takeStock(day);
+    await staff.closeMonth(day);
+  }
+
+  // 古い通知は、既に読んで片付けたことにする
+  const recent = startOfBusinessDay(world.calendar.shift(addCalendarDays(today, -1), -4));
+  await db.notification.deleteMany({ where: { createdAt: { lt: recent } } });
+  await db.notification.updateMany({
+    where: { createdAt: { lt: startOfBusinessDay(world.dates.at(-1)!) } },
+    data: { readAt: startOfBusinessDay(world.dates.at(-1)!) },
+  });
+  return true;
+}

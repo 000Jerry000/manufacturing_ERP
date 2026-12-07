@@ -3,11 +3,11 @@ import Link from "next/link";
 import { ColumnChart } from "@/components/common/charts";
 import { TableCard } from "@/components/common/data-table";
 import { RelatedLink } from "@/components/common/detail-card";
+import { DueDate } from "@/components/common/due-date";
 import { Quantity } from "@/components/common/quantity";
 import { RankedBars } from "@/components/common/ranked-bars";
 import { SectionCard } from "@/components/common/section-card";
 import { type Stat, StatTiles } from "@/components/common/stat-tiles";
-import { StatusBadge } from "@/components/common/status-badge";
 import { ClockCard } from "@/features/attendance/clock-card";
 import { ActivityList } from "@/features/audit-logs/activity-list";
 import { listRecentAuditLogs } from "@/features/audit-logs/queries";
@@ -17,7 +17,7 @@ import { monthTick, yen } from "@/features/reports/display";
 import { salesByMonth } from "@/features/reports/queries";
 import { getRunningWork } from "@/features/work-logs/queries";
 import { CurrentWork } from "@/features/work-logs/work-actions";
-import { businessToday, formatDate, formatLongDate } from "@/lib/format";
+import { businessToday, formatLongDate } from "@/lib/format";
 import { isOverdue } from "@/lib/line-progress";
 import type { Permission } from "@/lib/permissions";
 import { addMonths } from "@/lib/work-calendar";
@@ -166,12 +166,7 @@ export default async function HomePage() {
               },
               {
                 label: "予定",
-                value: ({ operation, isLate }) => (
-                  <span className="inline-flex items-center gap-2">
-                    {formatDate(operation.plannedEnd)}
-                    {isLate && <StatusBadge tone="danger">遅れ</StatusBadge>}
-                  </span>
-                ),
+                value: ({ operation, isLate }) => <DueDate date={operation.plannedEnd} isLate={isLate} />,
               },
             ]}
           />
@@ -190,12 +185,7 @@ export default async function HomePage() {
             columns={[
               {
                 label: "納期",
-                value: (line) => (
-                  <span className="inline-flex items-center gap-2">
-                    {formatDate(line.dueDate)}
-                    {isOverdue(line.dueDate, today) && <StatusBadge tone="danger">遅れ</StatusBadge>}
-                  </span>
-                ),
+                value: (line) => <DueDate date={line.dueDate} isLate={isOverdue(line.dueDate, today)} />,
               },
               {
                 label: "受注番号",

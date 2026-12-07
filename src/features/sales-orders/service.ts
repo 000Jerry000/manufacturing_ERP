@@ -133,6 +133,7 @@ export async function createSalesOrder(context: ServiceContext, input: SalesOrde
       data: {
         ...header,
         number: await nextDocumentNumber(tx, "SO", input.orderDate),
+        createdAt: context.now,
         createdById: context.actor?.id,
         lines: { create: lines },
       },
@@ -248,6 +249,7 @@ async function notifyPlanners(tx: Prisma.TransactionClient, context: ServiceCont
   const planners = await usersWithPermission(tx, "productionPlans.edit");
   await notify(
     tx,
+    context,
     planners.filter((id) => id !== context.actor?.id),
     { title: "受注が確定しました", body: `${labelOf(row)}(${row.customer.name})`, href: hrefOf(row.id) },
   );

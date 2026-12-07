@@ -1,0 +1,146 @@
+import { afterAll, describe, expect, test } from "vitest";
+import { pendingApprovals } from "@/features/dashboard/queries";
+import { getPositions } from "@/features/inventory/positions";
+import { listBillingTargets } from "@/features/invoices/queries";
+import { latePurchaseOrders } from "@/features/purchase-orders/queries";
+import { Prisma } from "@/generated/prisma/client";
+import { businessToday, fromIsoDate } from "@/lib/format";
+import { db } from "@/server/db";
+import { contextFor } from "../../prisma/seed/actors";
+
+afterAll(() => db.$disconnect());
+
+const today = fromIsoDate(businessToday());
+
+/** 食い違っている行を返す問い合わせ。1 行も返らなければ、つじつまが合っている */
+const MISMATCHES: Record<string, Prisma.Sql> = {
+  "倉庫ごとの在庫数は、入出庫の合計と同じ": Prisma.sql`
+    SELECT item_id, warehouse_id FROM stock_balances b
+    FULL JOIN (SELECT item_id, warehouse_id, SUM(quantity) AS total FROM stock_movements GROUP BY 1, 2) m
+      USING (item_id, warehouse_id)
+    WHERE COALESCE(b.quantity, 0) <> COALESCE(m.total, 0)`,
+  "品目の在庫数は、倉庫ごとの在庫数の合計と同じ": Prisma.sql`
+    SELECT s.item_id FROM item_stocks s
+    LEFT JOIN (SELECT item_id, SUM(quantity) AS total FROM stock_balances GROUP BY 1) b USING (item_id)
+    WHERE s.quantity <> COALESCE(b.total, 0)`,
+  "受注の出荷済数は、出荷の合計と同じ": Prisma.sql`
+    SELECT l.id FROM sales_order_lines l
+    LEFT JOIN shipment_lines sl ON sl.sales_order_line_id = l.id
+      AND EXISTS (SELECT 1 FROM shipments s WHERE s.id = sl.shipment_id AND s.cancelled_at IS NULL)
+    GROUP BY l.id HAVING l.shipped_quantity <> COALESCE(SUM(sl.quantity), 0)`,
+  "発注の入荷済数は、入荷の合計と同じ": Prisma.sql`
+    SELECT l.id FROM purchase_order_lines l
+    LEFT JOIN goods_receipt_lines gl ON gl.purchase_order_line_id = l.id
+      AND EXISTS (SELECT 1 FROM goods_receipts g WHERE g.id = gl.goods_receipt_id AND g.cancelled_at IS NULL)
+    GROUP BY l.id HAVING l.received_quantity <> COALESCE(SUM(gl.accepted_quantity), 0)`,
+  "製造指示の出庫済数は、出庫の合計と同じ": Prisma.sql`
+    SELECT m.id FROM production_order_materials m
+    LEFT JOIN stock_movements s
+      ON s.production_order_id = m.production_order_id AND s.item_id = m.item_id AND s.type = 'ISSUE'
+    GROUP BY m.id HAVING m.issued_quantity <> COALESCE(-SUM(s.quantity), 0)`,
+  "工程の良品数は、作業実績か入荷の合計と同じ": Prisma.sql`
+    SELECT o.id FROM production_order_operations o
+    LEFT JOIN (
+      SELECT operation_id, SUM(good_quantity) AS good FROM work_logs WHERE cancelled_at IS NULL GROUP BY 1
+      UNION ALL
+      SELECT l.operation_id, SUM(l.received_quantity) FROM purchase_order_lines l
+      WHERE l.operation_id IS NOT NULL GROUP BY 1
+    ) w ON w.operation_id = o.id
+    WHERE o.good_quantity <> COALESCE(w.good, 0)`,
+  "請求の金額は、含まれる売上の合計と同じ": Prisma.sql`
+    SELECT i.id FROM invoices i
+    JOIN invoice_sales link ON link.invoice_id = i.id
+    JOIN sales s ON s.id = link.sale_id
+    GROUP BY i.id HAVING i.subtotal <> SUM(s.amount) OR i.total_amount <> i.subtotal + i.tax_amount`,
+  "請求の入金済額は、消し込んだ額の合計と同じ": Prisma.sql`
+    SELECT i.id FROM invoices i
+    LEFT JOIN payment_allocations a ON a.invoice_id = i.id
+      AND EXISTS (SELECT 1 FROM payments p WHERE p.id = a.payment_id AND p.cancelled_at IS NULL)
+    GROUP BY i.id HAVING i.paid_amount <> COALESCE(SUM(a.amount), 0)`,
+  "売掛金の台帳は、請求から入金を引いた額と同じ": Prisma.sql`
+    SELECT c.code FROM customers c
+    WHERE COALESCE((SELECT SUM(amount) FROM receivable_entries e WHERE e.customer_id = c.id), 0)
+      <> COALESCE((SELECT SUM(total_amount) FROM invoices i WHERE i.customer_id = c.id AND i.cancelled_at IS NULL), 0)
+       - COALESCE((SELECT SUM(amount + fee_amount) FROM payments p WHERE p.customer_id = c.id AND p.cancelled_at IS NULL), 0)`,
+  "有給休暇の日には、作業実績がない": Prisma.sql`
+    SELECT l.id FROM work_logs l
+    JOIN attendance_records a ON a.employee_id = l.employee_id AND a.work_date = l.work_date
+    WHERE a.type <> 'WORK'`,
+  "作業時間は、その日の勤務時間を超えない": Prisma.sql`
+    SELECT l.employee_id, l.work_date FROM work_logs l
+    JOIN attendance_records a ON a.employee_id = l.employee_id AND a.work_date = l.work_date
+    GROUP BY l.employee_id, l.work_date, a.clock_in_at, a.clock_out_at, a.break_minutes
+    HAVING SUM(l.minutes) > EXTRACT(EPOCH FROM a.clock_out_at - a.clock_in_at) / 60 - a.break_minutes`,
+};
+
+describe("数字のつじつま", () => {
+  test.each(Object.entries(MISMATCHES))("%s", async (_, sql) => {
+    expect(await db.$queryRaw(sql)).toEqual([]);
+  });
+});
+
+test("依頼された件数より多くのデータがある", async () => {
+  const minimums: [label: string, count: Promise<number>, minimum: number][] = [
+    ["得意先", db.customer.count(), 15],
+    ["仕入先", db.supplier.count(), 10],
+    ["製品", db.product.count(), 30],
+    ["材料", db.material.count(), 40],
+    ["社員", db.employee.count(), 20],
+    ["見積", db.quotation.count(), 30],
+    ["受注", db.salesOrder.count(), 25],
+    ["製造指示", db.productionOrder.count(), 20],
+    ["発注", db.purchaseOrder.count(), 50],
+    ["入出庫", db.stockMovement.count(), 100],
+    ["請求", db.invoice.count(), 30],
+    ["入金", db.payment.count(), 25],
+  ];
+  for (const [label, count, minimum] of minimums) {
+    expect(await count, label).toBeGreaterThanOrEqual(minimum);
+  }
+});
+
+test("昨日までの取引だけがあり、今日の番号はまだ使っていない", async () => {
+  expect(await db.salesOrder.count({ where: { orderDate: { gte: today } } })).toBe(0);
+  expect(await db.stockMovement.count({ where: { movedOn: { gte: today } } })).toBe(0);
+  expect(await db.sale.count({ where: { salesDate: { gte: today } } })).toBe(0);
+  expect(await db.payment.count({ where: { receivedOn: { gte: today } } })).toBe(0);
+});
+
+test("約束した納期を、ほとんど守っている", async () => {
+  const lines = await db.shipmentLine.findMany({ include: { shipment: true, salesOrderLine: true } });
+  const late = lines.filter((line) => line.shipment.shippedOn > line.salesOrderLine.dueDate);
+  expect(late.length / lines.length).toBeLessThan(0.15);
+});
+
+describe("デモで試せる仕事が残っている", () => {
+  test("経営層が承認する申請", async () => {
+    const { actor } = await contextFor("management");
+    const labels = (await pendingApprovals(actor)).filter((row) => row.count > 0).map((row) => row.label);
+    expect(labels).toEqual(expect.arrayContaining(["見積", "受注", "棚卸"]));
+    // 承認すると在庫が変わることを確かめられるように、差異のある品目を含める
+    const different = await db.stocktakeLine.findMany({
+      where: { stocktake: { status: "PENDING" }, NOT: { countedQuantity: { equals: db.stocktakeLine.fields.bookQuantity } } },
+    });
+    expect(different.length).toBeGreaterThan(0);
+  });
+
+  test("まだ手配していない受注、出荷できる製品、締めていない売上", async () => {
+    const unplanned = await db.salesOrderLine.count({
+      where: { salesOrder: { status: "CONFIRMED" }, fromStock: false, productionOrders: { none: {} } },
+    });
+    expect(unplanned).toBeGreaterThan(0);
+    expect((await listBillingTargets(businessToday())).length).toBeGreaterThan(0);
+  });
+
+  test("製造中の製造指示と、届いていない材料", async () => {
+    expect(await db.productionOrder.count({ where: { status: "IN_PROGRESS" } })).toBeGreaterThan(0);
+    expect(await db.productionOrder.count({ where: { status: "PLANNED" } })).toBeGreaterThan(0);
+    expect(await db.purchaseOrder.count({ where: latePurchaseOrders(businessToday()) })).toBeGreaterThan(0);
+  });
+
+  test("在庫はマイナスにならず、不足の品目はわずかしかない", async () => {
+    const positions = await getPositions(db);
+    expect(positions.filter((row) => row.onHand.isNegative())).toEqual([]);
+    expect(positions.filter((row) => row.shortage.gt(0)).length).toBeLessThan(15);
+  });
+});

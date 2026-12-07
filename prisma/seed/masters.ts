@@ -10,9 +10,8 @@ import { bomSchema, createProductSchema } from "@/features/products/schema";
 import { createProduct, updateBom } from "@/features/products/service";
 import { createSupplierSchema } from "@/features/suppliers/schema";
 import { createSupplier } from "@/features/suppliers/service";
-import { SYSTEM_CONTEXT } from "@/server/context";
 import { db } from "@/server/db";
-import { forMissing, idsByCode } from "./helpers";
+import { SEED_CONTEXT, forMissing, idsByCode } from "./helpers";
 import { CUSTOMERS, DEPARTMENTS, EMPLOYEES, MATERIALS, PRODUCTS, SUPPLIERS } from "./master-data";
 
 /** 画面からの登録と同じ検証・採番・監査ログを通すため、必ず Zod スキーマとサービスを使う */
@@ -21,7 +20,7 @@ const postalCodeOf = (code: string) => `000-${code.slice(-4)}`;
 
 async function seedDepartments() {
   if ((await db.department.count()) > 0) return;
-  await saveDepartments(SYSTEM_CONTEXT, {
+  await saveDepartments(SEED_CONTEXT, {
     departments: DEPARTMENTS.map((name) => ({ departmentId: "", name })),
   });
 }
@@ -31,7 +30,7 @@ async function seedEmployees() {
   await forMissing(EMPLOYEES, await db.employee.findMany(), async (row) => {
     const { department, employmentType = "REGULAR", account, retirementDate, ...values } = row;
     const { id } = await createEmployee(
-      SYSTEM_CONTEXT,
+      SEED_CONTEXT,
       createEmployeeSchema.parse({
         ...values,
         departmentId: departments.get(department) ?? "",
@@ -41,7 +40,7 @@ async function seedEmployees() {
         notes: "",
       }),
     );
-    if (retirementDate) await retireEmployee(SYSTEM_CONTEXT, id, retirementDate);
+    if (retirementDate) await retireEmployee(SEED_CONTEXT, id, retirementDate);
   });
 }
 
@@ -51,7 +50,7 @@ async function seedCustomers() {
     const { terms, salesRep, isActive = true, ...values } = row;
     const [closingDay, paymentMonthOffset, paymentDay] = terms;
     const { id } = await createCustomer(
-      SYSTEM_CONTEXT,
+      SEED_CONTEXT,
       createCustomerSchema.parse({
         taxRounding: "FLOOR",
         salesRecognition: "SHIPMENT",
@@ -65,7 +64,7 @@ async function seedCustomers() {
         paymentDay,
       }),
     );
-    if (!isActive) await customerLifecycle.setActive(SYSTEM_CONTEXT, id, false);
+    if (!isActive) await customerLifecycle.setActive(SEED_CONTEXT, id, false);
   });
 }
 
@@ -74,7 +73,7 @@ async function seedSuppliers() {
     const { terms, registrationNumber, ...values } = row;
     const [closingDay, paymentMonthOffset, paymentDay] = terms;
     await createSupplier(
-      SYSTEM_CONTEXT,
+      SEED_CONTEXT,
       createSupplierSchema.parse({
         notes: "",
         ...values,
@@ -95,10 +94,10 @@ async function seedMaterials() {
   await forMissing(MATERIALS, await db.item.findMany(), async (row) => {
     const { supplier, isActive = true, ...values } = row;
     const { id } = await createMaterial(
-      SYSTEM_CONTEXT,
+      SEED_CONTEXT,
       createMaterialSchema.parse({ ...values, defaultSupplierId: supplierId(supplier), notes: "" }),
     );
-    if (!isActive) await materialLifecycle.setActive(SYSTEM_CONTEXT, id, false);
+    if (!isActive) await materialLifecycle.setActive(SEED_CONTEXT, id, false);
   });
 }
 
@@ -107,7 +106,7 @@ async function seedProducts() {
   await forMissing(PRODUCTS, await db.item.findMany(), async (row) => {
     const { customer, bom, safetyStock = "0", ...values } = row;
     const { id } = await createProduct(
-      SYSTEM_CONTEXT,
+      SEED_CONTEXT,
       createProductSchema.parse({
         ...values,
         unit: row.category === "UNIT" ? "台" : "個",
@@ -118,7 +117,7 @@ async function seedProducts() {
     );
     const itemId = idsByCode(await db.item.findMany());
     await updateBom(
-      SYSTEM_CONTEXT,
+      SEED_CONTEXT,
       id,
       1,
       bomSchema.parse({

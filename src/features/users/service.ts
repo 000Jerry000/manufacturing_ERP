@@ -223,7 +223,7 @@ export async function updateUser(context: ServiceContext, userId: string, input:
         changes,
       });
       if (rolesChanged && context.actor?.id !== userId) {
-        await notify(tx, [userId], {
+        await notify(tx, context, [userId], {
           title: "ロールが変更されました",
           body: `現在のロール: ${roles.map((role) => role.name).join("、")}`,
         });

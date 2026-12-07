@@ -84,6 +84,7 @@ export async function updateRolePermissions(
     });
     await notify(
       tx,
+      context,
       role.users.map((row) => row.userId).filter((id) => id !== context.actor?.id),
       {
         title: "利用できる機能が変わりました",

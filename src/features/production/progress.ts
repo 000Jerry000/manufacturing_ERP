@@ -150,7 +150,7 @@ export async function refreshProductionStatus(
     data: { startedAt: to === "RELEASED" ? null : (order.startedAt ?? nowOf(context)) },
   });
   if (to === "INSPECTION" && order.createdById && order.createdById !== context.actor?.id) {
-    await notify(tx, [order.createdById], {
+    await notify(tx, context, [order.createdById], {
       title: "すべての工程が完了しました",
       body: `${productionLabel(order)} は最終検査待ちです。`,
       href: `/production-orders/${order.id}`,

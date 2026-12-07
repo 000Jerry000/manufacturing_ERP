@@ -258,6 +258,7 @@ export async function releaseProductionOrder(context: ServiceContext, target: Ta
     const workers = await usersWithPermission(tx, "workLogs.edit");
     await notify(
       tx,
+      context,
       workers.filter((id) => id !== context.actor?.id),
       { title: "製造指示が発行されました", body: productionLabel(row), href: `/production-orders/${row.id}` },
     );

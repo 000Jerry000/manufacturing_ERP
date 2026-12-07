@@ -1,10 +1,12 @@
 import { afterAll, describe, expect, it } from "vitest";
+import { loadCalendar } from "@/features/calendar/service";
 import { cancelGoodsReceipt } from "@/features/goods-receipts/service";
 import { adjustStock, transferStock, warehouseLifecycle } from "@/features/inventory/service";
 import { applyProgress } from "@/features/production/progress";
 import * as production from "@/features/production/service";
 import * as purchasing from "@/features/purchase-orders/service";
 import * as orders from "@/features/sales-orders/service";
+import { toIsoDate } from "@/lib/format";
 import { db } from "@/server/db";
 import { itemByCode } from "../support/actors";
 import {
@@ -189,6 +191,30 @@ describe("在庫の入出庫", () => {
 });
 
 describe("外注工程", () => {
+  it("納期は計画の日にし、発注が遅れたときは外注の日数がかかる日まで延ばす", async () => {
+    const product = await itemByCode("P00008");
+    const calendar = await loadCalendar(db);
+    const orderFor = async ({ isLate }: { isLate: boolean }) => {
+      const planId = await releasedPlan(product.id, "20");
+      const operation = await db.productionOrderOperation.findFirstOrThrow({
+        where: { productionOrderId: planId, isOutsourced: true },
+      });
+      const { id } = await purchasing.orderOperation(
+        { ...buyer, now: isLate ? operation.plannedEnd : undefined },
+        operation.id,
+      );
+      const line = await db.purchaseOrderLine.findFirstOrThrow({ where: { purchaseOrderId: id } });
+      return { dueDate: toIsoDate(line.dueDate), operation };
+    };
+
+    const early = await orderFor({ isLate: false });
+    expect(early.dueDate).toBe(toIsoDate(early.operation.plannedEnd));
+    // 終わる予定の日になってから発注した場合
+    const late = await orderFor({ isLate: true });
+    expect(late.operation.plannedDays).toBeGreaterThan(0);
+    expect(late.dueDate).toBe(calendar.shift(toIsoDate(late.operation.plannedEnd), late.operation.plannedDays));
+  });
+
   it("前の工程の良品数まで入荷でき、打ち切ると残りを不良として次の工程へ進む", async () => {
     const product = await itemByCode("P00008");
     const planId = await releasedPlan(product.id, "20");

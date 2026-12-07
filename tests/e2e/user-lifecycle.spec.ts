@@ -63,6 +63,9 @@ test("権限・自社情報の変更、検索、CSV出力、ログアウト", as
   // 権限変更: 登録・更新を付けると参照も付く
   await page.getByRole("link", { name: "ロール・権限" }).first().click();
   await page.getByRole("button", { name: /^製造作業者/ }).click();
+  // 同じ権限で開く画面が複数あっても、権限の行は 1 つだけ表示する
+  await expect(page.getByRole("checkbox", { name: "工程管理の参照" })).toHaveCount(1);
+  await expect(page.getByText("工程マスタを含む")).toBeVisible();
   await page.getByRole("checkbox", { name: "在庫の登録・更新" }).click();
   await expect(page.getByRole("checkbox", { name: "在庫の参照" })).toBeChecked();
   await page.getByRole("button", { name: "変更を保存" }).click();

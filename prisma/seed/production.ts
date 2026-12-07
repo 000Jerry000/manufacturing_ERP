@@ -6,19 +6,12 @@ import { createProcessSchema } from "@/features/processes/schema";
 import { createProcess } from "@/features/processes/service";
 import { updateRouting } from "@/features/products/routing-service";
 import { routingSchema } from "@/features/products/schema";
-import { businessToday, startOfBusinessDay } from "@/lib/format";
+import { businessToday } from "@/lib/format";
 import { toDecimal } from "@/lib/money";
-import { SYSTEM_CONTEXT } from "@/server/context";
 import { db } from "@/server/db";
 import { postMovements } from "@/server/stock";
-import { forMissing, idsByCode } from "./helpers";
+import { SEED_CONTEXT, forMissing, idsByCode, openingDate } from "./helpers";
 import { HOLIDAYS, PROCESSES, ROUTINGS, WAREHOUSES } from "./production-data";
-
-/** 取引の履歴は、この日の在庫から始まる(6 か月前の月初) */
-export function openingDate(today = businessToday()): string {
-  const [year, month] = today.split("-").map(Number) as [number, number];
-  return new Date(Date.UTC(year, month - 1 - 6, 1)).toISOString().slice(0, 10);
-}
 
 async function seedCalendar() {
   if ((await db.calendarDay.count()) > 0) return;
@@ -26,7 +19,7 @@ async function seedCalendar() {
   for (const year of [thisYear - 1, thisYear, thisYear + 1]) {
     for (const [from, to, name] of HOLIDAYS) {
       await saveCalendarDays(
-        SYSTEM_CONTEXT,
+        SEED_CONTEXT,
         calendarDaySchema.parse({ from: `${year}-${from}`, to: `${year}-${to}`, type: "HOLIDAY", name }),
       );
     }
@@ -38,7 +31,7 @@ async function seedProcesses() {
   let sortOrder = 0;
   await forMissing(PROCESSES, await db.process.findMany(), async ({ supplier, notes = "", ...values }) =>
     createProcess(
-      SYSTEM_CONTEXT,
+      SEED_CONTEXT,
       createProcessSchema.parse({
         ...values,
         type: supplier ? "OUTSOURCED" : "INTERNAL",
@@ -59,7 +52,7 @@ async function seedRoutings() {
     });
     if (!product) continue;
     await updateRouting(
-      SYSTEM_CONTEXT,
+      SEED_CONTEXT,
       product.itemId,
       product.item.version,
       routingSchema.parse({
@@ -90,10 +83,9 @@ async function seedOpeningStock() {
   });
   const warehouses = await db.warehouse.findMany();
   await db.$transaction(async (tx) => {
-    const context = { ...SYSTEM_CONTEXT, now: startOfBusinessDay(movedOn) };
     await postMovements(
       tx,
-      context,
+      SEED_CONTEXT,
       items.map((item) => ({
         type: "OPENING",
         itemId: item.id,
@@ -110,7 +102,7 @@ async function seedOpeningStock() {
 export async function seedProduction() {
   await seedCalendar();
   await forMissing(WAREHOUSES, await db.warehouse.findMany(), (row) =>
-    createWarehouse(SYSTEM_CONTEXT, createWarehouseSchema.parse(row)),
+    createWarehouse(SEED_CONTEXT, createWarehouseSchema.parse(row)),
   );
   await seedProcesses();
   await seedRoutings();

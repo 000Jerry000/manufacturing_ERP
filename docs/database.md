@@ -12,6 +12,51 @@ PostgreSQL 17 で動作を確認しています。スキーマの定義は `pris
 - 業務データの更新と監査ログの記録は、同じトランザクションで行います。
 - アプリケーションの不具合があっても守るべき条件は、DB の制約でも保証します。
 
+## 主なテーブルの関係
+
+取引のつながりを示すため、マスタ(得意先、仕入先、品目)への参照は省いています。
+
+### 販売から入金まで
+
+```mermaid
+erDiagram
+  quotations ||--o{ sales_orders : "受注"
+  sales_orders ||--|{ sales_order_lines : "明細"
+  sales_orders ||--o{ shipments : "出荷"
+  shipments ||--|{ shipment_lines : "明細"
+  sales_order_lines ||--o{ shipment_lines : "出荷した分"
+  shipments ||--o{ sales : "計上・返品・値引"
+  sales ||--|{ sale_lines : "明細"
+  sales ||--o{ invoice_sales : "請求に含める"
+  invoices ||--|{ invoice_sales : "内訳"
+  invoices ||--o{ payment_allocations : "消込"
+  payments ||--o{ payment_allocations : "消込"
+  invoices ||--o{ receivable_entries : "売掛金の増加"
+  payments ||--o{ receivable_entries : "売掛金の減少"
+```
+
+### 生産、購買、在庫
+
+```mermaid
+erDiagram
+  sales_order_lines ||--o{ production_orders : "受注生産"
+  production_orders ||--o{ production_order_materials : "部材"
+  production_orders ||--|{ production_order_operations : "工程"
+  production_order_operations ||--o{ work_logs : "作業実績"
+  production_order_operations ||--o{ purchase_order_lines : "外注"
+  production_order_operations ||--o{ inspections : "工程内検査"
+  production_orders ||--o{ inspections : "最終検査"
+  purchase_orders ||--|{ purchase_order_lines : "明細"
+  purchase_orders ||--o{ goods_receipts : "入荷"
+  goods_receipts ||--|{ goods_receipt_lines : "明細"
+  purchase_order_lines ||--o{ goods_receipt_lines : "入荷した分"
+  goods_receipt_lines ||--o{ inspections : "受入検査"
+  goods_receipt_lines ||--o{ stock_movements : "入庫"
+  production_orders ||--o{ stock_movements : "部材の出庫と完成品の入庫"
+  inspections ||--o{ stock_movements : "合格・不合格の反映"
+  shipment_lines ||--o{ stock_movements : "出庫"
+```
+
 ## テーブル(共通基盤)
 
 | テーブル | 内容 |
