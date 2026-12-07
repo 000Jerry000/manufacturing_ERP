@@ -1,4 +1,6 @@
-import type { WorkCalendar } from "@/lib/work-calendar";
+import type { OperationStatus } from "@/generated/prisma/enums";
+import { type DecimalInput, toDecimal } from "@/lib/money";
+import { type WorkCalendar, datesBetween } from "@/lib/work-calendar";
 
 /**
  * 工程の日程計算。
@@ -43,4 +45,65 @@ export function scheduleForward(days: number[], start: string, calendar: WorkCal
     cursor = calendar.shift(plannedEnd, 1);
   }
   return result;
+}
+
+export type ProgressStep = {
+  status: OperationStatus;
+  plannedDays: number;
+  plannedStart: string;
+  plannedEnd: string;
+  goodQuantity: DecimalInput;
+  defectQuantity: DecimalInput;
+};
+
+/** 工程で処理した割合(0〜1)。完了した工程は、途中で不良が出て数が減っていても 1 とする */
+export function stepRatio(
+  step: Pick<ProgressStep, "status" | "goodQuantity" | "defectQuantity">,
+  orderQuantity: DecimalInput,
+): number {
+  if (step.status === "COMPLETED") return 1;
+  const processed = toDecimal(step.goodQuantity).add(toDecimal(step.defectQuantity));
+  return Math.min(processed.div(toDecimal(orderQuantity)).toNumber(), 1);
+}
+
+const averagePercent = (ratios: number[]) =>
+  ratios.length === 0 ? 0 : Math.floor((ratios.reduce((total, ratio) => total + ratio, 0) / ratios.length) * 100);
+
+/** 製造指示の進み具合(%)。どの工程も同じ重さで数える */
+export const actualPercent = (steps: ProgressStep[], orderQuantity: DecimalInput) =>
+  averagePercent(steps.map((step) => stepRatio(step, orderQuantity)));
+
+/** 予定どおりなら、昨日までに終わっているはずの割合(%) */
+export const plannedPercent = (steps: ProgressStep[], today: string, calendar: WorkCalendar) =>
+  averagePercent(
+    steps.map((step) => {
+      if (step.plannedEnd < today) return 1;
+      const elapsed = datesBetween(step.plannedStart, today).filter((date) => date < today && calendar.isWorking(date));
+      return Math.min(elapsed.length / step.plannedDays, 1);
+    }),
+  );
+
+/**
+ * 残りの工程を今日から割り付け直した、完了の見込み日。
+ * 始めた工程は残りの割合に応じた日数で終わり、始めていない工程は予定日より早くは始めないものとする。
+ */
+export function forecastEnd(
+  steps: ProgressStep[],
+  orderQuantity: DecimalInput,
+  today: string,
+  calendar: WorkCalendar,
+): string {
+  let cursor = calendar.align(today, 1);
+  let end = cursor;
+  for (const step of steps) {
+    if (step.status === "COMPLETED") continue;
+    const isStarted = step.status === "IN_PROGRESS";
+    const days = isStarted
+      ? Math.max(1, Math.ceil(step.plannedDays * (1 - stepRatio(step, orderQuantity))))
+      : step.plannedDays;
+    const start = !isStarted && step.plannedStart > cursor ? calendar.align(step.plannedStart, 1) : cursor;
+    end = calendar.shift(start, days - 1);
+    cursor = calendar.shift(end, 1);
+  }
+  return end;
 }

@@ -6,12 +6,13 @@ import { createEmployee, retireEmployee } from "@/features/employees/service";
 import { materialLifecycle } from "@/features/items/lifecycle";
 import { createMaterialSchema } from "@/features/materials/schema";
 import { createMaterial } from "@/features/materials/service";
+import { updateBom } from "@/features/products/bom-service";
 import { bomSchema, createProductSchema } from "@/features/products/schema";
-import { createProduct, updateBom } from "@/features/products/service";
+import { createProduct } from "@/features/products/service";
 import { createSupplierSchema } from "@/features/suppliers/schema";
 import { createSupplier } from "@/features/suppliers/service";
 import { db } from "@/server/db";
-import { SEED_CONTEXT, forMissing, idsByCode } from "./helpers";
+import { SEED_CONTEXT, forMissing, idsByCode, openingDate } from "./helpers";
 import { CUSTOMERS, DEPARTMENTS, EMPLOYEES, MATERIALS, PRODUCTS, SUPPLIERS } from "./master-data";
 
 /** 画面からの登録と同じ検証・採番・監査ログを通すため、必ず Zod スキーマとサービスを使う */
@@ -129,6 +130,8 @@ async function seedProducts() {
       id,
       1,
       bomSchema.parse({
+        effectiveFrom: openingDate(),
+        notes: "",
         lines: bom.map(([component, quantity, lossRate]) => ({
           componentItemId: itemId(component),
           quantity,

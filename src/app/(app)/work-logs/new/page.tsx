@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { z } from "zod";
 import { Notice } from "@/components/common/notice";
 import { PageHeader } from "@/components/common/page-header";
-import { getOperationOption, getOwnEmployee } from "@/features/work-logs/queries";
+import { getOperationOption, getOwnEmployee, nextStartTime } from "@/features/work-logs/queries";
 import { WorkLogForm } from "@/features/work-logs/work-log-form";
 import { businessToday } from "@/lib/format";
 import { requirePermission } from "@/server/auth/session";
@@ -42,7 +42,9 @@ export default async function NewWorkLogPage({ searchParams }: PageProps<"/work-
             employeeId: employee?.id ?? "",
             workDate: businessToday(),
             workType: "RUN",
-            minutes: "",
+            startTime: await nextStartTime(employee?.id),
+            endTime: "",
+            breakMinutes: "0",
             goodQuantity: "",
             defectQuantity: "",
             defectType: "NONE",

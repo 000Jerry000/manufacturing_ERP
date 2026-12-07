@@ -101,7 +101,7 @@ users ─┬─< sessions
 | `product_categories`、`material_categories` | 製品と材料の区分。最初の区分は、マイグレーションで登録する |
 | `products` | 製品だけの項目。区分、図番、改訂、得意先、標準販売単価 |
 | `materials` | 材料だけの項目。区分、材質、寸法、標準仕入先、発注単位 |
-| `boms` | 部品構成の版。変更するたびに新しい版を作り、使用中の版は製品ごとに 1 つ |
+| `boms` | 部品構成の版。変更するたびに新しい版を作る。使用中の版は、適用開始日(`effective_from`)から決まる |
 | `bom_lines` | 版ごとの部材。製品 1 単位あたりの数量とロス率 |
 | `departments` | 部署 |
 | `employees` | 社員。`users.employee_id` でログインアカウントと 1 対 1 で対応する |
@@ -158,13 +158,13 @@ receivable_entries ── invoices または payments
 | テーブル | 内容 |
 |---|---|
 | `processes` | 工程マスタ。社内か外注か、時間単価、1 日の能力 |
-| `routings` | 工程順序の版。部品構成と同じく、変更するたびに新しい版を作る |
+| `routings` | 工程順序の版。変更するたびに新しい版を作り、使用中の版は製品ごとに 1 つ |
 | `routing_steps` | 版ごとの工程。段取り時間、加工時間、外注の単価と日数 |
 | `calendar_days` | 土日以外の休業日と、土日の出勤日 |
-| `production_orders` | 生産計画と製造指示。1 つのテーブルで、状態によって区別する。計画に使った部品構成と工程の版も参照する(版を導入する前の計画では空) |
+| `production_orders` | 生産計画と製造指示。1 つのテーブルで、状態によって区別する。計画に使った部品構成と工程の版(版を導入する前の計画では空)、担当部署、責任者も参照する |
 | `production_order_materials` | 製造に使う部材と出庫済の数。計画時の部品構成を写す |
-| `production_order_operations` | 製造指示の工程。計画時の工程と単価を写し、良品数と不良数を持つ |
-| `work_logs` | 作業実績。計測中は `minutes` が空。時間単価と原価も残す |
+| `production_order_operations` | 製造指示の工程。計画時の工程と単価を写し、担当者、良品数と不良数、開始と終了の日時を持つ |
+| `work_logs` | 作業実績。開始と終了の日時、休憩時間、作業時間を持ち、計測中は `minutes` が空。時間単価と原価も残す |
 | `production_costs` | 完成か中止のときに確定した実際原価と、そのときの標準原価。完成を取り消すと無効にし、もう一度完成すると新しい行を加える |
 | `inspections` | 受入・工程内・最終の検査。種類に応じて、入荷明細、工程、製造指示のどれかを参照する |
 | `inspection_measurements`、`inspection_defects` | 測定の結果と、不合格の内訳 |
@@ -245,7 +245,7 @@ suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_rec
 | `audit_logs` | 更新と削除をトリガーで拒否する |
 | `customers`、`suppliers` | 締日と支払日は 1〜28 か 31、登録番号は「T + 13 桁」、与信限度額は 0 以上 |
 | `items`、`products`、`materials` | 単価、原価、在庫数、日数は 0 以上、発注単位は 0 より大きい。`products` は製品、`materials` は材料の品目だけ |
-| `boms`、`routings` | 使用中の版は製品ごとに 1 つ(部分一意索引)。製造指示が参照する版は削除できない |
+| `boms`、`routings` | 製造指示が参照する版は削除できない。`routings` の使用中の版は製品ごとに 1 つ(部分一意索引) |
 | `bom_lines` | 数量は 0 より大きい、ロス率は 0 以上 100 未満、自分自身を部材にできない |
 | `employees` | 退職日は入社日以降 |
 | `quotations` | 有効期限は見積日以降 |
@@ -254,7 +254,7 @@ suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_rec
 | `sales_order_lines` | 出荷済数は 0 以上で、受注数を超えない |
 | `processes`、`routing_steps` | 時間、単価、日数は 0 以上、1 日の能力は 0 より大きい |
 | `production_orders` と部材・工程 | 数量は 0 より大きい、終了日は開始日以降、出庫済・良品・不良の数は 0 以上 |
-| `work_logs` | 時間と数量は 0 以上。計測中の作業は社員ごとに 1 件まで(部分一意索引) |
+| `work_logs` | 時間、休憩、数量は 0 以上。終了は開始以降。計測中の作業は社員ごとに 1 件まで(部分一意索引) |
 | `inspections` | 種類と対象の組み合わせが正しい。取消以外の最終検査は製造指示ごとに 1 件まで(部分一意索引) |
 | `purchase_order_lines` | 数量は 0 より大きい、入荷済数は 0 以上で発注数を超えない |
 | `goods_receipt_lines` | 受け入れた数は、納品数から返品数を引いた数と等しい |

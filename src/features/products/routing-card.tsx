@@ -1,4 +1,4 @@
-import { Pencil } from "lucide-react";
+import { Pencil, Timer } from "lucide-react";
 import Link from "next/link";
 import { TableCard } from "@/components/common/data-table";
 import { StatusBadge } from "@/components/common/status-badge";
@@ -32,14 +32,22 @@ export function RoutingCard({ productId, productUnit, steps, canEdit, showCost }
     <TableCard
       title="工程"
       aside={
-        canEdit && (
+        <span className="flex gap-2">
           <Button variant="outline" size="sm" asChild>
-            <Link href={`/products/${productId}/routing`}>
-              <Pencil />
-              工程を編集
+            <Link href={`/routings/${productId}`}>
+              <Timer />
+              版と所要日数
             </Link>
           </Button>
-        )
+          {canEdit && (
+            <Button variant="outline" size="sm" asChild>
+              <Link href={`/products/${productId}/routing`}>
+                <Pencil />
+                工程を編集
+              </Link>
+            </Button>
+          )}
+        </span>
       }
       rows={steps}
       rowKey={(step) => step.id}

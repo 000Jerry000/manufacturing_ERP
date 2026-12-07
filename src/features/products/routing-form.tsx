@@ -5,7 +5,7 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type Control, useController, useFieldArray, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
-import { EntityForm } from "@/components/common/form-controls";
+import { EntityForm, FormSection, TextField } from "@/components/common/form-controls";
 import { CellError } from "@/components/common/lines-editor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -44,8 +44,10 @@ export function RoutingForm({ product, processes, defaultValues }: RoutingFormPr
   const onSubmit = form.handleSubmit(async (values) => {
     const result = await updateRoutingAction({ id: product.id, version: product.version, values });
     if (!result.ok) return applyActionErrors(form, result);
-    toast.success("工程を変更しました");
-    router.push(`/products/${product.id}`);
+    const { revision } = result.data;
+    if (revision) toast.success(`工程順序の第${revision}版を登録しました`);
+    else toast.info("内容が同じため、新しい版は作りませんでした");
+    router.push(`/routings/${product.id}`);
   });
 
   return (
@@ -53,9 +55,12 @@ export function RoutingForm({ product, processes, defaultValues }: RoutingFormPr
       onSubmit={onSubmit}
       isSubmitting={form.formState.isSubmitting}
       submitLabel="工程を保存"
-      cancelHref={`/products/${product.id}`}
+      cancelHref={`/routings/${product.id}`}
       className="max-w-7xl"
     >
+      <FormSection title="変更の内容" description="保存すると新しい版になり、次に作る生産計画から使います。">
+        <TextField control={control} name="notes" label="変更の理由" hint="改善の内容や、変えた理由" />
+      </FormSection>
       <Table>
         <TableHeader>
           <TableRow>

@@ -1,10 +1,12 @@
 import "server-only";
+import { listActiveWarehouses } from "@/features/inventory/queries";
 import type { MaterialMovementInput } from "@/features/production/material-schema";
 import { refreshProductionStatus } from "@/features/production/progress";
+import type { ProductionOrderDetail } from "@/features/production/queries";
 import { productionLabel } from "@/features/production/service";
 import type { Prisma } from "@/generated/prisma/client";
 import { businessToday, formatDecimal } from "@/lib/format";
-import { type Decimal, toDecimal } from "@/lib/money";
+import { Decimal, toDecimal } from "@/lib/money";
 import { assertStatus } from "@/server/approvals";
 import { writeAudit } from "@/server/audit";
 import { BusinessError, type ServiceContext, nowOf } from "@/server/context";
@@ -93,10 +95,41 @@ async function issuedUnitCost(tx: Prisma.TransactionClient, productionOrderId: s
   return toDecimal(_sum.amount ?? 0).div(quantity).toDecimalPlaces(4);
 }
 
-/** 出庫画面で選べる倉庫と、その在庫数 */
-export async function listMaterialBalances(itemIds: string[]) {
-  return db.stockBalance.findMany({
-    where: { itemId: { in: itemIds }, quantity: { gt: 0 }, warehouse: { isActive: true } },
-    orderBy: [{ quantity: "desc" }, { warehouse: { code: "asc" } }],
+type MaterialRow = ProductionOrderDetail["materials"][number];
+
+/** 部材を出し入れする画面の、部材ごとの倉庫の選択肢と、入力の初期値 */
+export async function materialChoices(lines: MaterialRow[], direction: "ISSUE" | "RETURN" = "ISSUE") {
+  const [warehouses, balances] = await Promise.all([
+    listActiveWarehouses(),
+    db.stockBalance.findMany({
+      where: { itemId: { in: lines.map((line) => line.itemId) }, quantity: { gt: 0 }, warehouse: { isActive: true } },
+      orderBy: [{ quantity: "desc" }, { warehouse: { code: "asc" } }],
+    }),
+  ]);
+  const materials = lines.map(({ item, ...line }) => ({
+    id: line.id,
+    code: item.code,
+    name: item.name,
+    unit: item.unit,
+    required: line.requiredQuantity.toString(),
+    issued: line.issuedQuantity.toString(),
+    warehouses: warehouses.map((warehouse) => {
+      const balance = balances.find((row) => row.itemId === item.id && row.warehouseId === warehouse.id);
+      return {
+        value: warehouse.id,
+        label: `${warehouse.name}(在庫 ${formatDecimal(balance?.quantity ?? 0)}${item.unit})`,
+      };
+    }),
+  }));
+  const defaults = lines.map((line) => {
+    const remaining = Decimal.max(toDecimal(line.requiredQuantity).sub(toDecimal(line.issuedQuantity)), 0);
+    const stocked = balances.find((row) => row.itemId === line.itemId);
+    const standard = warehouses.find((row) => row.defaultItemType === line.item.type);
+    return {
+      materialId: line.id,
+      warehouseId: stocked?.warehouseId ?? standard?.id ?? "",
+      quantity: direction === "RETURN" || remaining.isZero() ? "" : remaining.toString(),
+    };
   });
+  return { materials, defaults };
 }

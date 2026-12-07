@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { PageHeader } from "@/components/common/page-header";
+import { listDepartments } from "@/features/departments/service";
 import { PlanForm } from "@/features/production/plan-form";
 import { getProductionOrder } from "@/features/production/queries";
+import { NOT_SELECTED } from "@/lib/fields";
 import { businessToday, toIsoDate } from "@/lib/format";
 import { findByRouteId } from "@/lib/route-params";
 import { requirePermission } from "@/server/auth/session";
@@ -27,6 +29,8 @@ export default async function EditProductionOrderPage({ params }: PageProps<"/pr
       <PlanForm
         editing={{ id: order.id, version: order.version }}
         item={{ id: order.item.id, code: order.item.code, name: order.item.name, unit: order.item.unit }}
+        departments={await listDepartments()}
+        manager={order.manager}
         isItemFixed
         today={businessToday()}
         defaultValues={{
@@ -37,6 +41,8 @@ export default async function EditProductionOrderPage({ params }: PageProps<"/pr
           schedule: "BACKWARD",
           baseDate: toIsoDate(order.plannedEnd),
           priority: order.priority,
+          departmentId: order.departmentId ?? NOT_SELECTED,
+          managerId: order.managerId ?? "",
           notes: order.notes,
         }}
       />

@@ -7,6 +7,7 @@ import {
   optionalId,
   optionalText,
   positiveDecimal,
+  requiredDate,
   requiredId,
   versionedInput,
 } from "@/lib/fields";
@@ -50,6 +51,9 @@ const bomLineSchema = z.object({
 });
 
 export const bomSchema = z.object({
+  effectiveFrom: requiredDate("適用開始日"),
+  /** 変更の理由 */
+  notes: optionalText(200),
   lines: z
     .array(bomLineSchema)
     .max(200, "200行以内で登録してください")
@@ -85,6 +89,8 @@ const routingStepSchema = z.object({
 });
 
 export const routingSchema = z.object({
+  /** 変更の理由 */
+  notes: optionalText(200),
   steps: z.array(routingStepSchema).max(50, "50工程以内で登録してください"),
 });
 

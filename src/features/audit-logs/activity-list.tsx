@@ -1,5 +1,7 @@
 import { ActionBadge } from "@/features/audit-logs/action-badge";
+import { AuditChangesDialog } from "@/features/audit-logs/audit-changes-dialog";
 import type { AuditAction } from "@/generated/prisma/enums";
+import type { AuditChanges } from "@/lib/audit";
 import { formatDateTime } from "@/lib/format";
 
 type Activity = {
@@ -8,6 +10,7 @@ type Activity = {
   actorName: string;
   action: AuditAction;
   summary: string;
+  changes?: AuditChanges | null;
 };
 
 export function ActivityList({ activities }: { activities: Activity[] }) {
@@ -27,6 +30,7 @@ export function ActivityList({ activities }: { activities: Activity[] }) {
               {formatDateTime(activity.occurredAt)} {activity.actorName}
             </span>
           </span>
+          {activity.changes && <AuditChangesDialog summary={activity.summary} changes={activity.changes} />}
         </li>
       ))}
     </ul>

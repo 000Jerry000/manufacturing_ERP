@@ -336,7 +336,8 @@ model Department {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  employees Employee[]
+  employees        Employee[]
+  productionOrders ProductionOrder[]
 
   @@map("departments")
 }
@@ -374,6 +375,10 @@ model Employee {
   salesOrders SalesOrder[]
   workLogs    WorkLog[]
   inspections Inspection[]
+
+  /// 責任者になっている製造指示と、担当する工程
+  productionOrders   ProductionOrder[]
+  assignedOperations ProductionOrderOperation[]
 
   attendanceRecords AttendanceRecord[]
   attendanceMonths  AttendanceMonth[]
@@ -612,15 +617,19 @@ model Material {
   @@map("materials")
 }
 
-/// 部品構成表の版。内容を変えると新しい版を作り、前の版も残す。使用中の版は製品ごとに 1 つ(部分一意索引)
+/// 部品構成表の版。内容を変えると新しい版を作り、前の版も残す。
+/// ある日に使う版は、適用開始日がその日以前の版のうち、適用開始日が最も新しいもの(同じ日なら番号の大きいもの)
 model Bom {
-  id          String   @id @default(uuid(7)) @db.Uuid
-  productId   String   @map("product_id") @db.Uuid
-  revision    Int
-  isCurrent   Boolean  @default(true) @map("is_current")
-  createdById String?  @map("created_by_id") @db.Uuid
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id            String   @id @default(uuid(7)) @db.Uuid
+  productId     String   @map("product_id") @db.Uuid
+  revision      Int
+  /// この日以降に始める製造に使う
+  effectiveFrom DateTime @map("effective_from") @db.Date
+  /// 変更の理由
+  notes         String   @default("") @db.VarChar(200)
+  createdById   String?  @map("created_by_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   product          Product           @relation(fields: [productId], references: [itemId], onDelete: Cascade)
   createdBy        User?             @relation(fields: [createdById], references: [id], onDelete: Restrict)
@@ -630,6 +639,7 @@ model Bom {
   @@unique([productId, revision])
   /// BomLine の複合外部キーの参照先
   @@unique([id, productId])
+  @@index([productId, effectiveFrom])
   @@map("boms")
 }
 
@@ -894,12 +904,14 @@ model Process {
   @@map("processes")
 }
 
-/// 標準の工程順序の版。部品構成表と同じく、内容を変えると新しい版を作る
+/// 標準の工程順序の版。内容を変えると新しい版を作り、すぐに切り替える。使用中の版は製品ごとに 1 つ(部分一意索引)
 model Routing {
   id          String   @id @default(uuid(7)) @db.Uuid
   productId   String   @map("product_id") @db.Uuid
   revision    Int
   isCurrent   Boolean  @default(true) @map("is_current")
+  /// 変更の理由
+  notes       String   @default("") @db.VarChar(200)
   createdById String?  @map("created_by_id") @db.Uuid
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -983,6 +995,9 @@ model ProductionOrder {
   routingId              String?               @map("routing_id") @db.Uuid
   status                 ProductionOrderStatus @default(PLANNED)
   priority               ProductionPriority    @default(NORMAL)
+  /// 製造を担当する部署と責任者
+  departmentId           String?               @map("department_id") @db.Uuid
+  managerId              String?               @map("manager_id") @db.Uuid
   plannedStart           DateTime              @map("planned_start") @db.Date
   plannedEnd             DateTime              @map("planned_end") @db.Date
   /// 完成が必要な日
@@ -1010,6 +1025,8 @@ model ProductionOrder {
   salesOrderLine SalesOrderLine?            @relation(fields: [salesOrderLineId], references: [id], onDelete: SetNull)
   bom            Bom?                       @relation(fields: [bomId], references: [id], onDelete: Restrict)
   routing        Routing?                   @relation(fields: [routingId], references: [id], onDelete: Restrict)
+  department     Department?                @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  manager        Employee?                  @relation(fields: [managerId], references: [id], onDelete: Restrict)
   createdBy      User?                      @relation("ProductionOrderCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   releasedBy     User?                      @relation("ProductionOrderReleasedBy", fields: [releasedById], references: [id], onDelete: Restrict)
   materials      ProductionOrderMaterial[]
@@ -1023,6 +1040,9 @@ model ProductionOrder {
   @@index([salesOrderLineId])
   @@index([bomId])
   @@index([routingId])
+  @@index([departmentId])
+  @@index([managerId])
+  @@index([completedAt])
   @@map("production_orders")
 }
 
@@ -1069,9 +1089,12 @@ model ProductionOrderOperation {
   plannedDays        Int             @map("planned_days")
   plannedStart       DateTime        @map("planned_start") @db.Date
   plannedEnd         DateTime        @map("planned_end") @db.Date
+  /// 社内の工程を担当する社員
+  assigneeId         String?         @map("assignee_id") @db.Uuid
   status             OperationStatus @default(PENDING)
   goodQuantity       Decimal         @default(0) @map("good_quantity") @db.Decimal(14, 3)
   defectQuantity     Decimal         @default(0) @map("defect_quantity") @db.Decimal(14, 3)
+  /// 最初の作業を始めた時刻と、最後の作業を終えた時刻
   startedAt          DateTime?       @map("started_at") @db.Timestamptz(3)
   completedAt        DateTime?       @map("completed_at") @db.Timestamptz(3)
   notes              String          @default("") @db.VarChar(200)
@@ -1081,6 +1104,7 @@ model ProductionOrderOperation {
   productionOrder    ProductionOrder     @relation(fields: [productionOrderId], references: [id], onDelete: Restrict)
   process            Process             @relation(fields: [processId], references: [id], onDelete: Restrict)
   supplier           Supplier?           @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  assignee           Employee?           @relation(fields: [assigneeId], references: [id], onDelete: Restrict)
   purchaseOrderLines PurchaseOrderLine[]
   workLogs           WorkLog[]
   inspections        Inspection[]
@@ -1088,6 +1112,7 @@ model ProductionOrderOperation {
   @@unique([productionOrderId, sequence])
   @@index([processId, plannedStart])
   @@index([supplierId])
+  @@index([assigneeId])
   @@map("production_order_operations")
 }
 
@@ -1430,10 +1455,11 @@ model WorkLog {
   employeeId     String      @map("employee_id") @db.Uuid
   workType       WorkType    @map("work_type")
   workDate       DateTime    @map("work_date") @db.Date
-  /// 開始と終了を画面で記録した場合の時刻。手入力では NULL
+  /// 開始と終了の時刻。作業中は終了が NULL。時刻の入力を始める前に手入力した記録では、どちらも NULL
   startedAt      DateTime?   @map("started_at") @db.Timestamptz(3)
   endedAt        DateTime?   @map("ended_at") @db.Timestamptz(3)
-  /// 休憩を除いた作業時間(分)。作業中は NULL
+  breakMinutes   Int         @default(0) @map("break_minutes")
+  /// 休憩を除いた実際の作業時間(分)。作業中は NULL
   minutes        Int?
   goodQuantity   Decimal     @default(0) @map("good_quantity") @db.Decimal(14, 3)
   defectQuantity Decimal     @default(0) @map("defect_quantity") @db.Decimal(14, 3)

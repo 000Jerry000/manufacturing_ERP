@@ -72,7 +72,7 @@ export async function listDocumentHistory(targets: { entityType: AuditEntityType
     where: { OR: targets.map(({ entityType, ids }) => ({ entityType, entityId: { in: ids } })) },
     orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
     take: HISTORY_LIMIT,
-    select: { id: true, occurredAt: true, actorName: true, action: true, summary: true },
+    select: { id: true, occurredAt: true, actorName: true, action: true, summary: true, changes: true },
   });
 }
 

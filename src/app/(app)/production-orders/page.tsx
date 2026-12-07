@@ -2,19 +2,29 @@ import type { Metadata } from "next";
 import { DataList, PrimaryLink } from "@/components/common/data-list";
 import { RelatedLink } from "@/components/common/detail-card";
 import { Quantity } from "@/components/common/quantity";
-import { StatusBadge } from "@/components/common/status-badge";
-import { PriorityBadge, ProductionStatusBadge } from "@/features/production/production-status";
+import { ProgressBar } from "@/components/common/progress-bar";
+import { loadCalendar } from "@/features/calendar/service";
+import { listDepartments } from "@/features/departments/service";
+import { assessDelay, toSteps } from "@/features/production/delay";
+import { DelayBadge, PriorityBadge, ProductionStatusBadge } from "@/features/production/production-status";
 import { listProductionOrders } from "@/features/production/queries";
-import { PRODUCTION_STATUS, productionListSchema } from "@/features/production/schema";
-import { businessToday, formatDate, toIsoDate } from "@/lib/format";
+import { actualPercent } from "@/features/production/schedule";
+import { PRIORITY_LABELS, PRODUCTION_STATUS, productionListSchema } from "@/features/production/schema";
+import { optionsOf } from "@/lib/fields";
+import { businessToday, formatDate } from "@/lib/format";
 import { requirePermission } from "@/server/auth/session";
+import { db } from "@/server/db";
 
 export const metadata: Metadata = { title: "製造指示" };
 
 export default async function ProductionOrdersPage({ searchParams }: PageProps<"/production-orders">) {
   const { permissions } = await requirePermission("productionOrders.view");
   const params = productionListSchema.parse(await searchParams);
-  const { total, rows } = await listProductionOrders(params);
+  const [{ total, rows }, departments, calendar] = await Promise.all([
+    listProductionOrders(params),
+    listDepartments(),
+    loadCalendar(db),
+  ]);
   const today = businessToday();
 
   return (
@@ -41,6 +51,18 @@ export default async function ProductionOrdersPage({ searchParams }: PageProps<"
             ...Object.entries(PRODUCTION_STATUS).map(([value, { label }]) => ({ value, label })),
           ],
         },
+        {
+          type: "select",
+          name: "department",
+          label: "担当部署",
+          options: [{ value: "ALL", label: "すべて" }, ...departments.map((row) => ({ value: row.id, label: row.name }))],
+        },
+        {
+          type: "select",
+          name: "priority",
+          label: "優先度",
+          options: [{ value: "ALL", label: "すべて" }, ...optionsOf(PRIORITY_LABELS)],
+        },
         { type: "date", name: "dueFrom", label: "必要日(から)" },
         { type: "date", name: "dueTo", label: "必要日(まで)" },
       ]}
@@ -56,29 +78,27 @@ export default async function ProductionOrdersPage({ searchParams }: PageProps<"
           ),
         },
         {
-          label: "製品",
+          label: "製品・受注",
           value: (row) => (
             <>
               <span className="mr-2 tabular-nums">{row.item.code}</span>
               {row.item.name}
+              <span className="block text-xs text-muted-foreground">
+                {row.salesOrderLine ? (
+                  <RelatedLink
+                    href={`/sales-orders/${row.salesOrderLine.salesOrder.id}`}
+                    allowed={permissions.has("salesOrders.view")}
+                  >
+                    {row.salesOrderLine.salesOrder.number}
+                  </RelatedLink>
+                ) : (
+                  "在庫用"
+                )}
+              </span>
             </>
           ),
         },
         { label: "数量", align: "right", value: (row) => <Quantity value={row.quantity} unit={row.item.unit} /> },
-        {
-          label: "受注",
-          value: (row) =>
-            row.salesOrderLine ? (
-              <RelatedLink
-                href={`/sales-orders/${row.salesOrderLine.salesOrder.id}`}
-                allowed={permissions.has("salesOrders.view")}
-              >
-                {row.salesOrderLine.salesOrder.number}
-              </RelatedLink>
-            ) : (
-              "在庫用"
-            ),
-        },
         {
           label: "予定",
           sortKey: "plannedStart",
@@ -90,27 +110,36 @@ export default async function ProductionOrdersPage({ searchParams }: PageProps<"
           value: (row) => (
             <span className="inline-flex items-center gap-2">
               {formatDate(row.dueDate)}
-              {!["COMPLETED", "CANCELLED"].includes(row.status) &&
-                (toIsoDate(row.dueDate) < today ? (
-                  <StatusBadge tone="danger">遅れ</StatusBadge>
-                ) : (
-                  row.plannedEnd > row.dueDate && <StatusBadge tone="warning">遅れ見込み</StatusBadge>
-                ))}
+              {!["COMPLETED", "CANCELLED"].includes(row.status) && (
+                <DelayBadge delay={assessDelay(row, today, calendar)} />
+              )}
             </span>
           ),
         },
         {
-          label: "工程",
+          label: "担当",
+          value: (row) =>
+            row.department || row.manager ? (
+              <>
+                {row.department?.name}
+                {row.manager && <span className="block text-xs text-muted-foreground">{row.manager.name}</span>}
+              </>
+            ) : (
+              "–"
+            ),
+        },
+        {
+          label: "進み具合",
           value: (row) => {
-            const done = row.operations.filter((operation) => operation.status === "COMPLETED").length;
+            const percent = actualPercent(toSteps(row.operations), row.quantity);
             const current = row.operations.find((operation) => operation.status !== "COMPLETED");
             return (
-              <span className="tabular-nums">
-                {done}/{row.operations.length}
-                {current && row.status !== "PLANNED" && row.status !== "CANCELLED" && (
-                  <span className="ml-2 text-muted-foreground">{current.process.name}</span>
+              <>
+                <ProgressBar value={percent} max={100} label={`${row.number}の進み具合`} text={`${percent}%`} />
+                {current && ["RELEASED", "IN_PROGRESS"].includes(row.status) && (
+                  <span className="block text-xs text-muted-foreground">{current.process.name}</span>
                 )}
-              </span>
+              </>
             );
           },
         },

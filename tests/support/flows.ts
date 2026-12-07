@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { timeOn } from "@/features/attendance/calc";
 import { goodsReceiptSchema } from "@/features/goods-receipts/schema";
 import { createGoodsReceipt } from "@/features/goods-receipts/service";
 import { getPositions } from "@/features/inventory/positions";
@@ -15,7 +16,7 @@ import * as orders from "@/features/sales-orders/service";
 import { shipmentSchema } from "@/features/shipments/schema";
 import { createShipment } from "@/features/shipments/service";
 import type { Prisma } from "@/generated/prisma/client";
-import { businessToday } from "@/lib/format";
+import { businessToday, formatTime } from "@/lib/format";
 import { addCalendarDays } from "@/lib/work-calendar";
 import type { ServiceContext } from "@/server/context";
 import { db } from "@/server/db";
@@ -106,13 +107,35 @@ export const planInput = (itemId: string, quantity: string, salesOrderLineId = "
     schedule: "BACKWARD",
     baseDate: addCalendarDays(today, 55),
     priority: "NORMAL",
+    departmentId: "",
+    managerId: "",
     notes: "",
   });
 
+/** 過去の日付の作業も登録できるように、40 日前に発行したことにする */
 export async function releasedPlan(itemId: string, quantity: string, lineId = "") {
   const { id } = await production.createProductionOrder(planner, planInput(itemId, quantity, lineId));
-  await production.releaseProductionOrder(planner, await planTarget(id));
+  const releasedAt = timeOn(addCalendarDays(today, -40), "08:00");
+  await production.releaseProductionOrder({ ...planner, now: releasedAt }, await planTarget(id));
   return id;
+}
+
+export const employeeIdOf = async (context: typeof planner) =>
+  (await db.user.findUniqueOrThrow({ where: { id: context.actor.id } })).employeeId!;
+
+/** 同じ人の作業は時間が重なると登録できないため、過去の記録のあとに続く、空いた時間を返す */
+export async function workSlot(employeeId: string, minutes: number) {
+  const last = await db.workLog.findFirst({
+    where: { employeeId, cancelledAt: null, endedAt: { lt: timeOn(addCalendarDays(today, -2), "00:00") } },
+    orderBy: { endedAt: "desc" },
+  });
+  const startedAt = last?.endedAt ?? timeOn(addCalendarDays(today, -39), "08:00");
+  return {
+    workDate: businessToday(startedAt),
+    startTime: formatTime(startedAt),
+    endTime: formatTime(new Date(startedAt.getTime() + minutes * 60_000)),
+    breakMinutes: "0",
+  };
 }
 
 export async function approve(id: string) {

@@ -128,7 +128,7 @@ describe("部品構成", () => {
   it("同じ部材を 2 行に分けて登録できない", () => {
     const componentItemId = "01a24ee0-188c-7767-a2d3-9c26cb548e25";
     const row = { componentItemId, quantity: "1", lossRate: "0", notes: "" };
-    const result = bomSchema.safeParse({ lines: [row, row] });
+    const result = bomSchema.safeParse({ effectiveFrom: "2026-04-01", notes: "", lines: [row, row] });
     expect(result.error?.issues[0]?.path).toEqual(["lines", 1, "componentItemId"]);
   });
 });

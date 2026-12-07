@@ -1,9 +1,11 @@
 import { timeOn } from "@/features/attendance/calc";
 import { loadCalendar } from "@/features/calendar/service";
+import { startOfBusinessDay } from "@/lib/format";
 import { addCalendarDays, type WorkCalendar, datesBetween } from "@/lib/work-calendar";
 import type { ServiceContext } from "@/server/context";
 import { db } from "@/server/db";
 import { contextFor } from "../actors";
+import { clockText } from "./shift";
 
 /** デモの履歴で業務を行う利用者。実際の運用と同じように、申請と承認は別の人が行う */
 const ACCOUNTS = ["sales", "management", "production", "worker", "purchasing", "warehouse", "accounting", "hr"] as const;
@@ -49,7 +51,7 @@ export async function createWorld(opening: string, today: string) {
 
 /** 再現する 1 日。操作するたびに、時刻を少しずつ進める */
 export class Day {
-  private minutes = 8 * 60 + 40;
+  private minute = 8 * 60 + 40;
 
   constructor(
     readonly world: World,
@@ -66,8 +68,17 @@ export class Day {
   }
 
   as(account: Account): ServiceContext {
-    this.minutes = Math.min(this.minutes + this.world.random.int(2, 6), 17 * 60 + 25);
-    const time = `${String(Math.floor(this.minutes / 60)).padStart(2, "0")}:${String(this.minutes % 60).padStart(2, "0")}`;
-    return { ...this.world.contexts[account], now: timeOn(this.date, time) };
+    this.minute = Math.min(this.minute + this.world.random.int(2, 6), 17 * 60 + 25);
+    return this.at(account, this.minute);
+  }
+
+  /** 時刻(0 時からの分)を決めて操作する */
+  at(account: Account, minute: number): ServiceContext {
+    return { ...this.world.contexts[account], now: timeOn(this.date, clockText(minute)) };
+  }
+
+  /** この日の何分か。前の日までの日時は 0 にする */
+  minuteOf(value: Date | null | undefined) {
+    return value ? Math.max(0, Math.ceil((value.getTime() - startOfBusinessDay(this.date).getTime()) / 60_000)) : 0;
   }
 }

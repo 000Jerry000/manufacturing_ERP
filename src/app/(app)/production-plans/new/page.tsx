@@ -2,11 +2,13 @@ import type { Metadata } from "next";
 import { z } from "zod";
 import { PageHeader } from "@/components/common/page-header";
 import { loadCalendar } from "@/features/calendar/service";
+import { listDepartments } from "@/features/departments/service";
 import { getPositions } from "@/features/inventory/positions";
 import { PlanForm } from "@/features/production/plan-form";
-import { getOrderLineForPlan } from "@/features/production/queries";
+import { getLastAssignment, getOrderLineForPlan } from "@/features/production/queries";
 import type { ProductionPlanFormValues } from "@/features/production/schema";
-import { businessToday, toIsoDate } from "@/lib/format";
+import { NOT_SELECTED } from "@/lib/fields";
+import { businessToday, formatDecimal, toIsoDate } from "@/lib/format";
 import { requirePermission } from "@/server/auth/session";
 import { db } from "@/server/db";
 
@@ -28,6 +30,9 @@ export default async function NewProductionPlanPage({ searchParams }: PageProps<
   const dueDate = deadline
     ? calendar.shift(toIsoDate(deadline), -1)
     : calendar.shift(today, item?.leadTimeDays ?? 10);
+  const departments = await listDepartments();
+  const last = item ? await getLastAssignment(db, item.id) : null;
+  const manager = last?.manager?.retirementDate ? null : (last?.manager ?? null);
   const defaultValues: ProductionPlanFormValues = {
     itemId: item?.id ?? "",
     salesOrderLineId: line?.id ?? "",
@@ -36,6 +41,8 @@ export default async function NewProductionPlanPage({ searchParams }: PageProps<
     schedule: "BACKWARD",
     baseDate: dueDate,
     priority: "NORMAL",
+    departmentId: last?.departmentId ?? NOT_SELECTED,
+    managerId: manager?.id ?? "",
     notes: "",
   };
 
@@ -45,7 +52,7 @@ export default async function NewProductionPlanPage({ searchParams }: PageProps<
         title="生産計画の作成"
         description={
           line
-            ? `受注 ${line.salesOrder.number}(${line.salesOrder.customer.name}、納期 ${toIsoDate(line.dueDate).replaceAll("-", "/")})のための生産です。`
+            ? `受注 ${line.salesOrder.number}(${line.salesOrder.customer.name}、納期 ${toIsoDate(line.dueDate).replaceAll("-", "/")})のための生産です。受注数 ${formatDecimal(line.quantity)}${line.unit}のうち、${formatDecimal(line.unplanned)}${line.unit}が未手配です。分けて作るときは、数量を減らして登録してください。`
             : "在庫の補充や、半製品の生産を計画します。"
         }
         trail={[{ label: "生産管理" }, { label: "生産計画", href: "/production-plans" }]}
@@ -53,6 +60,8 @@ export default async function NewProductionPlanPage({ searchParams }: PageProps<
       <PlanForm
         defaultValues={defaultValues}
         item={item ? { id: item.id, code: item.code, name: item.name, unit: item.unit } : null}
+        departments={departments}
+        manager={manager && { id: manager.id, code: manager.code, name: manager.name }}
         isItemFixed={Boolean(line)}
         today={today}
       />

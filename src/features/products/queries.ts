@@ -1,6 +1,7 @@
 import "server-only";
 import type { ProductListParams } from "@/features/products/schema";
 import type { Prisma } from "@/generated/prisma/client";
+import { businessToday } from "@/lib/format";
 import { type DbClient, db } from "@/server/db";
 
 /** 呼び出し側で products.view を確認し、価格は features/items/access.ts に従って表示すること */
@@ -80,16 +81,33 @@ export async function getProduct(id: string) {
   return db.product.findUnique({ where: { itemId: id }, include: productInclude });
 }
 
-/** 使用中の部品構成。構成を登録していない製品では null */
-export async function getCurrentBom(tx: DbClient, productId: string) {
-  return tx.bom.findFirst({
-    where: { productId, isCurrent: true },
-    include: { lines: { orderBy: { lineNumber: "asc" }, include: bomLineInclude } },
-  });
+const bomInclude = {
+  lines: { orderBy: { lineNumber: "asc" }, include: bomLineInclude },
+} satisfies Prisma.BomInclude;
+
+export type BomRow = Prisma.BomGetPayload<{ include: typeof bomInclude }>;
+
+export async function getBom(id: string): Promise<BomRow> {
+  return db.bom.findUniqueOrThrow({ where: { id }, include: bomInclude });
 }
 
-export async function listBomLines(productId: string): Promise<BomLineRow[]> {
-  return (await getCurrentBom(db, productId))?.lines ?? [];
+/** 製品ごとに、その日に使う部品構成の版を 1 つずつ返す。構成を登録していない製品は含まない */
+export async function listBomsOn(tx: DbClient, isoDate: string, productIds?: string[]): Promise<BomRow[]> {
+  const ids = productIds ?? null;
+  const effective = await tx.$queryRaw<{ id: string }[]>`
+    SELECT DISTINCT ON (product_id) id FROM boms
+    WHERE effective_from <= ${isoDate}::date AND (${ids}::uuid[] IS NULL OR product_id = ANY(${ids}::uuid[]))
+    ORDER BY product_id, effective_from DESC, revision DESC`;
+  return tx.bom.findMany({ where: { id: { in: effective.map((row) => row.id) } }, include: bomInclude });
+}
+
+/** その日に使う部品構成。構成を登録していないか、適用が始まっていなければ null */
+export async function getBomOn(tx: DbClient, productId: string, isoDate: string): Promise<BomRow | null> {
+  return (await listBomsOn(tx, isoDate, [productId]))[0] ?? null;
+}
+
+export async function listBomLines(productId: string, isoDate = businessToday()): Promise<BomLineRow[]> {
+  return (await getBomOn(db, productId, isoDate))?.lines ?? [];
 }
 
 /** 使用中の工程順序。工程を登録していない製品では null */
@@ -104,14 +122,15 @@ export async function listRoutingSteps(productId: string): Promise<RoutingStepRo
   return (await getCurrentRouting(db, productId))?.steps ?? [];
 }
 
-
-/** この品目を構成に含む製品(逆展開) */
+/** この品目を、いま使っている構成に含む製品(逆展開) */
 export async function listWhereUsed(itemId: string) {
   const lines = await db.bomLine.findMany({
-    where: { componentItemId: itemId, bom: { isCurrent: true } },
+    where: { componentItemId: itemId },
     orderBy: { bom: { product: { item: { code: "asc" } } } },
     select: {
+      bomId: true,
       quantity: true,
+      productId: true,
       bom: {
         select: {
           product: { select: { itemId: true, item: { select: { code: true, name: true, isActive: true } } } },
@@ -119,5 +138,8 @@ export async function listWhereUsed(itemId: string) {
       },
     },
   });
-  return lines.map(({ quantity, bom }) => ({ quantity, product: bom.product }));
+  const current = await listBomsOn(db, businessToday(), [...new Set(lines.map((line) => line.productId))]);
+  return lines
+    .filter((line) => current.some((bom) => bom.id === line.bomId))
+    .map(({ quantity, bom }) => ({ quantity, product: bom.product }));
 }

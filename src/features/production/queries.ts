@@ -4,7 +4,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { businessToday, fromIsoDate, toIsoDate } from "@/lib/format";
 import { Decimal, sum, toDecimal } from "@/lib/money";
 import { type WorkCalendar, datesBetween } from "@/lib/work-calendar";
-import { db } from "@/server/db";
+import { type DbClient, db } from "@/server/db";
 import { dateRange, pageOf } from "@/server/list-query";
 
 /** 呼び出し側で productionOrders.view か productionPlans.view を確認してから使うこと */
@@ -23,12 +23,21 @@ const salesOrderLineSelect = {
 const listInclude = {
   item: { select: { id: true, code: true, name: true, unit: true, product: { select: { drawingNumber: true } } } },
   salesOrderLine: salesOrderLineSelect,
-  operations: { orderBy: { sequence: "asc" }, include: { process: { select: { id: true, name: true } } } },
+  department: { select: { id: true, name: true } },
+  manager: { select: { id: true, code: true, name: true } },
+  operations: {
+    orderBy: { sequence: "asc" },
+    include: { process: { select: { id: true, name: true } }, assignee: { select: { id: true, name: true } } },
+  },
 } satisfies Prisma.ProductionOrderInclude;
 
 export const productionOrderInclude = {
   item: { include: { product: true } },
   salesOrderLine: salesOrderLineSelect,
+  department: { select: { id: true, name: true } },
+  manager: { select: { id: true, code: true, name: true } },
+  bom: { select: { id: true, revision: true } },
+  routing: { select: { id: true, revision: true } },
   createdBy: { select: { name: true } },
   releasedBy: { select: { name: true } },
   materials: { orderBy: { lineNumber: "asc" }, include: { item: true } },
@@ -37,6 +46,7 @@ export const productionOrderInclude = {
     include: {
       process: true,
       supplier: { select: { id: true, code: true, name: true } },
+      assignee: { select: { id: true, code: true, name: true } },
       purchaseOrderLines: {
         where: { purchaseOrder: { status: { not: "CANCELLED" } } },
         select: { id: true, purchaseOrder: { select: { id: true, number: true, status: true } } },
@@ -60,7 +70,7 @@ function statusWhere(status: ProductionListParams["status"]): Prisma.ProductionO
   return { status: status === "OPEN" ? { in: [...OPEN_PRODUCTION_STATUSES] } : status };
 }
 
-function whereOf({ q, status, dueFrom, dueTo }: ProductionListParams): Prisma.ProductionOrderWhereInput {
+function whereOf({ q, department, priority, status, dueFrom, dueTo }: ProductionListParams): Prisma.ProductionOrderWhereInput {
   const halfWidth = q.normalize("NFKC");
   return {
     ...(q && {
@@ -73,6 +83,8 @@ function whereOf({ q, status, dueFrom, dueTo }: ProductionListParams): Prisma.Pr
       ],
     }),
     AND: statusWhere(status),
+    ...(department !== "ALL" && { departmentId: department }),
+    ...(priority !== "ALL" && { priority }),
     dueDate: dateRange(dueFrom, dueTo),
   };
 }
@@ -99,6 +111,18 @@ export async function getProductionOrder(id: string) {
   return db.productionOrder.findUnique({ where: { id }, include: productionOrderInclude });
 }
 
+/** 完成も取消もしていない、すべての計画と製造指示 */
+export async function listOpenProductionOrders(department = "ALL") {
+  return db.productionOrder.findMany({
+    where: {
+      status: { in: [...OPEN_PRODUCTION_STATUSES] },
+      ...(department !== "ALL" && { departmentId: department }),
+    },
+    include: listInclude,
+    orderBy: [{ dueDate: "asc" }, { number: "asc" }],
+  });
+}
+
 /** 期間に予定が重なる、未完了の計画と製造指示 */
 export async function listSchedule(from: string, to: string) {
   return db.productionOrder.findMany({
@@ -120,8 +144,20 @@ export type ProcessLoad = {
   minutes: Map<string, number>;
 };
 
+/** 工程の予定時間を割り振る稼働日。計画を立てたあとで休業日にした場合も、予定が消えないようにする */
+export function workingDatesOf(start: string, end: string, calendar: WorkCalendar): string[] {
+  const days = datesBetween(start, end).filter((date) => calendar.isWorking(date));
+  return days.length > 0 ? days : [start];
+}
+
 /** 工程ごと・日ごとの予定時間。複数日の工程は、稼働日に均等に割り振る */
-export async function listProcessLoads(from: string, to: string, calendar: WorkCalendar): Promise<ProcessLoad[]> {
+export async function listProcessLoads(
+  from: string,
+  to: string,
+  calendar: WorkCalendar,
+  /** 作り直す計画など、負荷に含めない製造指示 */
+  excludeOrderId?: string,
+): Promise<ProcessLoad[]> {
   const processes = await db.process.findMany({
     where: { isOutsourced: false, isActive: true },
     orderBy: [{ sortOrder: "asc" }, { code: "asc" }],
@@ -132,7 +168,7 @@ export async function listProcessLoads(from: string, to: string, calendar: WorkC
       status: { not: "COMPLETED" },
       plannedStart: { lte: fromIsoDate(to) },
       plannedEnd: { gte: fromIsoDate(from) },
-      productionOrder: { status: { in: [...OPEN_PRODUCTION_STATUSES] } },
+      productionOrder: { status: { in: [...OPEN_PRODUCTION_STATUSES] }, id: { not: excludeOrderId } },
     },
     select: { processId: true, plannedMinutes: true, plannedStart: true, plannedEnd: true },
   });
@@ -147,9 +183,7 @@ export async function listProcessLoads(from: string, to: string, calendar: WorkC
     if (!load) continue;
     const start = toIsoDate(operation.plannedStart);
     const end = toIsoDate(operation.plannedEnd);
-    const days = datesBetween(start, end).filter((date) => calendar.isWorking(date));
-    // 計画を立てたあとで休業日にした場合も、予定が消えないようにする
-    const targets = days.length > 0 ? days : [start];
+    const targets = workingDatesOf(start, end, calendar);
     for (const date of targets) {
       if (date < from || date > to) continue;
       load.minutes.set(date, (load.minutes.get(date) ?? 0) + operation.plannedMinutes.toNumber() / targets.length);
@@ -212,4 +246,17 @@ export async function getOrderLineForPlan(id: string) {
     include: orderLineInclude,
   });
   return line && { ...line, unplanned: unplannedQuantity(line) };
+}
+
+/** 同じ製品を前回作ったときの担当。次の計画の初期値にする */
+export async function getLastAssignment(tx: DbClient, itemId: string) {
+  return tx.productionOrder.findFirst({
+    where: { itemId, status: { not: "CANCELLED" } },
+    orderBy: { id: "desc" },
+    select: {
+      departmentId: true,
+      manager: { select: { id: true, code: true, name: true, retirementDate: true } },
+      operations: { select: { processId: true, assignee: { select: { id: true, retirementDate: true } } } },
+    },
+  });
 }

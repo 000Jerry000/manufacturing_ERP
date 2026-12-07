@@ -1,21 +1,23 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { PriorityBadge, ProductionStatusBadge } from "@/features/production/production-status";
+import { assessDelay } from "@/features/production/delay";
+import { DelayBadge, PriorityBadge, ProductionStatusBadge } from "@/features/production/production-status";
 import type { ProcessLoad, ProductionOrderRow } from "@/features/production/queries";
 import { formatDate, formatDecimal, toIsoDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { type WorkCalendar, weekdayOf } from "@/lib/work-calendar";
 
-type TimelineProps = { dates: string[]; calendar: WorkCalendar; today: string };
+export type TimelineProps = { dates: string[]; calendar: WorkCalendar; today: string };
 
 /** 見出し列の幅(--label-width)は Timeline で決める。狭い画面では日付の列を優先する */
-const gridStyle = (dates: string[]) => ({
+export const gridStyle = (dates: string[]) => ({
   gridTemplateColumns: `var(--label-width) repeat(${dates.length}, minmax(1.75rem, 1fr))`,
 });
 
 const monthDay = (isoDate: string) => `${Number(isoDate.slice(5, 7))}/${Number(isoDate.slice(8))}`;
 
-function Timeline({ dates, calendar, today, label, children }: TimelineProps & { label: string; children: ReactNode }) {
+/** 日付を横に並べた枠。日程、負荷、予定と実績の比較で使う */
+export function Timeline({ dates, calendar, today, label, children }: TimelineProps & { label: string; children: ReactNode }) {
   return (
     <div className="overflow-x-auto rounded-lg border bg-card">
       <div className="min-w-[58rem] text-xs [--label-width:11rem] sm:min-w-[64rem] sm:[--label-width:17rem]">
@@ -69,7 +71,6 @@ export function ScheduleChart({ orders, ...timeline }: TimelineProps & { orders:
         )}
         {orders.map((order) => {
           const dueDate = toIsoDate(order.dueDate);
-          const isLate = order.plannedEnd > order.dueDate;
           return (
             <div key={order.id} className="relative grid border-b last:border-b-0" style={gridStyle(dates)}>
               <div className="sticky left-0 z-10 row-start-1 border-r bg-card px-3 py-2" style={{ gridColumn: 1 }}>
@@ -79,6 +80,7 @@ export function ScheduleChart({ orders, ...timeline }: TimelineProps & { orders:
                   </Link>
                   <ProductionStatusBadge status={order.status} />
                   <PriorityBadge priority={order.priority} />
+                  <DelayBadge delay={assessDelay(order, today, calendar)} />
                 </div>
                 <p className="mt-1 truncate" title={order.item.name}>
                   {order.item.name}
@@ -86,7 +88,6 @@ export function ScheduleChart({ orders, ...timeline }: TimelineProps & { orders:
                 <p className="truncate text-muted-foreground tabular-nums">
                   {formatDecimal(order.quantity)}
                   {order.item.unit} / 必要日 {formatDate(order.dueDate).slice(5)}
-                  {isLate && <span className="ml-1 font-bold text-destructive">遅れ見込み</span>}
                 </p>
               </div>
               {dates.map((date, index) => (

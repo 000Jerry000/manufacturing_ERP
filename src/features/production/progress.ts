@@ -101,18 +101,38 @@ export async function applyProgress(
     );
   }
   const now = nowOf(context);
+  const times = await workTimes(tx, operation.id);
   await tx.productionOrderOperation.update({
     where: { id: operation.id },
     data: {
       goodQuantity: good.toString(),
       defectQuantity: defect.toString(),
       status,
-      startedAt: status === "PENDING" ? null : (operation.startedAt ?? now),
-      completedAt: status === "COMPLETED" ? (operation.completedAt ?? now) : null,
+      startedAt: status === "PENDING" ? null : (times.startedAt ?? operation.startedAt ?? now),
+      completedAt: status === "COMPLETED" ? (times.endedAt ?? operation.completedAt ?? now) : null,
     },
   });
   await refreshProductionStatus(tx, context, productionOrderId);
 }
+
+/**
+ * 工程の開始と終了は、作業実績の最初の開始と最後の終了とする。あとから入力した実績でも、実際の時刻になる。
+ * 外注の工程には作業実績がないため、どちらも null になる。
+ */
+async function workTimes(tx: Prisma.TransactionClient, operationId: string) {
+  const { _min, _max } = await tx.workLog.aggregate({
+    where: { operationId, cancelledAt: null },
+    _min: { startedAt: true },
+    _max: { endedAt: true },
+  });
+  return { startedAt: _min.startedAt, endedAt: _max.endedAt };
+}
+
+/** 最初に始めた工程の開始時刻 */
+const firstStart = (order: Order) =>
+  order.operations
+    .flatMap((row) => row.startedAt ?? [])
+    .toSorted((a, b) => a.getTime() - b.getTime())[0];
 
 /** 工程と出庫の状態に合わせて、製造指示の状態を進める、または戻す */
 export async function refreshProductionStatus(
@@ -147,7 +167,7 @@ export async function refreshProductionStatus(
     to,
     invalid: "製造中の製造指示ではありません。",
     verb: verbs[to],
-    data: { startedAt: to === "RELEASED" ? null : (order.startedAt ?? nowOf(context)) },
+    data: { startedAt: to === "RELEASED" ? null : (order.startedAt ?? firstStart(order) ?? nowOf(context)) },
   });
   if (to === "INSPECTION" && order.createdById && order.createdById !== context.actor?.id) {
     await notify(tx, context, [order.createdById], {

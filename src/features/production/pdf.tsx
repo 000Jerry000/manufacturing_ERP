@@ -1,7 +1,7 @@
 import "server-only";
 import { Text } from "@react-pdf/renderer";
 import type { ProductionOrderDetail } from "@/features/production/queries";
-import { PRIORITY_LABELS } from "@/features/production/schema";
+import { PRIORITY_LABELS, workOrderNumber } from "@/features/production/schema";
 import { productSpecification } from "@/features/lookup/options";
 import { formatDate, formatDecimal } from "@/lib/format";
 import { LinesTable } from "@/server/pdf/business-document";
@@ -25,11 +25,13 @@ export function ProductionOrderPdf({ order, companyName }: { order: ProductionOr
         ["得意先", salesOrderLine?.salesOrder.customer.name ?? ""],
         ["製造期間", `${formatDate(order.plannedStart)} 〜 ${formatDate(order.plannedEnd)}`],
         ["完成が必要な日", formatDate(order.dueDate)],
+        ["担当部署", order.department?.name ?? ""],
+        ["責任者", order.manager?.name ?? ""],
         ["優先度", PRIORITY_LABELS[order.priority]],
         ["発行者", order.releasedBy?.name ?? ""],
       ]}
     >
-      <PdfSection title="使用する部材">
+      <PdfSection title={`使用する部材${order.bom ? `(部品構成 第${order.bom.revision}版)` : ""}`}>
         <LinesTable
           columns={[
             { label: "コード", flex: 1.2, value: (line) => line.item.code },
@@ -49,11 +51,12 @@ export function ProductionOrderPdf({ order, companyName }: { order: ProductionOr
       <PdfSection title="工程">
         <LinesTable
           columns={[
-            { label: "順", flex: 0.4, align: "right", value: (row) => String(row.sequence) },
+            { label: "作業指示番号", flex: 1.8, value: (row) => workOrderNumber(order.number, row.sequence) },
+            { label: "工程", flex: 1.4, value: (row) => row.process.name },
             {
-              label: "工程",
-              flex: 1.8,
-              value: (row) => `${row.process.name}${row.isOutsourced ? `(外注${row.supplier ? `: ${row.supplier.name}` : ""})` : ""}`,
+              label: "担当",
+              flex: 1.4,
+              value: (row) => (row.isOutsourced ? `外注: ${row.supplier?.name ?? "未定"}` : (row.assignee?.name ?? "")),
             },
             { label: "予定", flex: 1.4, value: (row) => `${monthDay(row.plannedStart)}〜${monthDay(row.plannedEnd)}` },
             {
@@ -62,7 +65,7 @@ export function ProductionOrderPdf({ order, companyName }: { order: ProductionOr
               align: "right",
               value: (row) => (row.isOutsourced ? "–" : `${formatDecimal(row.plannedMinutes)}分`),
             },
-            { label: "注意点", flex: 2.2, value: (row) => row.notes },
+            { label: "注意点", flex: 1.8, value: (row) => row.notes },
             { label: "良品", flex: 0.7, value: () => "" },
             { label: "不良", flex: 0.7, value: () => "" },
             { label: "作業者", flex: 1, value: () => "" },

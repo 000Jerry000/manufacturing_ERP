@@ -9,6 +9,7 @@ import {
   positiveDecimal,
   requiredDate,
   requiredId,
+  selectableId,
   versionedInput,
 } from "@/lib/fields";
 import { listParams } from "@/lib/list-params";
@@ -37,6 +38,20 @@ export const PRIORITY_LABELS: Record<ProductionPriority, string> = {
   URGENT: "至急",
 };
 
+/** 計画に使う部材の、在庫と入荷の見通し */
+export const AVAILABILITY = {
+  STOCK: { label: "在庫で足りる", tone: "success" },
+  INCOMING: { label: "入荷を待つ", tone: "info" },
+  LATE: { label: "入荷が間に合わない", tone: "warning" },
+  SHORT: { label: "不足", tone: "danger" },
+} as const satisfies Record<string, { label: string; tone: StatusTone }>;
+
+export type AvailabilityStatus = keyof typeof AVAILABILITY;
+
+/** 工程ごとの作業指示番号。製造番号に、工程の順を 2 桁で添える(MO2612-0001-03) */
+export const workOrderNumber = (productionNumber: string, sequence: number) =>
+  `${productionNumber}-${String(sequence).padStart(2, "0")}`;
+
 export const SCHEDULE_LABELS = {
   BACKWARD: "完了予定日から逆算する",
   FORWARD: "開始予定日から順に割り付ける",
@@ -50,8 +65,26 @@ export const productionPlanSchema = z.object({
   schedule: z.enum(["BACKWARD", "FORWARD"], "日程の決め方を選択してください"),
   baseDate: requiredDate("基準日"),
   priority: enumOf(PRIORITY_LABELS, "優先度"),
+  /** 製造を担当する部署と責任者 */
+  departmentId: selectableId,
+  managerId: optionalId,
   notes: optionalText(1000),
 });
+
+/** 発行したあとも変えられる、担当と作業の注意点 */
+export const assignmentSchema = z.object({
+  departmentId: selectableId,
+  managerId: optionalId,
+  priority: enumOf(PRIORITY_LABELS, "優先度"),
+  notes: optionalText(1000),
+  operations: z
+    .array(z.object({ operationId: z.uuid(), assigneeId: optionalId, notes: optionalText(200) }))
+    .max(50),
+});
+
+export const updateAssignmentSchema = versionedInput(assignmentSchema);
+export type AssignmentFormValues = z.input<typeof assignmentSchema>;
+export type AssignmentInput = z.output<typeof assignmentSchema>;
 
 export const updateProductionPlanSchema = versionedInput(productionPlanSchema);
 export const fromStockSchema = idInput.extend({ fromStock: z.boolean() });
@@ -63,6 +96,8 @@ const statuses = Object.keys(PRODUCTION_STATUS) as ProductionOrderStatus[];
 
 export const productionListSchema = z.object({
   q: listParams.text,
+  department: listParams.id,
+  priority: listParams.choice(["ALL", "NORMAL", "HIGH", "URGENT"], "ALL"),
   status: listParams.choice(["OPEN", "LATE", "ALL", ...statuses] as ["OPEN", "LATE", "ALL", ...ProductionOrderStatus[]], "OPEN"),
   dueFrom: listParams.date,
   dueTo: listParams.date,

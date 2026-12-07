@@ -21,17 +21,18 @@ export default async function EditRoutingPage({ params }: PageProps<"/products/[
     <>
       <PageHeader
         title="工程の編集"
-        description={`${item.code} ${item.name} を作る工程を、作業する順に登録します。変更は、次に作る生産計画から反映されます。`}
+        description={`${item.code} ${item.name} を作る工程を、作業する順に登録します。`}
         trail={[
           { label: "マスタ管理" },
-          { label: "製品", href: "/products" },
-          { label: item.name, href: `/products/${item.id}` },
+          { label: "工程順序", href: "/routings" },
+          { label: item.name, href: `/routings/${item.id}` },
         ]}
       />
       <RoutingForm
         product={{ id: item.id, version: item.version, unit: item.unit }}
         processes={processes.map(({ id, name, isOutsourced }) => ({ id, name, isOutsourced }))}
         defaultValues={{
+          notes: "",
           steps: steps.map((step) => ({
             processId: step.processId,
             setupMinutes: step.setupMinutes.toString(),

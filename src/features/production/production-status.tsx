@@ -1,4 +1,5 @@
 import { StatusBadge } from "@/components/common/status-badge";
+import type { Delay } from "@/features/production/delay";
 import { OPERATION_STATUS, PRIORITY_LABELS, PRODUCTION_STATUS } from "@/features/production/schema";
 import type { OperationStatus, ProductionOrderStatus, ProductionPriority } from "@/generated/prisma/enums";
 
@@ -16,4 +17,14 @@ export function PriorityBadge({ priority }: { priority: ProductionPriority }) {
 export function OperationStatusBadge({ status }: { status: OperationStatus }) {
   const { label, tone } = OPERATION_STATUS[status];
   return <StatusBadge tone={tone}>{label}</StatusBadge>;
+}
+
+/** 遅れと、遅れる見込み。間に合うときは表示しない */
+export function DelayBadge({ delay }: { delay: Pick<Delay, "level"> }) {
+  if (!delay.level) return null;
+  return delay.level === "LATE" ? (
+    <StatusBadge tone="danger">遅れ</StatusBadge>
+  ) : (
+    <StatusBadge tone="warning">遅れ見込み</StatusBadge>
+  );
 }

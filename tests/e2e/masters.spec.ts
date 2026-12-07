@@ -93,7 +93,12 @@ test("製品: 登録して部品構成を作り、部材費を確認する", asy
   await expect(page.getByLabel("2行目の数量")).toHaveValue("0.5");
   await page.getByRole("button", { name: "構成を保存" }).click();
 
+  // 保存すると、半製品の材料までたどった木を確認できる
+  await expect(page).toHaveURL(/\/boms\/.+version=1$/);
+  await expect(page.getByRole("row", { name: /アルミ板 A5052 t20/ })).toContainText("3.08");
+
   // 3,900円 × 2 + 620円 × 0.5 × 1.05 = 8,125.5円
+  await page.getByRole("link", { name: "製品の詳細" }).click();
   await expect(page).toHaveURL(productUrl);
   const rows = page.getByRole("table").filter({ hasText: "P00019" }).getByRole("row");
   await expect(rows.nth(1)).toContainText("P00019");

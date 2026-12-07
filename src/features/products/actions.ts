@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { productLifecycle } from "@/features/items/lifecycle";
+import { removeBomVersion, updateBom } from "@/features/products/bom-service";
 import { updateRouting } from "@/features/products/routing-service";
 import {
   createProductSchema,
@@ -9,7 +10,7 @@ import {
   updateProductSchema,
   updateRoutingSchema,
 } from "@/features/products/schema";
-import { createProduct, updateBom, updateProduct } from "@/features/products/service";
+import { createProduct, updateProduct } from "@/features/products/service";
 import { idInput, setActiveInput } from "@/lib/fields";
 import { authorizedAction, authorizedMutation } from "@/server/authorized";
 
@@ -52,13 +53,16 @@ export const removeProductAction = authorizedAction({
   },
 });
 
-export const updateBomAction = authorizedAction({
+export const updateBomAction = authorizedMutation({
   permission,
   schema: updateBomSchema,
-  handler: async (context, { id, version, values }) => {
-    await updateBom(context, id, version, values);
-    revalidatePath("/products", "layout");
-  },
+  handler: (context, { id, version, values }) => updateBom(context, id, version, values),
+});
+
+export const removeBomVersionAction = authorizedMutation({
+  permission,
+  schema: idInput,
+  handler: removeBomVersion,
 });
 
 export const updateRoutingAction = authorizedMutation({

@@ -11,11 +11,12 @@ import { productionLabel } from "@/features/production/service";
 import { workLogInclude } from "@/features/work-logs/queries";
 import { workLogColumns } from "@/features/work-logs/columns";
 import {
+  type CorrectWorkInput,
   type FinishWorkInput,
-  MAX_WORK_MINUTES,
   WORK_TYPE_LABELS,
   type WorkLogInput,
 } from "@/features/work-logs/schema";
+import { MAX_WORK_MINUTES, periodText, workTimesOf } from "@/features/work-logs/times";
 import type { Prisma } from "@/generated/prisma/client";
 import type { WorkType } from "@/generated/prisma/enums";
 import { describe, diffDescriptions } from "@/lib/audit";
@@ -29,7 +30,7 @@ import { auditStatusChange } from "@/server/documents";
 import { lockRow } from "@/server/locks";
 
 /**
- * 作業実績。製造指示 → 作業実績の順にロックする。
+ * 作業実績。製造指示 → 作業実績 → 社員の順にロックする。
  * 工程の良品数・不良数・状態は、必ず applyProgress を通して変える。
  */
 
@@ -73,6 +74,62 @@ async function loadOperation(tx: Prisma.TransactionClient, operationId: string) 
   return { order, operation };
 }
 
+/** 同じ人の時間が二重に記録されると、労務費も二重になる。作業中の記録とも重ならないようにする */
+async function assertFreeTime(
+  tx: Prisma.TransactionClient,
+  context: ServiceContext,
+  employee: { id: string; name: string },
+  { startedAt, endedAt }: { startedAt: Date; endedAt: Date },
+  exceptId?: string,
+) {
+  if (endedAt > nowOf(context)) {
+    const message = "まだ終わっていない時刻は入力できません。";
+    throw new BusinessError(message, { endTime: message });
+  }
+  await lockRow(tx, "employees", employee.id);
+  const other = await tx.workLog.findFirst({
+    where: {
+      employeeId: employee.id,
+      cancelledAt: null,
+      id: { not: exceptId },
+      startedAt: { lt: endedAt },
+      // 「開始」と「終了」のボタンでは秒まで記録するため、同じ分の中で続く作業は重なりとみなさない
+      OR: [{ endedAt: null }, { endedAt: { gte: new Date(startedAt.getTime() + 60_000) } }],
+    },
+    include: workLogInclude,
+    orderBy: { startedAt: "asc" },
+  });
+  if (!other) return;
+  const { process, productionOrder } = other.operation;
+  const message = `${employee.name}さんの作業(${productionOrder.number} ${process.name} ${periodText(other)})と、時間が重なっています。`;
+  throw new BusinessError(message, { startTime: message });
+}
+
+/** 製造指示を発行した日から、今日までの作業だけを登録できる */
+function assertWorkDate(context: ServiceContext, order: { releasedAt: Date | null }, workDate: string) {
+  const message =
+    workDate > businessToday(nowOf(context))
+      ? "今日までの日付を入力してください。"
+      : order.releasedAt && workDate < businessToday(order.releasedAt)
+        ? "製造指示を発行した日以降の日付を入力してください。"
+        : null;
+  if (message) throw new BusinessError(message, { workDate: message });
+}
+
+function assertUnit(unit: string, quantities: { goodQuantity: string; defectQuantity: string }) {
+  for (const field of ["goodQuantity", "defectQuantity"] as const) {
+    if (!fitsUnit(quantities[field], unit)) {
+      const message = `${unit}単位の整数で入力してください`;
+      throw new BusinessError(message, { [field]: message });
+    }
+  }
+}
+
+function costsOf(minutes: number, rates: { laborRate: Prisma.Decimal; overheadRate: Prisma.Decimal }) {
+  const cost = (rate: Prisma.Decimal) => timeCost(minutes, rate).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toString();
+  return { laborCost: cost(rates.laborRate), overheadCost: cost(rates.overheadRate) };
+}
+
 const alreadyWorking = (name: string) =>
   new BusinessError(`${name}さんには、作業中の記録があります。先に終了してください。`);
 
@@ -85,6 +142,7 @@ export async function startWork(context: ServiceContext, input: { operationId: s
       if (operation.status === "COMPLETED") throw new BusinessError("この工程は完了しています。");
       const employee = await resolveEmployee(tx, context, null);
       name = employee.name;
+      await lockRow(tx, "employees", employee.id);
       const remaining = inputQuantityOf(order, operation.id)
         .sub(toDecimal(operation.goodQuantity))
         .sub(toDecimal(operation.defectQuantity));
@@ -138,18 +196,11 @@ async function postResult(
   { order, operation }: Awaited<ReturnType<typeof loadOperation>>,
   result: WorkResult,
 ) {
-  for (const field of ["goodQuantity", "defectQuantity"] as const) {
-    if (!fitsUnit(result[field], order.item.unit)) {
-      const message = `${order.item.unit}単位の整数で入力してください`;
-      throw new BusinessError(message, { [field]: message });
-    }
-  }
+  assertUnit(order.item.unit, result);
   const hasQuantity = result.goodQuantity !== "0" || result.defectQuantity !== "0";
   if (operation.status === "COMPLETED" && hasQuantity) {
     throw new BusinessError("完了した工程には、時間だけを追加できます。数量を直すときは、工程の完了を取り消してください。");
   }
-  const cost = (rate: Prisma.Decimal) =>
-    timeCost(result.minutes, rate).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toString();
   const log = await tx.workLog.update({
     where: { id: logId },
     data: {
@@ -157,8 +208,7 @@ async function postResult(
       goodQuantity: result.goodQuantity,
       defectQuantity: result.defectQuantity,
       defectType: result.defectQuantity === "0" ? null : result.defectType,
-      laborCost: cost(operation.laborRate),
-      overheadCost: cost(operation.overheadRate),
+      ...costsOf(result.minutes, operation),
       notes: result.notes,
       version: { increment: 1 },
     },
@@ -208,7 +258,7 @@ export async function finishWork(context: ServiceContext, input: FinishWorkInput
       const message = `開始してからの時間(${elapsed}分)より短くしてください`;
       throw new BusinessError(message, { breakMinutes: message });
     }
-    await tx.workLog.update({ where: { id: log.id }, data: { endedAt: now, minutes } });
+    await tx.workLog.update({ where: { id: log.id }, data: { endedAt: now, breakMinutes: input.breakMinutes, minutes } });
     await postResult(tx, context, log.id, target, { ...input, minutes });
   });
 }
@@ -218,30 +268,111 @@ export async function recordWork(context: ServiceContext, input: WorkLogInput) {
   return db.$transaction(async (tx) => {
     const target = await loadOperation(tx, input.operationId);
     const { order, operation } = target;
-    const dateError =
-      input.workDate > businessToday(nowOf(context))
-        ? "今日までの日付を入力してください。"
-        : order.releasedAt && input.workDate < businessToday(order.releasedAt)
-          ? "製造指示を発行した日以降の日付を入力してください。"
-          : null;
-    if (dateError) throw new BusinessError(dateError, { workDate: dateError });
+    assertWorkDate(context, order, input.workDate);
     const employee = await resolveEmployee(tx, context, input.employeeId);
+    const { startedAt, endedAt, minutes } = workTimesOf(input);
+    await assertFreeTime(tx, context, employee, { startedAt, endedAt });
     const log = await tx.workLog.create({
       data: {
         operationId: operation.id,
         employeeId: employee.id,
         workType: input.workType,
         workDate: fromIsoDate(input.workDate),
-        minutes: input.minutes,
+        startedAt,
+        endedAt,
+        breakMinutes: input.breakMinutes,
+        minutes,
         laborRate: operation.laborRate,
         overheadRate: operation.overheadRate,
         createdById: context.actor?.id,
         createdAt: context.now,
       },
     });
-    await postResult(tx, context, log.id, target, input);
+    await postResult(tx, context, log.id, target, { ...input, minutes });
     return { id: log.id, productionOrderId: order.id };
   });
+}
+
+/**
+ * 登録した実績を訂正する。工程の数量・時刻・原価を計算し直し、変更の前後と理由を監査ログに残す。
+ * 完了した工程では、届いた数をすべて処理した状態を保つため、良品と不良の振り分けだけを変えられる。
+ */
+export async function updateWork(
+  context: ServiceContext,
+  target: { id: string; version: number },
+  { reason, ...input }: CorrectWorkInput,
+) {
+  await db.$transaction(async (tx) => {
+    const found = await tx.workLog.findUnique({ where: { id: target.id } });
+    if (!found) throw new BusinessError("対象の作業が見つかりません。");
+    const { order, operation } = await loadOperation(tx, found.operationId);
+    await lockRow(tx, "work_logs", target.id, target.version);
+    const before = await tx.workLog.findUniqueOrThrow({ where: { id: target.id }, include: workLogInclude });
+    if (before.cancelledAt) throw new BusinessError("取り消した作業は訂正できません。");
+    if (before.minutes === null) throw new BusinessError("作業中の記録は訂正できません。先に終了してください。");
+    if (!canManageOthers(context)) await resolveEmployee(tx, context, before.employeeId);
+    const employee =
+      input.employeeId === before.employeeId ? before.employee : await resolveEmployee(tx, context, input.employeeId);
+    assertWorkDate(context, order, input.workDate);
+    assertUnit(order.item.unit, input);
+    const { startedAt, endedAt, minutes } = workTimesOf(input);
+    await assertFreeTime(tx, context, employee, { startedAt, endedAt }, before.id);
+
+    const good = toDecimal(input.goodQuantity).sub(toDecimal(before.goodQuantity));
+    const defect = toDecimal(input.defectQuantity).sub(toDecimal(before.defectQuantity));
+    if (operation.status === "COMPLETED" && !(good.isZero() && defect.isZero())) {
+      if (!good.add(defect).isZero()) {
+        throw new BusinessError(
+          "完了した工程では、良品と不良の合計を変えられません。合計を直すときは、先に工程の完了を取り消してください。",
+        );
+      }
+      await assertNoFinalInspection(tx, order.id);
+    }
+    const after = await tx.workLog.update({
+      where: { id: before.id },
+      data: {
+        employeeId: employee.id,
+        workType: input.workType,
+        workDate: fromIsoDate(input.workDate),
+        startedAt,
+        endedAt,
+        breakMinutes: input.breakMinutes,
+        minutes,
+        goodQuantity: input.goodQuantity,
+        defectQuantity: input.defectQuantity,
+        defectType: input.defectQuantity === "0" ? null : input.defectType,
+        // 単価は、登録したときのものを使う
+        ...costsOf(minutes, before),
+        notes: input.notes,
+        version: { increment: 1 },
+      },
+      include: workLogInclude,
+    });
+    const columns = workLogColumns(false);
+    const changes = diffDescriptions(describe(columns, before), describe(columns, after));
+    if (Object.keys(changes).length === 0) throw new BusinessError("変更した項目がありません。");
+    await applyProgress(tx, context, order.id, { operationId: operation.id, good, defect });
+    await writeAudit(tx, context, {
+      action: "UPDATE",
+      entityType: "workLog",
+      entityId: after.id,
+      entityLabel: workLabel(after),
+      summary: `作業実績「${workLabel(after)}」を訂正しました`,
+      changes: { ...changes, 訂正の理由: { before: "", after: reason } },
+    });
+  });
+}
+
+/** 最終検査の検査数は、最後の工程の良品数で決まるため、登録したあとに数量を変えない */
+async function assertNoFinalInspection(tx: Prisma.TransactionClient, productionOrderId: string) {
+  const inspection = await tx.inspection.findFirst({
+    where: { productionOrderId, type: "FINAL", status: { not: "CANCELLED" } },
+  });
+  if (inspection) {
+    throw new BusinessError(
+      `最終検査「${inspection.number}」を登録しているため、数量を変更できません。先に検査を取り消してください。`,
+    );
+  }
 }
 
 /** 登録を取り消し、工程の数量と原価から除く */
@@ -265,15 +396,14 @@ export async function cancelWork(context: ServiceContext, target: { id: string; 
       },
     });
     const hadQuantity = !log.goodQuantity.isZero() || !log.defectQuantity.isZero();
-    if (operation.status !== "COMPLETED" || hadQuantity) {
-      const others = await tx.workLog.count({ where: { operationId: operation.id, cancelledAt: null } });
-      await applyProgress(tx, context, order.id, {
-        operationId: operation.id,
-        good: log.goodQuantity.neg(),
-        defect: log.defectQuantity.neg(),
-        status: others > 0 ? "IN_PROGRESS" : "PENDING",
-      });
-    }
+    const others = await tx.workLog.count({ where: { operationId: operation.id, cancelledAt: null } });
+    await applyProgress(tx, context, order.id, {
+      operationId: operation.id,
+      good: log.goodQuantity.neg(),
+      defect: log.defectQuantity.neg(),
+      // 時間だけの実績を取り消しても、完了した工程は完了のままにする
+      status: operation.status === "COMPLETED" && !hadQuantity ? "COMPLETED" : others > 0 ? "IN_PROGRESS" : "PENDING",
+    });
     await auditStatusChange(tx, context, {
       entityType: "workLog",
       entityId: log.id,

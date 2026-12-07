@@ -22,7 +22,7 @@ test("受注を生産計画にし、不足した材料を発注して入荷す�
   await page.goto("/production-plans/orders");
   await page.getByRole("row", { name: new RegExp(salesNumber) }).getByRole("link", { name: "計画を作成" }).click();
   await expect(page.getByLabel("数量")).toHaveValue("60");
-  await page.getByRole("button", { name: "日程を試算" }).click();
+  await page.getByRole("button", { name: "日程・負荷・部材を確認" }).click();
   await expect(page.getByRole("cell", { name: /表面処理/ })).toBeVisible();
   await page.getByRole("button", { name: "計画を登録する" }).click();
   await expect(page.getByRole("heading", { level: 1, name: /^MO/ })).toBeVisible();

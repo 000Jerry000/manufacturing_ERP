@@ -1,20 +1,23 @@
 import "server-only";
 import { loadCalendar } from "@/features/calendar/service";
 import { confirmProductionCost } from "@/features/costs/service";
-import { fitsUnit, isCountedUnit } from "@/features/items/schema";
+import { assertEmployed } from "@/features/employees/employment";
+import { fitsUnit } from "@/features/items/schema";
 import { notify } from "@/features/notifications/service";
-import { PRODUCTION_AUDIT_COLUMNS } from "@/features/production/columns";
+import { checkMaterials } from "@/features/production/availability";
+import { checkCapacity } from "@/features/production/capacity";
+import { PRODUCTION_AUDIT_COLUMNS, describeAssignees } from "@/features/production/columns";
 import { operationCost, plannedMinutesOf, roundYen } from "@/features/production/cost";
-import { type ProductionOrderDetail, productionOrderInclude } from "@/features/production/queries";
+import { type ProductionOrderDetail, getLastAssignment, productionOrderInclude } from "@/features/production/queries";
 import { scheduleBackward, scheduleForward, stepDays } from "@/features/production/schedule";
-import { PRODUCTION_STATUS, type ProductionPlanInput } from "@/features/production/schema";
-import { requiredQuantity } from "@/features/products/bom";
-import { getCurrentBom, getCurrentRouting } from "@/features/products/queries";
+import { type AssignmentInput, PRODUCTION_STATUS, type ProductionPlanInput } from "@/features/production/schema";
+import { requirementFor } from "@/features/products/bom";
+import { getBomOn, getCurrentRouting } from "@/features/products/queries";
 import type { Prisma } from "@/generated/prisma/client";
 import type { ProductionOrderStatus } from "@/generated/prisma/enums";
 import { describe, diffDescriptions } from "@/lib/audit";
-import { businessToday, fromIsoDate, toIsoDate } from "@/lib/format";
-import { Decimal, sum, toDecimal } from "@/lib/money";
+import { businessToday, formatDate, fromIsoDate, toIsoDate } from "@/lib/format";
+import { type Decimal, sum, toDecimal } from "@/lib/money";
 import { assertStatus, usersWithPermission } from "@/server/approvals";
 import { writeAudit } from "@/server/audit";
 import { BusinessError, type ServiceContext, nowOf } from "@/server/context";
@@ -30,6 +33,7 @@ export const productionLabel = (row: { number: string; item: { name: string } })
 /** 部品構成と工程を、数量に応じた部材と予定に展開する */
 async function buildPlan(
   tx: Prisma.TransactionClient,
+  context: ServiceContext,
   input: ProductionPlanInput,
   current?: ProductionOrderDetail,
 ) {
@@ -42,7 +46,9 @@ async function buildPlan(
     const message = `${product.item.unit}単位の整数で入力してください。`;
     throw new BusinessError(message, { quantity: message });
   }
-  const bom = await getCurrentBom(tx, product.itemId);
+  if (input.managerId && input.managerId !== current?.managerId) {
+    await assertEmployed(tx, context, input.managerId, "managerId");
+  }
   const routing = await getCurrentRouting(tx, product.itemId);
   const steps = routing?.steps ?? [];
   if (!routing || steps.length === 0) {
@@ -58,18 +64,30 @@ async function buildPlan(
       ? scheduleBackward(days, input.baseDate, calendar)
       : scheduleForward(days, input.baseDate, calendar);
 
-  const materials = (bom?.lines ?? []).map((line, index) => {
-    const required = toDecimal(requiredQuantity(line)).mul(toDecimal(input.quantity));
-    return {
-      lineNumber: index + 1,
-      itemId: line.componentItemId,
-      // 個数で数える部材は端数を使えないため、切り上げる
-      requiredQuantity: required
-        .toDecimalPlaces(isCountedUnit(line.component.unit) ? 0 : 3, Decimal.ROUND_UP)
-        .toString(),
-      standardCost: line.component.standardCost,
-    };
-  });
+  // 部品構成は、製造を始める日に適用している版を使う
+  const { plannedStart } = schedule[0]!;
+  const bom = await getBomOn(tx, product.itemId, plannedStart);
+  if (!bom && (await tx.bom.count({ where: { productId: product.itemId } })) > 0) {
+    const message = `開始予定日(${formatDate(fromIsoDate(plannedStart))})に使える部品構成がありません。日程か、部品構成の適用開始日を確認してください。`;
+    throw new BusinessError(message, { baseDate: message });
+  }
+  const materials = (bom?.lines ?? []).map((line, index) => ({
+    lineNumber: index + 1,
+    itemId: line.componentItemId,
+    requiredQuantity: requirementFor(line, line.component.unit, input.quantity).toString(),
+    standardCost: line.component.standardCost,
+  }));
+  // 作り直しても担当者は残す。新しい計画では、同じ製品を前回作ったときの担当者を引き継ぐ
+  const previous = current ? null : await getLastAssignment(tx, product.itemId);
+  const assigneeOf = (step: (typeof steps)[number]) => {
+    if (step.process.isOutsourced) return null;
+    if (current) {
+      const rows = current.operations.filter((row) => row.processId === step.processId);
+      return (rows.find((row) => row.sequence === step.sequence) ?? rows[0])?.assigneeId ?? null;
+    }
+    const assignee = previous?.operations.find((row) => row.processId === step.processId)?.assignee;
+    return assignee && !assignee.retirementDate ? assignee.id : null;
+  };
   const operations = steps.map((step, index) => ({
     sequence: step.sequence,
     processId: step.processId,
@@ -82,6 +100,7 @@ async function buildPlan(
     plannedDays: schedule[index]!.plannedDays,
     plannedStart: fromIsoDate(schedule[index]!.plannedStart),
     plannedEnd: fromIsoDate(schedule[index]!.plannedEnd),
+    assigneeId: assigneeOf(step),
     notes: step.notes,
   }));
   const costs = operations.map((operation) => operationCost(operation, operation.plannedMinutes, input.quantity));
@@ -95,6 +114,8 @@ async function buildPlan(
       salesOrderLineId: input.salesOrderLineId,
       quantity: input.quantity,
       priority: input.priority,
+      departmentId: input.departmentId,
+      managerId: input.managerId,
       dueDate: fromIsoDate(input.dueDate),
       notes: input.notes,
       plannedStart: operations[0]!.plannedStart,
@@ -108,6 +129,8 @@ async function buildPlan(
     },
     materials,
     operations,
+    bomRevision: bom?.revision ?? null,
+    calendar,
   };
 }
 
@@ -122,27 +145,41 @@ async function assertPlannableLine(tx: Prisma.TransactionClient, { salesOrderLin
   if (line.itemId !== itemId) throw new BusinessError("受注と異なる製品は計画できません。");
 }
 
-/** 登録せずに、日程だけを計算する */
-export async function previewProductionPlan(input: ProductionPlanInput) {
-  return db.$transaction(async (tx) => {
+/** 登録せずに、日程と、工程の負荷、部材がそろうかどうかを確かめる */
+export async function previewProductionPlan(context: ServiceContext, input: ProductionPlanInput, editingId?: string) {
+  const { plan, materials, processes } = await db.$transaction(async (tx) => {
     await assertPlannableLine(tx, input);
-    const { operations } = await buildPlan(tx, input);
-    const processes = await tx.process.findMany({ where: { id: { in: operations.map((row) => row.processId) } } });
-    return operations.map((row) => ({
+    const current = editingId
+      ? await tx.productionOrder.findUniqueOrThrow({ where: { id: editingId }, include: productionOrderInclude })
+      : undefined;
+    const plan = await buildPlan(tx, context, input, current);
+    const materials = await checkMaterials(tx, plan.materials, {
+      startDate: toIsoDate(plan.header.plannedStart),
+      own: current?.materials,
+    });
+    const processes = await tx.process.findMany({ where: { id: { in: plan.operations.map((row) => row.processId) } } });
+    return { plan, materials, processes };
+  });
+  const capacity = await checkCapacity(plan.operations, plan.calendar, editingId);
+  return {
+    bomRevision: plan.bomRevision,
+    materials,
+    operations: plan.operations.map((row, index) => ({
       sequence: row.sequence,
       process: processes.find((process) => process.id === row.processId)!.name,
       isOutsourced: row.isOutsourced,
       minutes: row.plannedMinutes,
       start: toIsoDate(row.plannedStart),
       end: toIsoDate(row.plannedEnd),
-    }));
-  });
+      ...capacity[index]!,
+    })),
+  };
 }
 
 export async function createProductionOrder(context: ServiceContext, input: ProductionPlanInput) {
   return db.$transaction(async (tx) => {
     await assertPlannableLine(tx, input);
-    const { header, materials, operations } = await buildPlan(tx, input);
+    const { header, materials, operations } = await buildPlan(tx, context, input);
     const row = await tx.productionOrder.create({
       data: {
         ...header,
@@ -183,7 +220,7 @@ export async function updateProductionOrder(
     if (before.itemId !== input.itemId || before.salesOrderLineId !== input.salesOrderLineId) {
       throw new BusinessError("製品と受注は変更できません。計画を取り消して、作り直してください。");
     }
-    const { header, materials, operations } = await buildPlan(tx, input, before);
+    const { header, materials, operations } = await buildPlan(tx, context, input, before);
     await tx.productionOrderMaterial.deleteMany({ where: { productionOrderId: id } });
     await tx.productionOrderOperation.deleteMany({ where: { productionOrderId: id } });
     const after = await tx.productionOrder.update({
@@ -209,6 +246,83 @@ export async function updateProductionOrder(
       changes,
     });
   });
+}
+
+/** 担当の部署・責任者・作業者と、作業の注意点を変える。製造指示を発行したあとも、完成するまで変えられる */
+export async function assignProductionOrder(
+  context: ServiceContext,
+  target: Target,
+  { operations, ...header }: AssignmentInput,
+) {
+  await db.$transaction(async (tx) => {
+    const before = await findForUpdate(tx, target);
+    assertStatus(before.status, ["PLANNED", "RELEASED", "IN_PROGRESS", "INSPECTION"], "完成か取消のあとは、担当を変更できません。");
+    if (header.managerId && header.managerId !== before.managerId) {
+      await assertEmployed(tx, context, header.managerId, "managerId");
+    }
+    for (const [index, input] of operations.entries()) {
+      const operation = before.operations.find((row) => row.id === input.operationId);
+      if (!operation) throw new BusinessError("製造指示の工程が変更されています。画面を再読み込みしてください。");
+      if (operation.isOutsourced && input.assigneeId) {
+        const message = "外注する工程には、担当者を決められません";
+        throw new BusinessError(`${message}。`, { [`operations.${index}.assigneeId`]: message });
+      }
+      if (input.assigneeId && input.assigneeId !== operation.assigneeId) {
+        await assertEmployed(tx, context, input.assigneeId, `operations.${index}.assigneeId`);
+      }
+      await tx.productionOrderOperation.update({
+        where: { id: operation.id },
+        data: { assigneeId: input.assigneeId, notes: input.notes },
+      });
+    }
+    const after = await tx.productionOrder.update({
+      where: { id: before.id },
+      data: { ...header, version: { increment: 1 } },
+      include: productionOrderInclude,
+    });
+    const describeAll = (row: ProductionOrderDetail) => ({
+      ...describe(PRODUCTION_AUDIT_COLUMNS, row),
+      ...describeAssignees(row),
+    });
+    const changes = diffDescriptions(describeAll(before), describeAll(after));
+    if (Object.keys(changes).length === 0) return;
+    await writeAudit(tx, context, {
+      action: "UPDATE",
+      entityType: "productionOrder",
+      entityId: after.id,
+      entityLabel: productionLabel(after),
+      summary: `製造指示「${productionLabel(after)}」の担当と注意点を変更しました`,
+      changes,
+    });
+    if (after.status === "PLANNED") return;
+    const added = after.operations.filter(
+      (row) => row.assigneeId && row.assigneeId !== before.operations.find((old) => old.id === row.id)?.assigneeId,
+    );
+    await notifyAssignees(tx, context, after, added);
+  });
+}
+
+/** 担当になった人に、作業する工程を知らせる */
+async function notifyAssignees(
+  tx: Prisma.TransactionClient,
+  context: ServiceContext,
+  order: ProductionOrderDetail,
+  operations: ProductionOrderDetail["operations"],
+): Promise<string[]> {
+  const users = await tx.user.findMany({
+    where: { isActive: true, employeeId: { in: operations.flatMap((row) => row.assigneeId ?? []) } },
+    select: { id: true, employeeId: true },
+  });
+  const recipients = users.filter((row) => row.id !== context.actor?.id);
+  for (const user of recipients) {
+    const names = operations.filter((row) => row.assigneeId === user.employeeId).map((row) => row.process.name);
+    await notify(tx, context, [user.id], {
+      title: "工程の担当になりました",
+      body: `${productionLabel(order)}: ${names.join("、")}`,
+      href: `/production-orders/${order.id}`,
+    });
+  }
+  return recipients.map((row) => row.id);
 }
 
 async function findForUpdate(tx: Prisma.TransactionClient, { id, version }: Target) {
@@ -257,11 +371,14 @@ export async function releaseProductionOrder(context: ServiceContext, target: Ta
       verb: "発行しました",
       data: { releasedAt: nowOf(context), releasedById: context.actor?.id ?? null },
     });
+    const notified = await notifyAssignees(tx, context, row, row.operations);
+    // 担当を決めていない工程があれば、現場の全員に知らせる
+    if (row.operations.every((operation) => operation.isOutsourced || operation.assigneeId)) return;
     const workers = await usersWithPermission(tx, "workLogs.edit");
     await notify(
       tx,
       context,
-      workers.filter((id) => id !== context.actor?.id),
+      workers.filter((id) => id !== context.actor?.id && !notified.includes(id)),
       { title: "製造指示が発行されました", body: productionLabel(row), href: `/production-orders/${row.id}` },
     );
   });

@@ -20,6 +20,8 @@ export type BoardState = keyof typeof BOARD_STATE;
 
 export const boardSchema = z.object({
   process: listParams.id,
+  /** MINE は、ログイン中の利用者が担当する工程と、いま作業している工程 */
+  assignee: listParams.choice(["ALL", "MINE", "NONE"], "ALL"),
   state: listParams.choice(["ALL", "LATE", "RUNNING", "READY", "DONE", "OUTSOURCED", "WAITING"], "ALL"),
 });
 
@@ -33,6 +35,7 @@ const boardInclude = {
     include: {
       process: { select: { id: true, name: true, sortOrder: true, code: true } },
       supplier: { select: { name: true } },
+      assignee: { select: { id: true, name: true } },
       purchaseOrderLines: {
         where: { purchaseOrder: { status: { not: "CANCELLED" } } },
         select: { purchaseOrder: { select: { id: true, number: true, status: true } } },
@@ -104,8 +107,16 @@ const compareRows = (a: BoardRow, b: BoardRow) =>
   a.order.number.localeCompare(b.order.number) ||
   a.operation.sequence - b.operation.sequence;
 
-export async function getProcessBoard(params: BoardParams) {
-  const all = await loadBoard();
+function isAssigned({ operation, running }: BoardRow, assignee: BoardParams["assignee"], employeeId?: string) {
+  if (assignee === "ALL") return true;
+  if (assignee === "NONE") return !operation.isOutsourced && !operation.assignee;
+  return (
+    !!employeeId && (operation.assignee?.id === employeeId || running.some((log) => log.employee.id === employeeId))
+  );
+}
+
+export async function getProcessBoard(params: BoardParams, employeeId?: string) {
+  const all = (await loadBoard()).filter((row) => isAssigned(row, params.assignee, employeeId));
   const processes = await db.process.findMany({ orderBy: [{ sortOrder: "asc" }, { code: "asc" }] });
   const summaries = processes
     .map((process) => {
