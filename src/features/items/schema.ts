@@ -1,5 +1,8 @@
 import { z } from "zod";
+import type { ItemType } from "@/generated/prisma/enums";
 import { decimal, integer, optionalText, requiredText } from "@/lib/fields";
+
+export const ITEM_TYPE_LABELS: Record<ItemType, string> = { PRODUCT: "製品", MATERIAL: "材料" };
 
 export const UNITS = ["個", "本", "枚", "台", "セット", "式", "kg", "g", "m", "mm", "L", "缶", "箱"] as const;
 

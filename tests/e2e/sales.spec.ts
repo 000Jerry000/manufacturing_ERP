@@ -1,11 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { DEMO_PASSWORD } from "../support/test-env";
-import { isoDate, login, pick } from "./helpers";
+import { isoDate, loginAs, pick } from "./helpers";
 
 test("見積を作成し、承認を経て受注に変える", async ({ page }) => {
   test.slow();
-  await login(page, "sales@arctech.example", DEMO_PASSWORD);
+  await loginAs(page, "sales", DEMO_PASSWORD);
   await page.goto("/quotations");
   await page.getByRole("link", { name: "見積を作成" }).click();
 
@@ -44,16 +44,14 @@ test("見積を作成し、承認を経て受注に変える", async ({ page }) 
   await expect(page.getByRole("button", { name: "承認する" })).toHaveCount(0);
 
   // 経営層が通知から開いて承認する
-  await page.context().clearCookies();
-  await login(page, "management@arctech.example", DEMO_PASSWORD);
+  await loginAs(page, "management", DEMO_PASSWORD);
   await page.getByRole("button", { name: /通知/ }).click();
   await page.getByRole("button", { name: new RegExp(`見積の承認依頼.*${number}`) }).click();
   await expect(page).toHaveURL(quotationUrl);
   await page.getByRole("button", { name: "承認する" }).click();
   await expect(page.getByText("承認済", { exact: true })).toBeVisible();
 
-  await page.context().clearCookies();
-  await login(page, "sales@arctech.example", DEMO_PASSWORD);
+  await loginAs(page, "sales", DEMO_PASSWORD);
   await page.goto(quotationUrl);
   await page.getByRole("button", { name: "提出済にする" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "提出済にする" }).click();
@@ -87,8 +85,7 @@ test("見積を作成し、承認を経て受注に変える", async ({ page }) 
   expect(file.subarray(0, 2).toString()).toBe("PK");
 
   // 倉庫は受注を見られるが、金額と注文請書は見られない
-  await page.context().clearCookies();
-  await login(page, "warehouse@arctech.example", DEMO_PASSWORD);
+  await loginAs(page, "warehouse", DEMO_PASSWORD);
   await page.goto(orderUrl);
   await expect(page.getByText("AO-7788")).toBeVisible();
   const html = await page.content();

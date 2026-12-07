@@ -1,6 +1,7 @@
 import "server-only";
 import type { PurchaseOrderListParams } from "@/features/purchase-orders/schema";
 import type { Prisma } from "@/generated/prisma/client";
+import { businessToday, fromIsoDate } from "@/lib/format";
 import { db } from "@/server/db";
 import { dateRange, pageOf } from "@/server/list-query";
 
@@ -33,6 +34,14 @@ export const purchaseOrderInclude = {
 export type PurchaseOrderRow = Prisma.PurchaseOrderGetPayload<{ include: typeof listInclude }>;
 export type PurchaseOrderDetail = Prisma.PurchaseOrderGetPayload<{ include: typeof purchaseOrderInclude }>;
 
+/** 発注済のうち、納期を過ぎても入荷が残っているもの */
+export const latePurchaseOrders = (today = businessToday()): Prisma.PurchaseOrderWhereInput => ({
+  status: "ORDERED",
+  lines: {
+    some: { dueDate: { lt: fromIsoDate(today) }, receivedQuantity: { lt: db.purchaseOrderLine.fields.quantity } },
+  },
+});
+
 function whereOf({ q, status, type, dueFrom, dueTo }: PurchaseOrderListParams): Prisma.PurchaseOrderWhereInput {
   const dueDate = dateRange(dueFrom, dueTo);
   return {
@@ -43,7 +52,7 @@ function whereOf({ q, status, type, dueFrom, dueTo }: PurchaseOrderListParams): 
         { lines: { some: { name: { contains: q, mode: "insensitive" } } } },
       ],
     }),
-    ...(status !== "ALL" && { status }),
+    AND: status === "LATE" ? latePurchaseOrders() : status === "ALL" ? {} : { status },
     ...(type !== "ALL" && { type }),
     ...(dueDate && { lines: { some: { dueDate } } }),
   };

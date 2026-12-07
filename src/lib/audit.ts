@@ -37,9 +37,12 @@ export const AUDIT_ENTITIES = {
   sale: "売上",
   invoice: "請求",
   payment: "入金",
+  stocktake: "棚卸",
+  attendance: "勤怠",
   warehouse: "倉庫",
   stock: "在庫",
   companySetting: "自社情報",
+  report: "経営分析",
   auditLog: "監査ログ",
 } as const;
 

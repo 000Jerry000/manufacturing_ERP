@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/common/page-header";
 import { Button } from "@/components/ui/button";
 import { InventoryNav } from "@/features/inventory/inventory-nav";
 import { listWarehouses } from "@/features/inventory/queries";
+import { ITEM_TYPE_LABELS } from "@/features/items/schema";
 import { requirePermission } from "@/server/auth/session";
 
 export const metadata: Metadata = { title: "倉庫" };
@@ -53,7 +54,7 @@ export default async function WarehousesPage() {
           {
             label: "初期値にする品目",
             value: (row) =>
-              row.defaultItemType ? (row.defaultItemType === "MATERIAL" ? "材料" : "製品") : "–",
+              row.defaultItemType ? ITEM_TYPE_LABELS[row.defaultItemType] : "–",
           },
           {
             label: "状態",

@@ -1,7 +1,7 @@
 import "server-only";
 import { OPEN_PRODUCTION_STATUSES, type ProductionListParams } from "@/features/production/schema";
 import type { Prisma } from "@/generated/prisma/client";
-import { fromIsoDate, toIsoDate } from "@/lib/format";
+import { businessToday, fromIsoDate, toIsoDate } from "@/lib/format";
 import { Decimal, sum, toDecimal } from "@/lib/money";
 import { type WorkCalendar, datesBetween } from "@/lib/work-calendar";
 import { db } from "@/server/db";
@@ -48,6 +48,18 @@ export const productionOrderInclude = {
 export type ProductionOrderRow = Prisma.ProductionOrderGetPayload<{ include: typeof listInclude }>;
 export type ProductionOrderDetail = Prisma.ProductionOrderGetPayload<{ include: typeof productionOrderInclude }>;
 
+/** 完成前のうち、必要日を過ぎたもの */
+export const lateProductionOrders = (today = businessToday()): Prisma.ProductionOrderWhereInput => ({
+  status: { in: [...OPEN_PRODUCTION_STATUSES] },
+  dueDate: { lt: fromIsoDate(today) },
+});
+
+function statusWhere(status: ProductionListParams["status"]): Prisma.ProductionOrderWhereInput {
+  if (status === "ALL") return {};
+  if (status === "LATE") return lateProductionOrders();
+  return { status: status === "OPEN" ? { in: [...OPEN_PRODUCTION_STATUSES] } : status };
+}
+
 function whereOf({ q, status, dueFrom, dueTo }: ProductionListParams): Prisma.ProductionOrderWhereInput {
   const halfWidth = q.normalize("NFKC");
   return {
@@ -60,7 +72,7 @@ function whereOf({ q, status, dueFrom, dueTo }: ProductionListParams): Prisma.Pr
         { salesOrderLine: { salesOrder: { customer: { name: { contains: q, mode: "insensitive" } } } } },
       ],
     }),
-    ...(status === "OPEN" ? { status: { in: [...OPEN_PRODUCTION_STATUSES] } } : status !== "ALL" && { status }),
+    AND: statusWhere(status),
     dueDate: dateRange(dueFrom, dueTo),
   };
 }

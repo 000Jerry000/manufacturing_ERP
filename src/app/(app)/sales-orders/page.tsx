@@ -33,7 +33,12 @@ export default async function SalesOrdersPage({ searchParams }: PageProps<"/sale
       empty="条件に一致する受注はありません。検索条件を変えてお試しください。"
       filters={[
         { type: "text", name: "q", label: "受注番号・注文番号・件名・得意先" },
-        { type: "select", name: "status", label: "状態", options: statusFilterOptions(SALES_ORDER_STATUS) },
+        {
+          type: "select",
+          name: "status",
+          label: "状態",
+          options: statusFilterOptions(SALES_ORDER_STATUS, { LATE: { label: "納期遅れ" } }),
+        },
         { type: "date", name: "dueFrom", label: "納期(から)" },
         { type: "date", name: "dueTo", label: "納期(まで)" },
       ]}

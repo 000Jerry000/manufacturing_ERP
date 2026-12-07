@@ -1,0 +1,164 @@
+"use client";
+
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Loader2, Plus, Save } from "lucide-react";
+import { useState, useTransition } from "react";
+import { type Control, useForm, useWatch } from "react-hook-form";
+import { toast } from "sonner";
+import { CellInput } from "@/components/common/cell-input";
+import { LookupSelect } from "@/components/common/lookup-select";
+import { Quantity } from "@/components/common/quantity";
+import { Button } from "@/components/ui/button";
+import { Card, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { lookupStocktakeItemsAction } from "@/features/lookup/actions";
+import type { LookupOption } from "@/features/lookup/types";
+import { addStocktakeItemAction, saveStocktakeCountsAction } from "@/features/stocktakes/actions";
+import { type StocktakeCountFormValues, stocktakeCountSchema } from "@/features/stocktakes/schema";
+import { applyActionErrors } from "@/lib/form-errors";
+import { formatDecimal } from "@/lib/format";
+import { toDecimal } from "@/lib/money";
+import { cn } from "@/lib/utils";
+
+export type CountRow = { id: string; code: string; name: string; unit: string; book: string };
+
+type CountFormProps = { values: StocktakeCountFormValues; rows: CountRow[] };
+
+/** 実棚数を入力する表。何回かに分けて保存できる */
+export function CountForm({ values, rows }: CountFormProps) {
+  // 保存や品目の追加で内容が変わったら、入力欄も最新にする
+  const form = useForm({ resolver: zodResolver(stocktakeCountSchema, undefined, { raw: true }), values });
+  const { control, formState } = form;
+  const [query, setQuery] = useState("");
+  const text = query.normalize("NFKC").trim().toLowerCase();
+  const lines = useWatch({ control, name: "lines" });
+  const counted = lines.filter((line) => line.countedQuantity !== "").length;
+
+  const onSubmit = form.handleSubmit(async (input) => {
+    const result = await saveStocktakeCountsAction(input);
+    if (!result.ok) return applyActionErrors(form, result);
+    toast.success("実棚数を保存しました");
+  });
+
+  return (
+    <Card className="mt-5 gap-0 overflow-hidden py-0">
+      <form onSubmit={onSubmit} noValidate>
+        <CardHeader className="flex flex-wrap items-center justify-between gap-3 py-3">
+          <CardTitle>
+            実棚数の入力({rows.length}件のうち {counted}件)
+          </CardTitle>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              aria-label="品目コード・品名で絞り込む"
+              placeholder="品目コード・品名で絞り込む"
+              className="w-64"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              // 絞り込みの確定で、フォームを送信しない
+              onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
+            />
+            <Button type="submit" disabled={!formState.isDirty || formState.isSubmitting}>
+              {formState.isSubmitting ? <Loader2 className="animate-spin" /> : <Save />}
+              入力を保存
+            </Button>
+          </div>
+        </CardHeader>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead className="min-w-52">品目</TableHead>
+              <TableHead className="text-right">帳簿数</TableHead>
+              <TableHead className="w-36 min-w-32">実棚数</TableHead>
+              <TableHead className="text-right">差異</TableHead>
+              <TableHead className="min-w-56">差異の理由</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((row, index) => (
+              <TableRow
+                key={row.id}
+                className={cn(
+                  "hover:bg-transparent",
+                  // 入力した内容を失わないよう、絞り込みでは行を隠すだけにする
+                  text && !`${row.code} ${row.name}`.normalize("NFKC").toLowerCase().includes(text) && "hidden",
+                )}
+              >
+                <TableCell className="pt-3.5 align-top whitespace-normal">
+                  <span className="mr-2 tabular-nums">{row.code}</span>
+                  {row.name}
+                </TableCell>
+                <TableCell className="pt-3.5 text-right align-top">
+                  <Quantity value={row.book} unit={row.unit} />
+                </TableCell>
+                <TableCell className="align-top">
+                  <CellInput
+                    control={control}
+                    name={`lines.${index}.countedQuantity`}
+                    label={`${row.code}の実棚数`}
+                    numeric
+                  />
+                </TableCell>
+                <TableCell className="pt-3.5 text-right align-top">
+                  <Difference control={control} index={index} row={row} />
+                </TableCell>
+                <TableCell className="align-top">
+                  <CellInput control={control} name={`lines.${index}.reason`} label={`${row.code}の差異の理由`} />
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </form>
+      <AddItem id={values.id} version={values.version} isDirty={formState.isDirty} />
+    </Card>
+  );
+}
+
+function Difference({ control, index, row }: { control: Control<StocktakeCountFormValues>; index: number; row: CountRow }) {
+  const value = useWatch({ control, name: `lines.${index}.countedQuantity` });
+  const counted = value.normalize("NFKC").replaceAll(",", "").trim();
+  if (!/^\d+(\.\d+)?$/.test(counted)) return <span className="text-muted-foreground">–</span>;
+  const difference = toDecimal(counted).sub(toDecimal(row.book));
+  return (
+    <span className={cn("tabular-nums", difference.isZero() ? "text-muted-foreground" : "font-bold text-destructive")}>
+      {difference.gt(0) && "+"}
+      {formatDecimal(difference)}
+    </span>
+  );
+}
+
+/** 帳簿にない品目の現物が見つかったとき */
+function AddItem({ id, version, isDirty }: { id: string; version: number; isDirty: boolean }) {
+  const [item, setItem] = useState<LookupOption | null>(null);
+  const [isPending, startTransition] = useTransition();
+  const add = () =>
+    startTransition(async () => {
+      const result = await addStocktakeItemAction({ id, version, itemId: item?.id ?? "" });
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success(`「${item?.code} ${item?.name}」を加えました`);
+      setItem(null);
+    });
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-t p-4">
+      <LookupSelect
+        aria-label="追加する品目"
+        placeholder="一覧にない品目を選ぶ"
+        className="w-72"
+        value={item}
+        onChange={setItem}
+        load={(query) => lookupStocktakeItemsAction({ query })}
+      />
+      <Button type="button" variant="outline" disabled={!item || isDirty || isPending} onClick={add}>
+        {isPending ? <Loader2 className="animate-spin" /> : <Plus />}
+        品目を追加
+      </Button>
+      <p className="text-xs text-muted-foreground">
+        {isDirty ? "先に、入力した実棚数を保存してください。" : "帳簿に在庫がない品目の現物が見つかったときに使います。"}
+      </p>
+    </div>
+  );
+}

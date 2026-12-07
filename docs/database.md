@@ -7,6 +7,7 @@ PostgreSQL 17 で動作を確認しています。スキーマの定義は `pris
 - 主キーは UUIDv7 です。作成順に並ぶため、索引の効率を保てます。
 - テーブル名と列名は snake_case、日時は `timestamptz` です。
 - ほかのデータから参照されている行は削除できません(外部キーの `RESTRICT`)。使わなくなったマスタは停止、利用者は利用停止、社員は退職処理で無効にします。
+- データベースのタイムゾーンは UTC です。マイグレーションで設定するため、接続先を変えるときに手で設定する必要はありません。理由は[アーキテクチャ](architecture.md#日付とキャッシュ)にあります。
 - 監査ログは対象の名称も保存するため、対象を削除したあとも内容を確認できます。
 - 業務データの更新と監査ログの記録は、同じトランザクションで行います。
 - アプリケーションの不具合があっても守るべき条件は、DB の制約でも保証します。
@@ -118,6 +119,7 @@ receivable_entries ── invoices または payments
 | `stock_movements` | 入出庫の台帳 |
 | `stock_balances` | 品目と倉庫ごとの在庫数 |
 | `item_stocks` | 品目ごとの在庫の合計と移動平均単価。入出庫のときにこの行をロックする |
+| `stocktakes`、`stocktake_lines` | 棚卸と品目ごとの実棚数。実棚数を入力した時点の帳簿の数も残す。差異は `stock_movements` から参照する |
 
 ```
 sales_order_lines ──< production_orders ─┬─< production_order_materials >── items
@@ -129,6 +131,15 @@ suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_rec
 
 `stock_balances` と `item_stocks` は、台帳の合計と常に一致します。結合テストでも一致を確認しています。
 
+## テーブル(勤怠)
+
+| テーブル | 内容 |
+|---|---|
+| `attendance_records` | 社員の 1 日分の勤怠。区分、出勤と退勤の時刻、休憩 |
+| `attendance_months` | 社員の 1 か月分の申請と承認。集計は、承認した時点の値を残す |
+
+所定の勤務時間は `company_settings` にあります。
+
 ## Prisma スキーマ外の制約
 
 次の制約は Prisma のスキーマでは表現できないため、マイグレーションの SQL に直接記述しています。
@@ -136,7 +147,7 @@ suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_rec
 | 対象 | 内容 |
 |---|---|
 | `users.email` | 小文字のみ。大文字・小文字違いの重複登録を防ぐ |
-| `company_settings` | 1 行のみ。期首月は 1〜12、登録番号は「T + 13 桁」 |
+| `company_settings` | 1 行のみ。期首月は 1〜12、登録番号は「T + 13 桁」、終業時刻は始業時刻より後 |
 | `audit_logs` | 更新と削除をトリガーで拒否する |
 | `customers`、`suppliers` | 締日と支払日は 1〜28 か 31、登録番号は「T + 13 桁」、与信限度額は 0 以上 |
 | `items`、`products`、`materials` | 単価、原価、在庫数、日数は 0 以上、発注単位は 0 より大きい。`products` は製品、`materials` は材料の品目だけ |
@@ -159,5 +170,8 @@ suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_rec
 | `receivable_entries` | 種類に応じて請求か入金を参照する。更新と削除をトリガーで拒否する |
 | `stock_balances`、`item_stocks` | 在庫数は 0 以上 |
 | `stock_movements` | 数量は 0 以外。更新と削除をトリガーで拒否する |
+| `stocktakes`、`stocktake_lines` | 進行中の棚卸は倉庫ごとに 1 件まで(部分一意索引)。帳簿の数と実棚数は 0 以上 |
+| `attendance_records` | 休暇と欠勤には時刻がなく、出勤には出勤時刻が必要。退勤は出勤以降で 24 時間以内。休憩は 0〜480 分 |
+| `attendance_months` | 月は、その月の初日で保存する |
 
 監査ログのトリガーは、アプリケーションからの誤操作や改ざんを防ぐものです。DB の管理者権限を持つ利用者による操作までは防げません。

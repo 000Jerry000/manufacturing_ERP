@@ -49,7 +49,7 @@ const statuses = Object.keys(SALES_ORDER_STATUS) as SalesOrderStatus[];
 
 export const salesOrderListSchema = z.object({
   q: listParams.text,
-  status: listParams.choice(["ALL", ...statuses] as ["ALL", ...SalesOrderStatus[]], "ALL"),
+  status: listParams.choice(["ALL", "LATE", ...statuses] as ["ALL", "LATE", ...SalesOrderStatus[]], "ALL"),
   dueFrom: listParams.date,
   dueTo: listParams.date,
   sort: listParams.choice(["number", "orderDate", "subtotal"], "number"),

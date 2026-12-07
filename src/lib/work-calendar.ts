@@ -12,6 +12,22 @@ export function datesBetween(from: string, to: string): string[] {
   return dates;
 }
 
+/** 「YYYY-MM」の count か月後(負なら前) */
+export function addMonths(month: string, count: number): string {
+  const date = fromIsoDate(`${month}-01`);
+  date.setUTCMonth(date.getUTCMonth() + count);
+  return toIsoDate(date).slice(0, 7);
+}
+
+/** 「YYYY-MM」の初日と末日 */
+export const monthRange = (month: string) => ({
+  from: `${month}-01`,
+  to: addCalendarDays(`${addMonths(month, 1)}-01`, -1),
+});
+
+/** 2026年12月 */
+export const monthLabel = (month: string) => `${month.slice(0, 4)}年${Number(month.slice(5))}月`;
+
 export const weekdayOf = (isoDate: string) => fromIsoDate(isoDate).getUTCDay();
 
 /** 稼働日。土日を休みとし、登録した休業日と出勤日で補正する */

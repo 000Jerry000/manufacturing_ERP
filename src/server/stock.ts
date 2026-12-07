@@ -27,6 +27,7 @@ export type NewMovement = {
   inspectionId?: string;
   shipmentLineId?: string;
   saleLineId?: string;
+  stocktakeLineId?: string;
   reversesId?: string;
 };
 

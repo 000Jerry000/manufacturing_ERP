@@ -22,9 +22,9 @@ import {
 } from "@/features/settings/schema";
 import { applyActionErrors } from "@/lib/form-errors";
 
-type TextFieldName = Exclude<keyof CompanySettingInput, "fiscalYearStartMonth" | "bankAccountType">;
+type TextFieldName = Exclude<keyof CompanySettingInput, "fiscalYearStartMonth" | "bankAccountType" | "breakMinutes">;
 
-type TextFieldConfig = { name: TextFieldName; required?: boolean; hint?: string; wide?: boolean };
+type TextFieldConfig = { name: TextFieldName; required?: boolean; hint?: string; wide?: boolean; type?: "time" };
 
 const COMPANY_FIELDS: TextFieldConfig[] = [
   { name: "name", required: true },
@@ -43,6 +43,13 @@ const ACCOUNT_FIELDS: TextFieldConfig[] = [
   { name: "bankAccountNumber", hint: "7桁の半角数字" },
   { name: "bankAccountHolder" },
 ];
+
+const WORK_FIELDS: TextFieldConfig[] = [
+  { name: "workStartTime", required: true, type: "time", hint: "これより後の出勤を遅刻として数えます(パートを除く)" },
+  { name: "workEndTime", required: true, type: "time", hint: "勤怠を手で入力するときの初期値に使います" },
+];
+
+const BREAK_HINT = "勤務が6時間を超える日は、打刻のときに差し引きます";
 
 const MONTHS = Array.from({ length: 12 }, (_, index) => index + 1);
 
@@ -67,7 +74,7 @@ export function CompanySettingForm({
     toast.success("自社情報を変更しました");
   });
 
-  const textField = ({ name, required, hint, wide }: TextFieldConfig) => (
+  const textField = ({ name, required, hint, wide, type }: TextFieldConfig) => (
     <FormField
       key={name}
       id={name}
@@ -77,7 +84,7 @@ export function CompanySettingForm({
       error={errors[name]?.message}
       className={wide ? "sm:col-span-2" : undefined}
     >
-      <Input {...fieldAria(name, errors[name]?.message, hint)} {...form.register(name)} />
+      <Input type={type} {...fieldAria(name, errors[name]?.message, hint)} {...form.register(name)} />
     </FormField>
   );
 
@@ -135,6 +142,24 @@ export function CompanySettingForm({
           />
         </FormField>
         {ACCOUNT_FIELDS.map(textField)}
+      </Section>
+      <Section title="勤務時間">
+        {WORK_FIELDS.map(textField)}
+        <FormField
+          id="breakMinutes"
+          label={COMPANY_SETTING_LABELS.breakMinutes}
+          required
+          hint={BREAK_HINT}
+          error={errors.breakMinutes?.message}
+        >
+          <Input
+            type="number"
+            min={0}
+            max={240}
+            {...fieldAria("breakMinutes", errors.breakMinutes?.message, BREAK_HINT)}
+            {...form.register("breakMinutes", { valueAsNumber: true })}
+          />
+        </FormField>
       </Section>
       {canEdit && (
         <div className="flex justify-end gap-2 bg-muted/40 px-6 py-3">

@@ -51,6 +51,7 @@ const movementInclude = {
   inspection: { select: { id: true } },
   shipmentLine: { select: { shipment: { select: { id: true } } } },
   saleLine: { select: { sale: { select: { id: true } } } },
+  stocktakeLine: { select: { stocktakeId: true } },
 } satisfies Prisma.StockMovementInclude;
 
 export type MovementRow = Prisma.StockMovementGetPayload<{ include: typeof movementInclude }>;

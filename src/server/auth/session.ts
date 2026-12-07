@@ -11,6 +11,8 @@ import { originFromHeaders } from "@/server/request-origin";
 
 export type CurrentUser = Actor & {
   email: string;
+  /** ひも付く社員。社員以外のアカウントでは null */
+  employeeId: string | null;
   roleNames: string[];
   mustChangePassword: boolean;
 };
@@ -45,6 +47,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
       id: true,
       name: true,
       email: true,
+      employeeId: true,
       isActive: true,
       mustChangePassword: true,
       roles: {
@@ -64,6 +67,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     id: user.id,
     name: user.name,
     email: user.email,
+    employeeId: user.employeeId,
     mustChangePassword: user.mustChangePassword,
     roleNames: roles.map((role) => role.name),
     ...resolvePermissions(roles),

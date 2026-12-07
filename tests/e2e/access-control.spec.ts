@@ -46,6 +46,15 @@ const SCREENS = [
   { path: "/inventory", title: "在庫照会", permission: "inventory.view" },
   { path: "/inventory/movements", title: "入出庫の履歴", permission: "inventory.view" },
   { path: "/inventory/warehouses/new", title: "倉庫の登録", permission: "inventory.edit" },
+  { path: "/stocktakes", title: "棚卸", permission: "stocktakes.view" },
+  { path: "/stocktakes/new", title: "棚卸の開始", permission: "stocktakes.edit" },
+  { path: "/attendance", title: "勤怠", permission: "attendance.view" },
+  { path: "/reports", title: "売上の分析", permission: "reports.view" },
+  { path: "/reports/orders", title: "受注の分析", permission: "reports.view" },
+  { path: "/reports/production", title: "生産の分析", permission: "reports.view" },
+  { path: "/reports/purchasing", title: "購買の分析", permission: "reports.view" },
+  { path: "/reports/inventory", title: "在庫の分析", permission: "reports.view" },
+  { path: "/reports/receivables", title: "売掛金の分析", permission: "reports.view" },
   { path: "/employees", title: "社員", permission: "employees.view" },
   { path: "/employees/new", title: "社員の登録", permission: "employees.edit" },
   { path: "/employees/departments", title: "部署の設定", permission: "employees.edit" },
@@ -80,6 +89,8 @@ const EXPORTS = [
   ["goods-receipts", "goodsReceipts.view"],
   ["inventory", "inventory.view"],
   ["inventory/movements", "inventory.view"],
+  ["stocktakes", "stocktakes.view"],
+  ["attendance", "attendance.view"],
 ] as const;
 
 for (const account of DEMO_ACCOUNTS) {
@@ -89,12 +100,14 @@ for (const account of DEMO_ACCOUNTS) {
   );
 
   test(`${ROLE_DEFAULTS[role].name}: 権限のあるメニューと画面だけを利用できる`, async ({ page }) => {
+    // すべての画面と出力を開くため、標準の制限時間では足りない
+    test.slow();
     await login(page, account.email, DEMO_PASSWORD);
 
     const menu = page.getByRole("navigation", { name: "メインメニュー" });
     const expected = visibleNavigation(permissions).flatMap((g) => g.items.map((item) => item.label));
     const shown = await menu.getByRole("listitem").allInnerTexts();
-    expect(shown.map((text) => text.replace("準備中", "").trim())).toEqual(expected);
+    expect(shown.map((text) => text.trim())).toEqual(expected);
 
     for (const screen of SCREENS) {
       const allowed = permissions.has(screen.permission);
@@ -109,6 +122,12 @@ for (const account of DEMO_ACCOUNTS) {
       const csv = await page.request.get(`/${path}/export`);
       expect(csv.status(), path).toBe(permissions.has(permission) ? 200 : 403);
     }
+    const report = await page.request.get("/reports/export?table=sales-by-month");
+    expect(report.status()).toBe(permissions.has("reports.view") ? 200 : 403);
+
+    // 自分の勤怠は、どのロールでも使える
+    expect((await page.goto("/my-attendance"))?.status()).toBe(200);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("自分の勤怠");
   });
 }
 

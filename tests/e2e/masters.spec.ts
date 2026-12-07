@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { DEMO_PASSWORD } from "../support/test-env";
-import { choose, login, pick } from "./helpers";
+import { choose, loginAs, pick } from "./helpers";
 
 test("得意先: 登録、編集、取引停止、削除", async ({ page }) => {
-  await login(page, "sales@arctech.example", DEMO_PASSWORD);
+  await loginAs(page, "sales", DEMO_PASSWORD);
   await page.goto("/customers");
   await page.getByRole("link", { name: "得意先を登録" }).click();
 
@@ -61,7 +61,7 @@ test("得意先: 登録、編集、取引停止、削除", async ({ page }) => {
 });
 
 test("製品: 登録して部品構成を作り、部材費を確認する", async ({ page }) => {
-  await login(page, "production@arctech.example", DEMO_PASSWORD);
+  await loginAs(page, "production", DEMO_PASSWORD);
   await page.goto("/products/new");
   await page.getByLabel("製品コード").fill("test-unit-1");
   await choose(page, "区分", "ユニット・装置");
@@ -116,7 +116,7 @@ test("製品: 登録して部品構成を作り、部材費を確認する", asy
 });
 
 test("仕入先と材料: 登録し、材料から仕入先をたどる", async ({ page }) => {
-  await login(page, "purchasing@arctech.example", DEMO_PASSWORD);
+  await loginAs(page, "purchasing", DEMO_PASSWORD);
   await page.goto("/suppliers/new");
   await choose(page, "区分", "外注加工");
   await page.getByLabel("仕入先名").fill("有限会社カゼノ溶接");
@@ -155,8 +155,7 @@ test("仕入先と材料: 登録し、材料から仕入先をたどる", async 
 
 test("現場と倉庫には、単価と原価を画面でも CSV でも見せない", async ({ page }) => {
   for (const account of ["worker", "warehouse"]) {
-    await page.context().clearCookies();
-    await login(page, `${account}@arctech.example`, DEMO_PASSWORD);
+    await loginAs(page, account, DEMO_PASSWORD);
 
     await page.goto("/products?category=UNIT");
     expect(await page.content()).not.toContain("19,800");
@@ -180,7 +179,7 @@ test("現場と倉庫には、単価と原価を画面でも CSV でも見せな
 });
 
 test("社員: 部署の追加、登録、ログインアカウントの発行、退職処理", async ({ page, browser }) => {
-  await login(page, "hr@arctech.example", DEMO_PASSWORD);
+  await loginAs(page, "hr", DEMO_PASSWORD);
   await page.goto("/employees/departments");
   await page.getByRole("button", { name: "部署を追加" }).click();
   await page.getByLabel("10番目の部署名").fill("営業部");
@@ -205,7 +204,7 @@ test("社員: 部署の追加、登録、ログインアカウントの発行、
 
   const adminContext = await browser.newContext();
   const admin = await adminContext.newPage();
-  await login(admin, "admin@arctech.example", DEMO_PASSWORD);
+  await loginAs(admin, "admin", DEMO_PASSWORD);
   await admin.goto(employeeUrl);
   await admin.getByRole("link", { name: "アカウントを登録" }).click();
   await expect(admin.getByLabel("ログインID(メールアドレス)")).toHaveValue("hamaguchi@arctech.example");

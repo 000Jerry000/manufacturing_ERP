@@ -109,25 +109,18 @@ export function SidebarNav({ companyName, groups, onNavigate }: SidebarNavProps)
                 <ul className="mb-1.5 ml-[1.1rem] space-y-px border-l border-sidebar-border pl-3">
                   {group.items.map((item) => (
                     <li key={item.href}>
-                      {item.upcoming ? (
-                        <span className="flex items-center justify-between px-2.5 py-1.5 text-[13px] text-sidebar-foreground/60">
-                          {item.label}
-                          <span className="text-[11px]">準備中</span>
-                        </span>
-                      ) : (
-                        <Link
-                          href={item.href}
-                          onClick={onNavigate}
-                          aria-current={isCurrent(item.href) ? "page" : undefined}
-                          className={cn(
-                            rowClass,
-                            "px-2.5 py-1.5 text-[13px] hover:bg-sidebar-accent/60 hover:text-white",
-                            isCurrent(item.href) && "bg-sidebar-accent font-medium text-white",
-                          )}
-                        >
-                          {item.label}
-                        </Link>
-                      )}
+                      <Link
+                        href={item.href}
+                        onClick={onNavigate}
+                        aria-current={isCurrent(item.href) ? "page" : undefined}
+                        className={cn(
+                          rowClass,
+                          "px-2.5 py-1.5 text-[13px] hover:bg-sidebar-accent/60 hover:text-white",
+                          isCurrent(item.href) && "bg-sidebar-accent font-medium text-white",
+                        )}
+                      >
+                        {item.label}
+                      </Link>
                     </li>
                   ))}
                 </ul>

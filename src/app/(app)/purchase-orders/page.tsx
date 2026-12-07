@@ -53,7 +53,12 @@ export default async function PurchaseOrdersPage({ searchParams }: PageProps<"/p
       empty="条件に一致する発注はありません。検索条件を変えてお試しください。"
       filters={[
         { type: "text", name: "q", label: "発注番号・仕入先・品名" },
-        { type: "select", name: "status", label: "状態", options: statusFilterOptions(PURCHASE_ORDER_STATUS) },
+        {
+          type: "select",
+          name: "status",
+          label: "状態",
+          options: statusFilterOptions(PURCHASE_ORDER_STATUS, { LATE: { label: "納期遅れ" } }),
+        },
         { type: "select", name: "type", label: "区分", options: filterOptionsOf(PURCHASE_ORDER_TYPE_LABELS) },
         { type: "date", name: "dueFrom", label: "納期(から)" },
         { type: "date", name: "dueTo", label: "納期(まで)" },
