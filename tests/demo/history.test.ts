@@ -1,8 +1,10 @@
 import { afterAll, describe, expect, test } from "vitest";
+import { loadCalendar } from "@/features/calendar/service";
 import { calculateActualCosts } from "@/features/costs/queries";
 import { pendingApprovals } from "@/features/dashboard/queries";
 import { getPositions } from "@/features/inventory/positions";
 import { listBillingTargets } from "@/features/invoices/queries";
+import { listDelays } from "@/features/production/delay-queries";
 import { latePurchaseOrders } from "@/features/purchase-orders/queries";
 import { listQuotations } from "@/features/quotations/queries";
 import { quotationListSchema } from "@/features/quotations/schema";
@@ -93,6 +95,27 @@ const MISMATCHES: Record<string, Prisma.Sql> = {
     JOIN attendance_records a ON a.employee_id = l.employee_id AND a.work_date = l.work_date
     GROUP BY l.employee_id, l.work_date, a.clock_in_at, a.clock_out_at, a.break_minutes
     HAVING SUM(l.minutes) > EXTRACT(EPOCH FROM a.clock_out_at - a.clock_in_at) / 60 - a.break_minutes`,
+  "作業の時刻は、出勤から退勤までの間にある": Prisma.sql`
+    SELECT l.id FROM work_logs l
+    JOIN attendance_records a ON a.employee_id = l.employee_id AND a.work_date = l.work_date
+    WHERE l.started_at < a.clock_in_at OR l.ended_at > a.clock_out_at`,
+  "同じ人の作業は、時間が重ならない": Prisma.sql`
+    SELECT a.id FROM work_logs a
+    JOIN work_logs b ON b.employee_id = a.employee_id AND b.id > a.id AND b.cancelled_at IS NULL
+      AND b.started_at < a.ended_at AND b.ended_at > a.started_at
+    WHERE a.cancelled_at IS NULL`,
+  "作業時間は、開始から終了までの時間から休憩を引いた時間と同じ": Prisma.sql`
+    SELECT id FROM work_logs
+    WHERE cancelled_at IS NULL AND minutes <> EXTRACT(EPOCH FROM ended_at - started_at) / 60 - break_minutes`,
+  "次の工程は、前の工程が終わってから始まる": Prisma.sql`
+    SELECT b.id FROM production_order_operations a
+    JOIN production_order_operations b
+      ON b.production_order_id = a.production_order_id AND b.sequence = a.sequence + 1
+    WHERE b.started_at < a.completed_at`,
+  "製造指示の部品構成は、開始予定日に適用している版": Prisma.sql`
+    SELECT o.id FROM production_orders o JOIN boms used ON used.id = o.bom_id
+    JOIN boms newer ON newer.product_id = o.item_id AND newer.effective_from > used.effective_from
+    WHERE newer.effective_from <= o.planned_start AND o.created_at > newer.created_at`,
 };
 
 describe("数字のつじつま", () => {
@@ -177,6 +200,26 @@ describe("デモで試せる仕事が残っている", () => {
     expect(await count("EXPIRED")).toBe(1);
     expect(await count("REJECTED")).toBe(1);
     expect(await db.invoice.count({ where: { billingType: "INDIVIDUAL" } })).toBeGreaterThan(0);
+  });
+
+  test("完成の登録を待つ製造指示、遅れの見込み、これから適用する部品構成", async () => {
+    const waiting = await db.productionOrder.findMany({
+      where: { status: "INSPECTION", inspections: { some: { type: "FINAL", status: "PENDING" } } },
+    });
+    expect(waiting.length).toBeGreaterThan(0);
+    expect((await listDelays(businessToday(), await loadCalendar(db))).length).toBeGreaterThan(0);
+    const versions = await db.bom.findMany({ where: { revision: { gt: 1 } } });
+    expect(versions.map((row) => row.effectiveFrom > today).toSorted()).toEqual([false, true]);
+  });
+
+  test("製造指示の担当者と、訂正した作業実績", async () => {
+    const unassigned = await db.productionOrderOperation.count({ where: { isOutsourced: false, assigneeId: null } });
+    expect(unassigned).toBe(0);
+    expect(await db.productionOrder.count({ where: { OR: [{ departmentId: null }, { managerId: null }] } })).toBe(0);
+    expect(await db.auditLog.count({ where: { entityType: "workLog", action: "UPDATE" } })).toBeGreaterThan(5);
+    // 梱包のトレーは、完成の登録で消費している
+    const consumed = { type: "ISSUE", inspectionId: { not: null } } as const;
+    expect(await db.stockMovement.count({ where: consumed })).toBeGreaterThan(0);
   });
 
   test("製造中の製造指示と、届いていない材料", async () => {

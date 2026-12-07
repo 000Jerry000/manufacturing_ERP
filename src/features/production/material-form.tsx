@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
-import { useController, useForm, useWatch } from "react-hook-form";
+import { type Control, useController, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { CellInput } from "@/components/common/cell-input";
 import { EntityForm, FormSection, TextField } from "@/components/common/form-controls";
@@ -82,7 +82,12 @@ export function MaterialForm({ defaultValues, materials }: MaterialFormProps) {
                 <TableCell className="pt-3.5 text-right align-top">
                   <Quantity value={material.issued} unit={material.unit} />
                 </TableCell>
-                <MaterialCells form={form} index={index} material={material} isIssue={isIssue} />
+                <MaterialCells
+                  control={control as unknown as Control<MaterialLines>}
+                  index={index}
+                  material={material}
+                  quantityLabel={isIssue ? "出庫数" : "戻す数"}
+                />
               </TableRow>
             ))}
           </TableBody>
@@ -102,18 +107,21 @@ export function MaterialForm({ defaultValues, materials }: MaterialFormProps) {
   );
 }
 
-function MaterialCells({
-  form,
+/** 部材の出し入れと完成のどちらのフォームにもある項目 */
+export type MaterialLines = Pick<MaterialMovementFormValues, "lines">;
+
+/** 倉庫と数量の入力欄 */
+export function MaterialCells({
+  control,
   index,
   material,
-  isIssue,
+  quantityLabel,
 }: {
-  form: ReturnType<typeof useForm<MaterialMovementFormValues, unknown, MaterialMovementFormValues>>;
+  control: Control<MaterialLines>;
   index: number;
   material: MovableMaterial;
-  isIssue: boolean;
+  quantityLabel: string;
 }) {
-  const { control } = form;
   const {
     field: { ref, value, onChange },
     fieldState,
@@ -141,7 +149,7 @@ function MaterialCells({
             <CellInput
               control={control}
               name={`lines.${index}.quantity`}
-              label={`${material.name}の${isIssue ? "出庫数" : "戻す数"}`}
+              label={`${material.name}の${quantityLabel}`}
               numeric
             />
           </span>

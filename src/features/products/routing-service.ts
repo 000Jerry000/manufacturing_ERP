@@ -33,14 +33,17 @@ const routingKey = (steps: StepContent[]) =>
     ]),
   );
 
-/** 製品の工程の、新しい版を作る。前の版は、その工程で計画した製造指示のために残す */
+/**
+ * 製品の工程の、新しい版を作る。前の版は、その工程で計画した製造指示のために残す。
+ * 作った版の番号を返す。内容が同じで、版を作らなかったときは null。
+ */
 export async function updateRouting(
   context: ServiceContext,
   productId: string,
   version: number,
-  { steps }: RoutingInput,
-) {
-  await db.$transaction(async (tx) => {
+  { notes, steps }: RoutingInput,
+): Promise<{ revision: number | null }> {
+  return db.$transaction(async (tx) => {
     await lockRow(tx, "items", productId, version);
     const product = await tx.product.findUnique({ where: { itemId: productId }, include: { item: true } });
     if (!product) throw new BusinessError("対象の製品が見つかりません。");
@@ -62,7 +65,7 @@ export async function updateRouting(
         sequence: index + 1,
       };
     });
-    if (routingKey(before) === routingKey(data)) return;
+    if (routingKey(before) === routingKey(data)) return { revision: null };
 
     if (current) await tx.routing.update({ where: { id: current.id }, data: { isCurrent: false } });
     const { _max: latest } = await tx.routing.aggregate({ where: { productId }, _max: { revision: true } });
@@ -71,6 +74,7 @@ export async function updateRouting(
       data: {
         productId,
         revision,
+        notes,
         createdById: context.actor?.id,
         createdAt: context.now,
         steps: { create: data },
@@ -87,7 +91,11 @@ export async function updateRouting(
       entityId: productId,
       entityLabel: label,
       summary: `製品「${label}」の工程を変更しました(第${revision}版、${steps.length}工程)`,
-      changes: diffDescriptions(beforeText, withRemovedLabels(beforeText, afterText)),
+      changes: {
+        ...diffDescriptions(beforeText, withRemovedLabels(beforeText, afterText)),
+        ...(notes && { 変更の理由: { before: "", after: notes } }),
+      },
     });
+    return { revision };
   });
 }

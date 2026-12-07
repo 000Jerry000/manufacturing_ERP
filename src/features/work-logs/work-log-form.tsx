@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { type Control, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import {
   EntityForm,
@@ -11,34 +11,40 @@ import {
   LookupField,
   SelectField,
   TextField,
+  TextareaField,
 } from "@/components/common/form-controls";
 import { lookupEmployeesAction } from "@/features/lookup/actions";
 import type { ItemLookupOption, LookupOption } from "@/features/lookup/types";
-import { lookupOperationsAction, recordWorkAction } from "@/features/work-logs/actions";
+import { lookupOperationsAction, recordWorkAction, updateWorkAction } from "@/features/work-logs/actions";
 import {
+  type CorrectWorkFormValues,
   DEFECT_TYPE_LABELS,
   WORK_TYPE_LABELS,
   type WorkLogFormValues,
+  correctWorkSchema,
   workLogSchema,
 } from "@/features/work-logs/schema";
+import { workTimesOf } from "@/features/work-logs/times";
 import { optionsOf } from "@/lib/fields";
 import { applyActionErrors } from "@/lib/form-errors";
 
-type WorkLogFormProps = {
-  defaultValues: WorkLogFormValues;
-  operation: ItemLookupOption | null;
+type EmployeeProps = {
   employee: LookupOption | null;
   /** 工程を管理する人は、ほかの社員の分も登録できる */
   canChooseEmployee: boolean;
+};
+
+type WorkLogFormProps = EmployeeProps & {
+  defaultValues: WorkLogFormValues;
+  operation: ItemLookupOption | null;
   returnTo: string;
 };
 
-export function WorkLogForm({ defaultValues, operation, employee, canChooseEmployee, returnTo }: WorkLogFormProps) {
+export function WorkLogForm({ defaultValues, operation, returnTo, ...employeeProps }: WorkLogFormProps) {
   const router = useRouter();
   const [unit, setUnit] = useState(operation?.unit ?? "");
   const form = useForm({ resolver: zodResolver(workLogSchema, undefined, { raw: true }), defaultValues });
   const { control, formState } = form;
-  const defectQuantity = useWatch({ control, name: "defectQuantity" });
 
   const onSubmit = form.handleSubmit(async (values) => {
     const result = await recordWorkAction(values);
@@ -54,7 +60,7 @@ export function WorkLogForm({ defaultValues, operation, employee, canChooseEmplo
       submitLabel="実績を登録"
       cancelHref={returnTo}
     >
-      <FormSection title="作業の内容">
+      <FormSection title="作業した工程">
         <LookupField
           control={control}
           name="operationId"
@@ -66,16 +72,83 @@ export function WorkLogForm({ defaultValues, operation, employee, canChooseEmplo
           load={(query) => lookupOperationsAction({ query })}
           onSelect={(option) => setUnit(option?.unit ?? "")}
         />
+      </FormSection>
+      <WorkFields control={control as unknown as Control<SharedValues>} unit={unit} {...employeeProps} />
+      <FormSection title="工程の状況">
+        <SelectField
+          control={control}
+          name="complete"
+          label="この工程"
+          options={[
+            { value: "NO", label: "まだ続く" },
+            { value: "YES", label: "これで完了にする" },
+          ]}
+        />
+      </FormSection>
+    </EntityForm>
+  );
+}
+
+type CorrectWorkFormProps = EmployeeProps & {
+  log: { id: string; version: number };
+  unit: string;
+  defaultValues: CorrectWorkFormValues;
+};
+
+/** 登録した実績の訂正。理由を、変更の前後の内容と一緒に残す */
+export function CorrectWorkForm({ log, unit, defaultValues, ...employeeProps }: CorrectWorkFormProps) {
+  const router = useRouter();
+  const form = useForm({ resolver: zodResolver(correctWorkSchema, undefined, { raw: true }), defaultValues });
+  const { control, formState } = form;
+  const back = `/work-logs/${log.id}`;
+
+  const onSubmit = form.handleSubmit(async (values) => {
+    const result = await updateWorkAction({ ...log, values });
+    if (!result.ok) return applyActionErrors(form, result);
+    toast.success("作業実績を訂正しました");
+    router.push(back);
+  });
+
+  return (
+    <EntityForm onSubmit={onSubmit} isSubmitting={formState.isSubmitting} submitLabel="訂正を保存" cancelHref={back}>
+      <WorkFields control={control as unknown as Control<SharedValues>} unit={unit} {...employeeProps} />
+      <FormSection title="訂正の理由">
+        <TextareaField
+          control={control}
+          name="reason"
+          label="理由"
+          required
+          hint="変更した内容と一緒に、履歴に残ります"
+          className="sm:col-span-2"
+        />
+      </FormSection>
+    </EntityForm>
+  );
+}
+
+/** 登録と訂正のどちらのフォームにもある項目 */
+type SharedValues = Omit<CorrectWorkFormValues, "reason">;
+
+function WorkFields({
+  control,
+  unit,
+  employee,
+  canChooseEmployee,
+}: EmployeeProps & { control: Control<SharedValues>; unit: string }) {
+  const defectQuantity = useWatch({ control, name: "defectQuantity" });
+  return (
+    <>
+      <FormSection title="作業した人と時間" columns={3}>
         <LookupField
           control={control}
           name="employeeId"
           label="作業した人"
           required
+          className="sm:col-span-2"
           initialOption={employee}
           load={(query) => lookupEmployeesAction({ query })}
           readOnly={!canChooseEmployee}
         />
-        <TextField control={control} name="workDate" label="作業日" required type="date" />
         <SelectField
           control={control}
           name="workType"
@@ -83,15 +156,18 @@ export function WorkLogForm({ defaultValues, operation, employee, canChooseEmplo
           required
           options={optionsOf(WORK_TYPE_LABELS)}
         />
+        <TextField control={control} name="workDate" label="作業日" required type="date" hint="作業を始めた日" />
+        <TextField control={control} name="startTime" label="開始時刻" required type="time" />
         <TextField
           control={control}
-          name="minutes"
-          label="作業時間"
+          name="endTime"
+          label="終了時刻"
           required
-          inputMode="numeric"
-          suffix="分"
-          hint="休憩を除いた時間"
+          type="time"
+          hint="開始より前の時刻は、翌日とみなします"
         />
+        <TextField control={control} name="breakMinutes" label="休憩時間" required inputMode="numeric" suffix="分" />
+        <WorkedTime control={control} />
       </FormSection>
       <FormSection title="出来高" description="この作業でできた分だけを入力します。段取りだけの場合は空欄にします。">
         <TextField control={control} name="goodQuantity" label="良品数" inputMode="decimal" suffix={unit} />
@@ -105,17 +181,29 @@ export function WorkLogForm({ defaultValues, operation, employee, canChooseEmplo
             options={[{ value: "NONE", label: "選択してください" }, ...optionsOf(DEFECT_TYPE_LABELS)]}
           />
         )}
-        <SelectField
-          control={control}
-          name="complete"
-          label="この工程"
-          options={[
-            { value: "NO", label: "まだ続く" },
-            { value: "YES", label: "これで完了にする" },
-          ]}
-        />
         <TextField control={control} name="notes" label="備考" className="sm:col-span-2" />
       </FormSection>
-    </EntityForm>
+    </>
+  );
+}
+
+/** 入力した時刻から計算した、実際の作業時間 */
+function WorkedTime({ control }: { control: Control<SharedValues> }) {
+  const [workDate, startTime, endTime, breakMinutes] = useWatch({
+    control,
+    name: ["workDate", "startTime", "endTime", "breakMinutes"],
+  });
+  const minutes =
+    workDate && startTime && endTime && /^\d+$/.test(breakMinutes)
+      ? workTimesOf({ workDate, startTime, endTime, breakMinutes: Number(breakMinutes) }).minutes
+      : null;
+  return (
+    <div className="sm:col-span-2">
+      <p className="text-sm font-medium">実際の作業時間</p>
+      <output className="mt-2 block text-lg font-bold tabular-nums">
+        {minutes === null || minutes < 1 ? "–" : `${minutes}分`}
+      </output>
+      <p className="text-xs text-muted-foreground">開始から終了までの時間から、休憩を引いた時間です。</p>
+    </div>
   );
 }

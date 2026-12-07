@@ -30,6 +30,9 @@ export const monthLabel = (month: string) => `${month.slice(0, 4)}年${Number(mo
 
 export const weekdayOf = (isoDate: string) => fromIsoDate(isoDate).getUTCDay();
 
+/** その日を含む週の月曜日 */
+export const mondayOf = (isoDate: string) => addCalendarDays(isoDate, -((weekdayOf(isoDate) + 6) % 7));
+
 /** 稼働日。土日を休みとし、登録した休業日と出勤日で補正する */
 export class WorkCalendar {
   constructor(private readonly exceptions: ReadonlyMap<string, boolean> = new Map()) {}

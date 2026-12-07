@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import { searchOperations } from "@/features/work-logs/queries";
-import { finishWorkSchema, startWorkSchema, workLogSchema } from "@/features/work-logs/schema";
+import { finishWorkSchema, startWorkSchema, updateWorkSchema, workLogSchema } from "@/features/work-logs/schema";
 import * as service from "@/features/work-logs/service";
 import { idInput, reasonInput } from "@/lib/fields";
 import { authorizedAction, authorizedMutation } from "@/server/authorized";
@@ -23,6 +23,12 @@ export const recordWorkAction = authorizedMutation({
   permission: "workLogs.edit",
   schema: workLogSchema,
   handler: service.recordWork,
+});
+
+export const updateWorkAction = authorizedMutation({
+  permission: "workLogs.edit",
+  schema: updateWorkSchema,
+  handler: (context, { values, ...target }) => service.updateWork(context, target, values),
 });
 
 export const cancelWorkAction = authorizedMutation({

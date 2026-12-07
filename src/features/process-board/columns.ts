@@ -1,10 +1,12 @@
 import { BOARD_STATE, type BoardRow } from "@/features/process-board/queries";
-import { PRIORITY_LABELS } from "@/features/production/schema";
+import { PRIORITY_LABELS, workOrderNumber } from "@/features/production/schema";
 import type { Column } from "@/lib/audit";
 import { formatDate } from "@/lib/format";
 
 export const BOARD_COLUMNS: readonly Column<BoardRow>[] = [
+  ["作業指示番号", (row) => workOrderNumber(row.order.number, row.operation.sequence)],
   ["工程", (row) => row.operation.process.name],
+  ["担当者・外注先", (row) => (row.operation.isOutsourced ? row.operation.supplier : row.operation.assignee)?.name ?? ""],
   ["製造番号", (row) => row.order.number],
   ["製品コード", (row) => row.order.item.code],
   ["製品名", (row) => row.order.item.name],

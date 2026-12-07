@@ -1,10 +1,12 @@
 "use server";
 
+import { z } from "zod";
 import { materialMovementSchema } from "@/features/production/material-schema";
 import { moveMaterials } from "@/features/production/materials";
 import {
   fromStockSchema,
   productionPlanSchema,
+  updateAssignmentSchema,
   updateProductionPlanSchema,
 } from "@/features/production/schema";
 import * as service from "@/features/production/service";
@@ -19,14 +21,20 @@ export const createProductionOrderAction = authorizedMutation({
 
 export const previewProductionPlanAction = authorizedAction({
   permission: "productionPlans.edit",
-  schema: productionPlanSchema,
-  handler: (_context, input) => service.previewProductionPlan(input),
+  schema: z.object({ values: productionPlanSchema, editingId: z.uuid().optional() }),
+  handler: (context, { values, editingId }) => service.previewProductionPlan(context, values, editingId),
 });
 
 export const updateProductionOrderAction = authorizedMutation({
   permission: "productionPlans.edit",
   schema: updateProductionPlanSchema,
   handler: (context, { values, ...target }) => service.updateProductionOrder(context, target, values),
+});
+
+export const assignProductionOrderAction = authorizedMutation({
+  permission: "productionOrders.edit",
+  schema: updateAssignmentSchema,
+  handler: (context, { values, ...target }) => service.assignProductionOrder(context, target, values),
 });
 
 export const releaseProductionOrderAction = authorizedMutation({

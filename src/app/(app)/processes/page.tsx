@@ -13,7 +13,8 @@ import { StatusBadge } from "@/components/common/status-badge";
 import { Button } from "@/components/ui/button";
 import { BOARD_STATE, boardSchema, getProcessBoard } from "@/features/process-board/queries";
 import { PriorityBadge } from "@/features/production/production-status";
-import { getRunningWork } from "@/features/work-logs/queries";
+import { workOrderNumber } from "@/features/production/schema";
+import { getOwnEmployee, getRunningWork } from "@/features/work-logs/queries";
 import { CompleteOperationButton, CurrentWork, StartWorkButton } from "@/features/work-logs/work-actions";
 import { formatDecimal } from "@/lib/format";
 import { toDecimal } from "@/lib/money";
@@ -27,7 +28,8 @@ const hours = (minutes: number) => (minutes / 60).toFixed(1);
 export default async function ProcessesPage({ searchParams }: PageProps<"/processes">) {
   const user = await requirePermission("processes.view");
   const params = boardSchema.parse(await searchParams);
-  const { summaries, rows } = await getProcessBoard(params);
+  const own = await getOwnEmployee(user.id);
+  const { summaries, rows } = await getProcessBoard(params, own?.id);
   const canWork = user.permissions.has("workLogs.edit");
   const current = canWork ? await getRunningWork(user.id) : null;
 
@@ -99,6 +101,18 @@ export default async function ProcessesPage({ searchParams }: PageProps<"/proces
             ]}
           />
         </FilterField>
+        <FilterField id="assignee" label="担当">
+          <FilterSelect
+            id="assignee"
+            name="assignee"
+            defaultValue={params.assignee}
+            options={[
+              { value: "ALL", label: "すべて" },
+              { value: "MINE", label: "自分の担当" },
+              { value: "NONE", label: "担当が決まっていない" },
+            ]}
+          />
+        </FilterField>
         <FilterField id="state" label="状況">
           <FilterSelect
             id="state"
@@ -119,31 +133,41 @@ export default async function ProcessesPage({ searchParams }: PageProps<"/proces
           empty="条件に一致する工程はありません。製造指示を発行すると、ここに表示されます。"
           columns={[
             {
-              label: "製造番号",
+              label: "製造番号・製品",
               value: ({ order }) => (
-                <span className="inline-flex items-center gap-2">
-                  <PrimaryLink href={`/production-orders/${order.id}`}>{order.number}</PrimaryLink>
-                  <PriorityBadge priority={order.priority} />
-                </span>
+                <>
+                  <span className="inline-flex items-center gap-2">
+                    <PrimaryLink href={`/production-orders/${order.id}`}>{order.number}</PrimaryLink>
+                    <PriorityBadge priority={order.priority} />
+                  </span>
+                  <span className="block max-w-56 truncate text-xs text-muted-foreground" title={order.item.name}>
+                    {order.item.name}
+                  </span>
+                </>
               ),
             },
             {
-              label: "製品",
-              className: "max-w-48 truncate",
-              value: ({ order }) => order.item.name,
-            },
-            {
               label: "工程",
-              value: ({ operation, running }) => (
+              value: ({ order, operation }) => (
                 <>
                   {operation.process.name}
+                  <span className="block text-xs text-muted-foreground tabular-nums">
+                    {workOrderNumber(order.number, operation.sequence)}
+                  </span>
+                </>
+              ),
+            },
+            {
+              label: "担当",
+              value: ({ operation, running }) => (
+                <>
+                  {operation.isOutsourced
+                    ? (operation.supplier?.name ?? "外注先未定")
+                    : (operation.assignee?.name ?? "未設定")}
                   {running.length > 0 && (
                     <span className="block text-xs text-muted-foreground">
-                      {running.map((log) => log.employee.name).join("、")}
+                      作業中: {running.map((log) => log.employee.name).join("、")}
                     </span>
-                  )}
-                  {operation.isOutsourced && (
-                    <span className="block text-xs text-muted-foreground">{operation.supplier?.name ?? "外注先未定"}</span>
                   )}
                 </>
               ),

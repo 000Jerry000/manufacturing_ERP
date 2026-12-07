@@ -1,8 +1,19 @@
-import { Ban, ClipboardCheck, CircleStop, PackageMinus, Pencil, Play, RotateCcw } from "lucide-react";
+import {
+  Ban,
+  CircleStop,
+  ClipboardCheck,
+  PackageCheck,
+  PackageMinus,
+  Pencil,
+  Play,
+  RotateCcw,
+  UserCog,
+} from "lucide-react";
 import Link from "next/link";
 import { ActionButton } from "@/components/common/action-button";
 import { PdfLink } from "@/components/common/pdf-link";
 import { Button } from "@/components/ui/button";
+import { canApproveInspection } from "@/features/inspections/access";
 import {
   abortProductionOrderAction,
   cancelProductionOrderAction,
@@ -10,6 +21,7 @@ import {
   unreleaseProductionOrderAction,
 } from "@/features/production/actions";
 import type { ProductionOrderDetail } from "@/features/production/queries";
+import type { InspectionStatus } from "@/generated/prisma/enums";
 import type { CurrentUser } from "@/server/auth/session";
 
 /** 部材を出し入れできる状態と権限 */
@@ -20,11 +32,11 @@ export const canMoveMaterials = (order: Pick<ProductionOrderDetail, "status">, u
 type ProductionOrderActionsProps = {
   order: ProductionOrderDetail;
   user: CurrentUser;
-  /** 最終検査をまだ登録していない */
-  needsInspection: boolean;
+  /** 取り消していない最終検査 */
+  finalInspection: { id: string; status: InspectionStatus; requestedById: string | null } | undefined;
 };
 
-export function ProductionOrderActions({ order, user, needsInspection }: ProductionOrderActionsProps) {
+export function ProductionOrderActions({ order, user, finalInspection }: ProductionOrderActionsProps) {
   const { id, status, version } = order;
   const target = { id, version };
   const canPlan = user.permissions.has("productionPlans.edit");
@@ -52,6 +64,14 @@ export function ProductionOrderActions({ order, user, needsInspection }: Product
           <Ban />
           取消
         </ActionButton>
+      )}
+      {user.permissions.has("productionOrders.edit") && status !== "COMPLETED" && status !== "CANCELLED" && (
+        <Button variant="outline" asChild>
+          <Link href={`/production-orders/${id}/assign`}>
+            <UserCog />
+            担当を変更
+          </Link>
+        </Button>
       )}
       {canPlan && status === "PLANNED" && (
         <Button variant="outline" asChild>
@@ -118,11 +138,19 @@ export function ProductionOrderActions({ order, user, needsInspection }: Product
           </Link>
         </Button>
       )}
-      {needsInspection && status === "INSPECTION" && user.permissions.has("inspections.edit") && (
+      {!finalInspection && status === "INSPECTION" && user.permissions.has("inspections.edit") && (
         <Button asChild>
           <Link href={`/inspections/new?order=${id}`}>
             <ClipboardCheck />
             最終検査を登録
+          </Link>
+        </Button>
+      )}
+      {finalInspection && canApproveInspection(finalInspection, user) && (
+        <Button asChild>
+          <Link href={`/production-orders/${id}/complete`}>
+            <PackageCheck />
+            完成を登録
           </Link>
         </Button>
       )}

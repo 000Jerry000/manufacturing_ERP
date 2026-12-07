@@ -1,4 +1,4 @@
-import { Ban, Check, Pencil, Send, Trash2, Undo2, X } from "lucide-react";
+import { Ban, Check, PackageCheck, Pencil, Send, Trash2, Undo2, X } from "lucide-react";
 import Link from "next/link";
 import { ActionButton } from "@/components/common/action-button";
 import { PdfLink } from "@/components/common/pdf-link";
@@ -11,20 +11,20 @@ import {
   requestInspectionApprovalAction,
   withdrawInspectionAction,
 } from "@/features/inspections/actions";
+import { canApproveInspection } from "@/features/inspections/access";
 import type { InspectionDetail } from "@/features/inspections/queries";
 import type { InspectionType } from "@/generated/prisma/enums";
 import type { CurrentUser } from "@/server/auth/session";
 
-const APPROVE_DESCRIPTIONS: Record<InspectionType, string> = {
+const APPROVE_DESCRIPTIONS: Record<Exclude<InspectionType, "FINAL">, string> = {
   RECEIVING: "不合格の分を、在庫から除きます。",
   IN_PROCESS: "不合格の分を、工程の良品から不良に移します。",
-  FINAL: "合格した分を完成品として入庫し、製造指示を完成にします。",
 };
 
 const CANCEL_DESCRIPTIONS: Record<InspectionType, string> = {
   RECEIVING: "在庫から除いた分も元に戻します。",
   IN_PROCESS: "不良に移した分も、工程の良品に戻します。",
-  FINAL: "入庫した完成品を在庫から除き、製造指示を検査待ちに戻します。",
+  FINAL: "入庫した完成品を在庫から除き、完成で消費した部材を在庫に戻して、製造指示を検査待ちに戻します。",
 };
 
 export function InspectionActions({ inspection, user }: { inspection: InspectionDetail; user: CurrentUser }) {
@@ -32,7 +32,6 @@ export function InspectionActions({ inspection, user }: { inspection: Inspection
   const target = { id, version };
   const canEdit = user.permissions.has("inspections.edit");
   const isApprover = user.permissions.has("inspections.approve");
-  const canApprove = isApprover && (user.isAdmin || inspection.requestedById !== user.id);
 
   return (
     <>
@@ -99,7 +98,7 @@ export function InspectionActions({ inspection, user }: { inspection: Inspection
           申請を取り下げ
         </ActionButton>
       )}
-      {status === "PENDING" && canApprove && (
+      {canApproveInspection(inspection, user) && (
         <>
           <ActionButton
             action={rejectInspectionAction}
@@ -115,23 +114,32 @@ export function InspectionActions({ inspection, user }: { inspection: Inspection
             <X />
             差し戻す
           </ActionButton>
-          <ActionButton
-            action={approveInspectionAction}
-            input={target}
-            variant="default"
-            success="検査を承認しました"
-            dialog={{
-              title: "検査を承認しますか?",
-              description:
-                type === "FINAL" || inspection.defectQuantity.gt(0)
+          {type === "FINAL" ? (
+            // 使った部材を確かめてから、承認と同時に完成にする
+            <Button asChild>
+              <Link href={`/production-orders/${inspection.productionOrderId}/complete`}>
+                <PackageCheck />
+                完成を登録
+              </Link>
+            </Button>
+          ) : (
+            <ActionButton
+              action={approveInspectionAction}
+              input={target}
+              variant="default"
+              success="検査を承認しました"
+              dialog={{
+                title: "検査を承認しますか?",
+                description: inspection.defectQuantity.gt(0)
                   ? APPROVE_DESCRIPTIONS[type]
                   : "不合格はないため、在庫や工程の数量は変わりません。",
-              confirmLabel: "承認する",
-            }}
-          >
-            <Check />
-            承認
-          </ActionButton>
+                confirmLabel: "承認する",
+              }}
+            >
+              <Check />
+              承認
+            </ActionButton>
+          )}
         </>
       )}
     </>

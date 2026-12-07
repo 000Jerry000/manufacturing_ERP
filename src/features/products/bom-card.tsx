@@ -1,4 +1,4 @@
-import { Pencil } from "lucide-react";
+import { ListTree, Pencil } from "lucide-react";
 import Link from "next/link";
 import { RelatedLink } from "@/components/common/detail-card";
 import { EmptyRow } from "@/components/common/list-controls";
@@ -40,14 +40,22 @@ export function BomCard({
     <section className="rounded-lg border bg-card">
       <div className="flex items-center justify-between px-4 py-3">
         <h2 className="text-base font-medium">部品構成(製品1{productUnit}あたり)</h2>
-        {canEdit && (
+        <span className="flex gap-2">
           <Button variant="outline" size="sm" asChild>
-            <Link href={`/products/${productId}/bom`}>
-              <Pencil />
-              構成を編集
+            <Link href={`/boms/${productId}`}>
+              <ListTree />
+              版と構成の木
             </Link>
           </Button>
-        )}
+          {canEdit && (
+            <Button variant="outline" size="sm" asChild>
+              <Link href={`/products/${productId}/bom`}>
+                <Pencil />
+                構成を編集
+              </Link>
+            </Button>
+          )}
+        </span>
       </div>
       <Table>
         <TableHeader>

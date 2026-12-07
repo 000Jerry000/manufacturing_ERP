@@ -3,23 +3,22 @@ import { getActualCosts, getCostDetail } from "@/features/costs/queries";
 import { cancelGoodsReceipt } from "@/features/goods-receipts/service";
 import { inspectionSchema, judgeMeasurement } from "@/features/inspections/schema";
 import * as inspections from "@/features/inspections/service";
-import { materialMovementSchema } from "@/features/production/material-schema";
-import { moveMaterials } from "@/features/production/materials";
 import * as production from "@/features/production/service";
+import { updateBom } from "@/features/products/bom-service";
 import { listBomLines, listRoutingSteps } from "@/features/products/queries";
 import { updateRouting } from "@/features/products/routing-service";
 import { bomSchema, routingSchema } from "@/features/products/schema";
-import { updateBom } from "@/features/products/service";
 import * as purchasing from "@/features/purchase-orders/service";
 import { finishWorkSchema, workLogSchema } from "@/features/work-logs/schema";
 import * as work from "@/features/work-logs/service";
 import { totalCost } from "@/features/production/cost";
 import { db } from "@/server/db";
-import { contextFor, itemByCode } from "../support/actors";
+import { itemByCode } from "../support/actors";
 import {
   approve,
   buyer,
   confirmedOrder,
+  employeeIdOf,
   management,
   materialWarehouse,
   planInput,
@@ -32,98 +31,20 @@ import {
   releasedPlan,
   today,
   warehouse,
+  workSlot,
 } from "../support/flows";
+import {
+  approveInspection,
+  createInspection,
+  inspectionTarget,
+  moveAll,
+  orderOf,
+  record,
+  workTarget,
+  worker,
+} from "../support/shopfloor";
 
 afterAll(() => db.$disconnect());
-
-const worker = await contextFor("worker");
-
-const orderOf = (id: string) =>
-  db.productionOrder.findUniqueOrThrow({
-    where: { id },
-    include: {
-      materials: { orderBy: { lineNumber: "asc" }, include: { item: true } },
-      operations: { orderBy: { sequence: "asc" } },
-    },
-  });
-const employeeIdOf = async (userId: string) =>
-  (await db.user.findUniqueOrThrow({ where: { id: userId } })).employeeId!;
-const workTarget = async (id: string) => {
-  const { version } = await db.workLog.findUniqueOrThrow({ where: { id } });
-  return { id, version };
-};
-const inspectionTarget = async (id: string) => {
-  const { version } = await db.inspection.findUniqueOrThrow({ where: { id } });
-  return { id, version };
-};
-
-type Result = { good?: string; defect?: string; minutes?: string; complete?: boolean };
-
-const record = (operationId: string, { good = "", defect = "", minutes = "60", complete = false }: Result, by = worker) =>
-  work.recordWork(
-    by,
-    workLogSchema.parse({
-      operationId,
-      employeeId: "",
-      workDate: today,
-      workType: "RUN",
-      minutes,
-      goodQuantity: good,
-      defectQuantity: defect,
-      defectType: defect ? "DIMENSION" : "NONE",
-      complete: complete ? "YES" : "NO",
-      notes: "",
-    }),
-  );
-
-async function moveAll(orderId: string, direction: "ISSUE" | "RETURN", quantity?: string) {
-  const order = await orderOf(orderId);
-  await moveMaterials(
-    worker,
-    materialMovementSchema.parse({
-      productionOrderId: orderId,
-      direction,
-      movedOn: today,
-      lines: order.materials.map((line) => ({
-        materialId: line.id,
-        warehouseId: line.item.type === "MATERIAL" ? materialWarehouse.id : productWarehouse.id,
-        quantity: quantity ?? line.requiredQuantity.toString(),
-      })),
-    }),
-  );
-}
-
-type InspectionOptions = {
-  type: "RECEIVING" | "IN_PROCESS" | "FINAL";
-  targetId: string;
-  quantity: string;
-  defect?: string;
-  warehouseId?: string;
-};
-
-async function createInspection({ type, targetId, quantity, defect, warehouseId = "" }: InspectionOptions) {
-  return inspections.createInspection(
-    worker,
-    inspectionSchema.parse({
-      type,
-      targetId,
-      warehouseId,
-      inspectionDate: today,
-      inspectorId: await employeeIdOf(worker.actor.id),
-      quantity,
-      notes: "",
-      measurements: [
-        { name: "外径", lowerLimit: "19.98", upperLimit: "20.02", unit: "mm", measuredValue: "20.01", judgement: "PASS", notes: "" },
-      ],
-      defects: defect ? [{ type: "APPEARANCE", quantity: defect, notes: "打痕" }] : [],
-    }),
-  );
-}
-
-async function approveInspection(id: string) {
-  await inspections.requestInspectionApproval(worker, await inspectionTarget(id));
-  await inspections.approveInspection(planner, await inspectionTarget(id));
-}
 
 describe("製造から完成まで", () => {
   it("作業と検査を登録すると、完成品が入庫され、実際原価が集計される", async () => {
@@ -163,8 +84,8 @@ describe("製造から完成まで", () => {
     await expect(record(finishing!.id, { good: "41" })).rejects.toThrow("前の工程");
     await expect(work.completeOperation(worker, { id: turning!.id })).rejects.toThrow("60個あります");
     await expect(record(finishing!.id, { good: "40", complete: true })).rejects.toThrow("前の工程");
-    await record(turning!.id, { good: "58", defect: "2", minutes: "260", complete: true });
-    await record(finishing!.id, { good: "98", minutes: "120", complete: true });
+    await record(turning!.id, { good: "58", defect: "2", minutes: 260, complete: true });
+    await record(finishing!.id, { good: "98", minutes: 120, complete: true });
     expect((await orderOf(orderId)).status).toBe("INSPECTION");
 
     const final = { type: "FINAL", targetId: orderId, warehouseId: productWarehouse.id } as const;
@@ -219,7 +140,7 @@ describe("製造から完成まで", () => {
     await expect(work.cancelWork(worker, await workTarget(started.id), "誤り")).rejects.toThrow("完成するまでの間だけ");
 
     // 完成後は実績も部材も動かせず、検査を取り消すと入庫前に戻る
-    await expect(record(finishing!.id, { minutes: "10" })).rejects.toThrow("完成するまでの間だけ");
+    await expect(record(finishing!.id, { minutes: 10 })).rejects.toThrow("完成するまでの間だけ");
     await expect(moveAll(orderId, "RETURN", "0.1")).rejects.toThrow("完成するまでの間だけ");
     await expect(
       inspections.cancelInspection(worker, await inspectionTarget(inspection.id), "誤り"),
@@ -231,7 +152,7 @@ describe("製造から完成まで", () => {
 
     // もう一度完成すると、新しく確定する。取り消した原価も残る
     const again = await createInspection({ ...final, quantity: "98" });
-    await record(finishing!.id, { minutes: "30" });
+    await record(finishing!.id, { minutes: 30 });
     await approveInspection(again.id);
     const [cancelled, latest] = await costsOf();
     expect(cancelled!.cancelledAt).not.toBeNull();
@@ -248,12 +169,14 @@ describe("製造から完成まで", () => {
     const { id: itemId, version } = await itemByCode("P00012");
     const { id } = await production.createProductionOrder(planner, planInput(itemId, "10"));
     const planned = await db.productionOrder.findUniqueOrThrow({ where: { id }, include: { bom: true, routing: true } });
-    expect(planned).toMatchObject({ bom: { isCurrent: true }, routing: { isCurrent: true } });
+    expect(planned).toMatchObject({ bom: { revision: 1 }, routing: { isCurrent: true } });
 
     const lines = await listBomLines(itemId);
     const steps = await listRoutingSteps(itemId);
     const bomInput = (notes: string) =>
       bomSchema.parse({
+        effectiveFrom: today,
+        notes: "",
         lines: lines.map((line) => ({
           componentItemId: line.componentItemId,
           quantity: String(line.quantity),
@@ -267,6 +190,7 @@ describe("製造から完成まで", () => {
       itemId,
       version + 1,
       routingSchema.parse({
+        notes: "",
         steps: steps.map((step) => ({
           processId: step.processId,
           setupMinutes: String(step.setupMinutes),
@@ -281,7 +205,7 @@ describe("製造から完成まで", () => {
       where: { id },
       include: { bom: { include: { lines: true } }, routing: { include: { steps: true } } },
     });
-    expect(row).toMatchObject({ bomId: planned.bomId, bom: { isCurrent: false }, routing: { isCurrent: false } });
+    expect(row).toMatchObject({ bomId: planned.bomId, bom: { revision: 1 }, routing: { isCurrent: false } });
     expect(row.bom!.lines.map((line) => line.notes)).toEqual(lines.map((line) => line.notes));
     expect(row.routing!.steps).toHaveLength(steps.length);
 
@@ -289,7 +213,7 @@ describe("製造から完成まで", () => {
     await production.updateProductionOrder(planner, await planTarget(id), planInput(itemId, "10"));
     expect(
       await db.productionOrder.findUniqueOrThrow({ where: { id }, include: { bom: true, routing: true } }),
-    ).toMatchObject({ bom: { isCurrent: true }, routing: { isCurrent: true } });
+    ).toMatchObject({ bom: { revision: 2 }, routing: { isCurrent: true } });
     await production.cancelProductionOrder(planner, await planTarget(id), "試験の終了");
   });
 
@@ -341,12 +265,12 @@ describe("作業実績", () => {
     const { itemId } = await confirmedOrder("P00012", "C0004", "20");
     const orderId = await releasedPlan(itemId, "20");
     const [turning, finishing] = (await orderOf(orderId)).operations;
+    const plannerId = await employeeIdOf(planner);
     const input = workLogSchema.parse({
       operationId: turning!.id,
-      employeeId: await employeeIdOf(planner.actor.id),
-      workDate: today,
+      employeeId: plannerId,
       workType: "RUN",
-      minutes: "30",
+      ...(await workSlot(plannerId, 30)),
       goodQuantity: "10",
       defectQuantity: "",
       defectType: "NONE",
@@ -363,7 +287,7 @@ describe("作業実績", () => {
     await expect(work.cancelWork(worker, await workTarget(own.id), "誤り")).rejects.toThrow("12個を処理している");
     await record(turning!.id, { good: "6", complete: true }, planner);
     await expect(record(turning!.id, { good: "1" })).rejects.toThrow("時間だけを追加");
-    await record(turning!.id, { minutes: "15" });
+    await record(turning!.id, { minutes: 15 });
     expect((await orderOf(orderId)).operations[0]!.status).toBe("COMPLETED");
 
     // 数量のある実績を取り消すと、完了した工程も作業中に戻る
@@ -400,7 +324,7 @@ describe("品質検査", () => {
     const { itemId } = await confirmedOrder("P00008", "C0005", "10");
     const orderId = await releasedPlan(itemId, "10");
     const [milling, coating] = (await orderOf(orderId)).operations;
-    await record(milling!.id, { good: "10", minutes: "200", complete: true });
+    await record(milling!.id, { good: "10", minutes: 200, complete: true });
     const inspection = await createInspection({
       type: "IN_PROCESS",
       targetId: milling!.id,

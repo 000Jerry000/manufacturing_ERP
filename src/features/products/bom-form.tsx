@@ -4,9 +4,9 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { type Control, useController, useFieldArray, useForm } from "react-hook-form";
+import { type Control, useController, useFieldArray, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
-import { EntityForm } from "@/components/common/form-controls";
+import { EntityForm, FormSection, TextField } from "@/components/common/form-controls";
 import { CellError } from "@/components/common/lines-editor";
 import { LookupSelect } from "@/components/common/lookup-select";
 import { Button } from "@/components/ui/button";
@@ -20,24 +20,30 @@ import { applyActionErrors } from "@/lib/form-errors";
 
 type BomFormProps = {
   product: { id: string; version: number; unit: string };
+  /** 最初の版では、過去の日付も選べる */
+  isFirst: boolean;
+  today: string;
   defaultValues: BomFormValues;
   /** 登録済みの部材。ID から表示名と単位を引くために渡す */
   components: ItemLookupOption[];
 };
 
-export function BomForm({ product, defaultValues, components }: BomFormProps) {
+export function BomForm({ product, isFirst, today, defaultValues, components }: BomFormProps) {
   const router = useRouter();
   const form = useForm({
     resolver: zodResolver(bomSchema, undefined, { raw: true }),
     defaultValues,
   });
   const { fields, append, remove, move } = useFieldArray({ control: form.control, name: "lines" });
+  const effectiveFrom = useWatch({ control: form.control, name: "effectiveFrom" });
 
   const onSubmit = form.handleSubmit(async (values) => {
     const result = await updateBomAction({ id: product.id, version: product.version, values });
     if (!result.ok) return applyActionErrors(form, result);
-    toast.success("部品構成を変更しました");
-    router.push(`/products/${product.id}`);
+    const { revision } = result.data;
+    if (revision) toast.success(`部品構成の第${revision}版を登録しました`);
+    else toast.info("内容が同じため、新しい版は作りませんでした");
+    router.push(`/boms/${product.id}${revision ? `?version=${revision}` : ""}`);
   });
 
   return (
@@ -45,9 +51,29 @@ export function BomForm({ product, defaultValues, components }: BomFormProps) {
       onSubmit={onSubmit}
       isSubmitting={form.formState.isSubmitting}
       submitLabel="構成を保存"
-      cancelHref={`/products/${product.id}`}
+      cancelHref={`/boms/${product.id}`}
       className="max-w-6xl"
     >
+      <FormSection
+        title="適用"
+        description="適用開始日以降に始まる生産計画に使います。それより前に始まる計画には、いままでの版を使います。"
+      >
+        <TextField
+          control={form.control}
+          name="effectiveFrom"
+          label="適用開始日"
+          required
+          type="date"
+          hint={
+            isFirst
+              ? "この日より前に始める製造は、計画できません"
+              : effectiveFrom > today
+                ? "この日が来るまでは、いままでの版を使います"
+                : "今日から切り替えます"
+          }
+        />
+        <TextField control={form.control} name="notes" label="変更の理由" hint="設計変更の番号や、変えた理由" />
+      </FormSection>
       <Table>
         <TableHeader>
           <TableRow>

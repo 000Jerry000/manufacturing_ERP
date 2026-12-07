@@ -7,7 +7,7 @@ import { Decimal, toDecimal } from "@/lib/money";
  * 品目ごとの在庫の見通し。
  *
  * - 引当: 手持ちの在庫のうち、使い道が決まっている数
- *   - 製造指示の部材で、まだ出庫していない数
+ *   - 製造指示の部材で、まだ出庫していない数(検査待ちで、完成のときに使う分を含む)
  *   - 在庫から出荷する受注の未出荷数
  *   - 受注生産で完成し、出荷を待っている数
  * - 計画中の所要: まだ指示していない生産計画で使う数
@@ -71,7 +71,7 @@ export async function getPositions(
         MIN(o.planned_start) FILTER (WHERE m.required_quantity > m.issued_quantity) AS need_date
       FROM production_order_materials m
       JOIN production_orders o ON o.id = m.production_order_id
-      WHERE o.status IN ('PLANNED', 'RELEASED', 'IN_PROGRESS')
+      WHERE o.status IN ('PLANNED', 'RELEASED', 'IN_PROGRESS', 'INSPECTION')
       GROUP BY m.item_id
     ),
     sales AS (

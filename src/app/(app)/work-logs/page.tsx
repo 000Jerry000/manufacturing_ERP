@@ -1,18 +1,18 @@
 import type { Metadata } from "next";
-import { DataList } from "@/components/common/data-list";
+import { DataList, PrimaryLink } from "@/components/common/data-list";
 import { RelatedLink } from "@/components/common/detail-card";
 import { StatusBadge } from "@/components/common/status-badge";
 import { listActiveProcesses } from "@/features/processes/queries";
+import { canChangeWork } from "@/features/work-logs/access";
 import { workLogStatus } from "@/features/work-logs/columns";
 import { getOwnEmployee, getRunningWork, listWorkLogs } from "@/features/work-logs/queries";
 import { DEFECT_TYPE_LABELS, WORK_TYPE_LABELS, workLogListSchema } from "@/features/work-logs/schema";
+import { periodText } from "@/features/work-logs/times";
 import { CancelWorkButton, CurrentWork } from "@/features/work-logs/work-actions";
 import { formatCount, formatDate, formatDecimal } from "@/lib/format";
 import { requirePermission } from "@/server/auth/session";
 
 export const metadata: Metadata = { title: "作業実績" };
-
-const OPEN_STATUSES = ["RELEASED", "IN_PROGRESS", "INSPECTION"];
 
 export default async function WorkLogsPage({ searchParams }: PageProps<"/work-logs">) {
   const user = await requirePermission("workLogs.view");
@@ -61,7 +61,16 @@ export default async function WorkLogsPage({ searchParams }: PageProps<"/work-lo
         { type: "date", name: "to", label: "作業日(まで)" },
       ]}
       columns={[
-        { label: "作業日", sortKey: "workDate", value: (row) => formatDate(row.workDate) },
+        {
+          label: "作業日",
+          sortKey: "workDate",
+          value: (row) => (
+            <>
+              <PrimaryLink href={`/work-logs/${row.id}`}>{formatDate(row.workDate)}</PrimaryLink>
+              <span className="block text-xs text-muted-foreground tabular-nums">{periodText(row)}</span>
+            </>
+          ),
+        },
         { label: "社員", value: (row) => row.employee.name },
         {
           label: "製造番号",
@@ -111,10 +120,7 @@ export default async function WorkLogsPage({ searchParams }: PageProps<"/work-lo
         },
         canEdit && {
           label: "操作",
-          value: (row) =>
-            !row.cancelledAt &&
-            OPEN_STATUSES.includes(row.operation.productionOrder.status) &&
-            (user.permissions.has("processes.edit") || row.employee.id === own?.id) && <CancelWorkButton log={row} />,
+          value: (row) => canChangeWork(row, user.permissions, own?.id) && <CancelWorkButton log={row} />,
         },
       ]}
     >

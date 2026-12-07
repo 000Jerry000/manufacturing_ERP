@@ -157,7 +157,7 @@ export async function removeEmployee(context: ServiceContext, id: string) {
   } catch (error) {
     if (isForeignKeyViolation(error)) {
       throw new BusinessError(
-        "この社員は、利用者や得意先の営業担当として登録されているため削除できません。退職した場合は「退職処理」を行ってください。",
+        "この社員は、利用者、得意先の営業担当、製造の担当などとして登録されているため削除できません。退職した場合は「退職処理」を行ってください。",
       );
     }
     throw error;

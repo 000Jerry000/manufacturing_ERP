@@ -19,7 +19,7 @@ export async function saveDepartments(context: ServiceContext, { departments }: 
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('departments'))`;
     const before = await tx.department.findMany({
       orderBy: { sortOrder: "asc" },
-      include: { _count: { select: { employees: true } } },
+      include: { _count: { select: { employees: true, productionOrders: true } } },
     });
 
     const keptIds = new Set(departments.map((row) => row.departmentId).filter(Boolean));
@@ -32,6 +32,10 @@ export async function saveDepartments(context: ServiceContext, { departments }: 
       throw new BusinessError(
         `「${inUse.name}」には社員が${inUse._count.employees}名登録されているため、削除できません。`,
       );
+    }
+    const assigned = removed.find((row) => row._count.productionOrders > 0);
+    if (assigned) {
+      throw new BusinessError(`「${assigned.name}」が担当した製造指示があるため、削除できません。名前を変えることはできます。`);
     }
     await tx.department.deleteMany({ where: { id: { in: removed.map((row) => row.id) } } });
 

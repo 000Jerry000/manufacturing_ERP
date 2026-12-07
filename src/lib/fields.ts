@@ -133,7 +133,26 @@ export const optionalId = z
   .union([z.literal(""), z.uuid()])
   .transform((value) => value || null);
 
+/** 「未設定」を選べる選択欄の値。選択欄は空文字を値にできないため、NONE で表す */
+export const NOT_SELECTED = "NONE";
+
+export const selectableId = z
+  .union([z.literal(NOT_SELECTED), z.literal(""), z.uuid()])
+  .transform((value) => (value === NOT_SELECTED ? null : value || null));
+
+/** 「未設定」を先頭に加えた選択肢 */
+export const selectableOptions = (rows: { id: string; name: string }[]) => [
+  { value: NOT_SELECTED, label: "未設定" },
+  ...rows.map((row) => ({ value: row.id, label: row.name })),
+];
+
 export const requiredId = (label: string) => z.uuid(`${label}を選択してください`);
+
+export const requiredTime = (label: string) =>
+  z
+    .string()
+    .min(1, `${label}を入力してください`)
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "時刻の形式で入力してください");
 
 /** 更新時に、どの時点の内容を編集したかを一緒に送る */
 export const versionedInput = <T extends z.ZodType>(values: T) =>

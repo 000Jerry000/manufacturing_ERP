@@ -11,7 +11,7 @@ import { toDecimal } from "@/lib/money";
 import { db } from "@/server/db";
 import { postMovements } from "@/server/stock";
 import { SEED_CONTEXT, forMissing, idsByCode, openingDate } from "./helpers";
-import { HOLIDAYS, PROCESSES, ROUTINGS, WAREHOUSES } from "./production-data";
+import { HOLIDAYS, PROCESSES, PROCESS_INSTRUCTIONS, ROUTINGS, WAREHOUSES } from "./production-data";
 
 async function seedCalendar() {
   if ((await db.calendarDay.count()) > 0) return;
@@ -28,7 +28,6 @@ async function seedCalendar() {
 
 async function seedProcesses() {
   const supplierId = idsByCode(await db.supplier.findMany());
-  let sortOrder = 0;
   await forMissing(PROCESSES, await db.process.findMany(), async ({ supplier, notes = "", ...values }) =>
     createProcess(
       SEED_CONTEXT,
@@ -36,7 +35,8 @@ async function seedProcesses() {
         ...values,
         type: supplier ? "OUTSOURCED" : "INTERNAL",
         supplierId: supplier ? supplierId(supplier) : "",
-        sortOrder: String((sortOrder += 10)),
+        // コードの番号が、標準的な順番を表す
+        sortOrder: String(Number(values.code.slice(2))),
         notes,
       }),
     ),
@@ -56,6 +56,7 @@ async function seedRoutings() {
       product.itemId,
       product.item.version,
       routingSchema.parse({
+        notes: "",
         steps: steps.map(([process, first, second]) => {
           const isOutsourced = typeof second === "number";
           return {
@@ -64,7 +65,7 @@ async function seedRoutings() {
             runMinutes: isOutsourced ? "0" : second,
             outsourceUnitPrice: isOutsourced ? first : "0",
             outsourceDays: isOutsourced ? String(second) : "0",
-            notes: "",
+            notes: PROCESS_INSTRUCTIONS[process] ?? "",
           };
         }),
       }),

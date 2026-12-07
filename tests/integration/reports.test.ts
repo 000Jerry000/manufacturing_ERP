@@ -45,6 +45,7 @@ import {
   ship,
   stockProduct,
   today,
+  workSlot,
 } from "../support/flows";
 
 afterAll(() => db.$disconnect());
@@ -232,9 +233,8 @@ describe("生産", () => {
       workLogSchema.parse({
         operationId: operation.id,
         employeeId: worker.id,
-        workDate: today,
         workType: "RUN",
-        minutes: "90",
+        ...(await workSlot(worker.id, 90)),
         goodQuantity: "8",
         defectQuantity: "2",
         defectType: "DIMENSION",

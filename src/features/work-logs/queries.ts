@@ -1,6 +1,7 @@
 import "server-only";
 import type { WorkLogListParams } from "@/features/work-logs/schema";
 import type { Prisma } from "@/generated/prisma/client";
+import { businessToday, formatTime, fromIsoDate } from "@/lib/format";
 import { db } from "@/server/db";
 import { dateRange, pageOf } from "@/server/list-query";
 
@@ -72,6 +73,26 @@ export async function getRunningWork(userId: string) {
     where: { employee: { user: { id: userId } }, minutes: null, cancelledAt: null },
     include: workLogInclude,
   });
+}
+
+/** 呼び出し側で workLogs.view を確認してから使うこと */
+export async function getWorkLog(id: string) {
+  return db.workLog.findUnique({
+    where: { id },
+    include: { ...workLogInclude, cancelledBy: { select: { name: true } } },
+  });
+}
+
+/** 今日の最後の作業が終わった時刻。まだなければ始業時刻。続けて入力するときの初期値にする */
+export async function nextStartTime(employeeId?: string) {
+  const last =
+    employeeId &&
+    (await db.workLog.findFirst({
+      where: { employeeId, cancelledAt: null, workDate: fromIsoDate(businessToday()), endedAt: { not: null } },
+      orderBy: { endedAt: "desc" },
+    }));
+  if (last && last.endedAt) return formatTime(last.endedAt);
+  return (await db.companySetting.findUniqueOrThrow({ where: { id: 1 } })).workStartTime;
 }
 
 export async function getOwnEmployee(userId: string) {

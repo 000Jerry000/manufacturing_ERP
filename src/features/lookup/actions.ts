@@ -86,6 +86,8 @@ export const lookupEmployeesAction = authorizedAction({
     "customers.edit",
     "quotations.edit",
     "salesOrders.edit",
+    "productionPlans.edit",
+    "productionOrders.edit",
     "processes.edit",
     "inspections.edit",
     "users.edit",

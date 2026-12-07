@@ -14,10 +14,12 @@ import {
 import { materialLifecycle, productLifecycle } from "@/features/items/lifecycle";
 import { createMaterialSchema } from "@/features/materials/schema";
 import { createMaterial } from "@/features/materials/service";
+import { updateBom } from "@/features/products/bom-service";
 import { createProductSchema } from "@/features/products/schema";
 import { listWhereUsed } from "@/features/products/queries";
-import { createProduct, updateBom, updateProduct } from "@/features/products/service";
+import { createProduct, updateProduct } from "@/features/products/service";
 import { createUser, setUserActive, updateUser } from "@/features/users/service";
+import { businessToday } from "@/lib/format";
 import { type Actor, SYSTEM_CONTEXT, type ServiceContext } from "@/server/context";
 import { db } from "@/server/db";
 
@@ -93,8 +95,10 @@ const newProduct = () => createProduct(SYSTEM_CONTEXT, productInput());
 
 const versionOf = async (id: string) => (await db.item.findUniqueOrThrow({ where: { id } })).version;
 
-const setBom = async (productId: string, componentIds: string[], quantity = "1") =>
+const setBom = async (productId: string, componentIds: string[], quantity = "1", effectiveFrom = businessToday()) =>
   updateBom(SYSTEM_CONTEXT, productId, await versionOf(productId), {
+    effectiveFrom,
+    notes: "",
     lines: componentIds.map((componentItemId) => ({ componentItemId, quantity, lossRate: "0", notes: "" })),
   });
 
@@ -230,10 +234,10 @@ describe("製品と材料", () => {
       orderBy: { revision: "asc" },
     });
     expect(
-      boms.map((bom) => [bom.revision, bom.isCurrent, bom.lines.map((line) => [line.componentItemId, String(line.quantity)])]),
+      boms.map((bom) => [bom.revision, bom.lines.map((line) => [line.componentItemId, String(line.quantity)])]),
     ).toEqual([
-      [1, false, [[first.id, "1"]]],
-      [2, true, [[second.id, "2.5"]]],
+      [1, [[first.id, "1"]]],
+      [2, [[second.id, "2.5"]]],
     ]);
     expect(await listWhereUsed(first.id), "使用中でない版は、使用先に含めない").toEqual([]);
     expect((await listWhereUsed(second.id)).map((row) => row.product.itemId)).toEqual([product.id]);

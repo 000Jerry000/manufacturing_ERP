@@ -7,23 +7,29 @@ import { PageHeader } from "@/components/common/page-header";
 import { Quantity } from "@/components/common/quantity";
 import { StatusBadge } from "@/components/common/status-badge";
 import { Button } from "@/components/ui/button";
+import { DocumentHistory } from "@/features/audit-logs/document-history";
+import { loadCalendar } from "@/features/calendar/service";
 import { getActualCosts } from "@/features/costs/queries";
 import { passedQuantity } from "@/features/inspections/columns";
 import { InspectionStatusBadge } from "@/features/inspections/inspection-status";
 import { listInspectionsOf } from "@/features/inspections/queries";
 import { INSPECTION_TYPE_LABELS } from "@/features/inspections/schema";
-import { getPositions } from "@/features/inventory/positions";
 import { canViewProductCost } from "@/features/items/access";
 import { productSpecification } from "@/features/lookup/options";
+import { checkMaterials } from "@/features/production/availability";
 import { totalCost } from "@/features/production/cost";
+import { assessDelay } from "@/features/production/delay";
 import { inputQuantityOf } from "@/features/production/progress";
 import { ProductionOrderActions } from "@/features/production/production-actions";
 import { OperationStatusBadge, PriorityBadge, ProductionStatusBadge } from "@/features/production/production-status";
 import { getProductionOrder } from "@/features/production/queries";
-import { PRIORITY_LABELS } from "@/features/production/schema";
+import { AVAILABILITY, PRIORITY_LABELS, workOrderNumber } from "@/features/production/schema";
+import { getBomOn } from "@/features/products/queries";
+import { canChangeWork } from "@/features/work-logs/access";
 import { workLogStatus } from "@/features/work-logs/columns";
 import { getOwnEmployee, getRunningWork, listWorkLogsOf } from "@/features/work-logs/queries";
 import { DEFECT_TYPE_LABELS, WORK_TYPE_LABELS } from "@/features/work-logs/schema";
+import { periodText } from "@/features/work-logs/times";
 import {
   CancelWorkButton,
   CompleteOperationButton,
@@ -32,7 +38,7 @@ import {
   StartWorkButton,
 } from "@/features/work-logs/work-actions";
 import { businessToday, formatCount, formatDate, formatDateTime, formatDecimal, formatYen, toIsoDate } from "@/lib/format";
-import { sum, toDecimal } from "@/lib/money";
+import { Decimal, sum, toDecimal } from "@/lib/money";
 import { findByRouteId } from "@/lib/route-params";
 import { requirePermission } from "@/server/auth/session";
 import { db } from "@/server/db";
@@ -44,10 +50,18 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
   const order = await findByRouteId(params, getProductionOrder);
   const { item, status, salesOrderLine } = order;
   const { permissions } = user;
-  const positions = new Map(
-    (await getPositions(db, { itemIds: order.materials.map((line) => line.itemId) })).map((row) => [row.itemId, row]),
-  );
   const isOpen = !["COMPLETED", "CANCELLED"].includes(status);
+  const plannedStart = toIsoDate(order.plannedStart);
+  const today = businessToday();
+  // 出庫していない分が、在庫と入荷の予定でそろうかどうか
+  const remaining = order.materials.map((line) => ({
+    itemId: line.itemId,
+    requiredQuantity: Decimal.max(toDecimal(line.requiredQuantity).sub(toDecimal(line.issuedQuantity)), 0),
+  }));
+  const availability = isOpen ? await checkMaterials(db, remaining, { startDate: plannedStart, own: remaining }) : [];
+  const missing = availability.filter((row) => row.status === "SHORT" || row.status === "LATE");
+  const delay = isOpen ? assessDelay(order, today, await loadCalendar(db)) : null;
+  const latestBom = status === "PLANNED" ? await getBomOn(db, item.id, plannedStart) : null;
   const isOnFloor = isOpen && status !== "PLANNED";
   const inspections = await listInspectionsOf({ productionOrderId: order.id });
   const workLogs = await listWorkLogsOf(order.id);
@@ -83,24 +97,37 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
           <ProductionOrderActions
             order={order}
             user={user}
-            needsInspection={!inspections.some((row) => row.type === "FINAL" && row.status !== "CANCELLED")}
+            finalInspection={inspections.find((row) => row.type === "FINAL" && row.status !== "CANCELLED")}
           />
         }
       />
       <CurrentWork log={current} />
       {status === "CANCELLED" && <Notice>取り消しました。理由: {order.cancelReason}</Notice>}
-      {status === "PLANNED" && toIsoDate(order.plannedStart) < businessToday() && (
+      {status === "PLANNED" && plannedStart < today && (
         <Notice tone="warning">開始予定日が過ぎていますが、製造指示が発行されていません。</Notice>
       )}
-      {status === "INSPECTION" && isShortOfIssue && (
+      {delay?.level && (
         <Notice tone="warning">
-          必要数より出庫が少ない部材があります。使った数を出庫に登録してから、最終検査を承認してください。
+          {`完成が必要な日(${formatDate(order.dueDate)})${delay.level === "LATE" ? "を過ぎています" : "に間に合わない見込みです"}。完了の見込みは ${delay.forecast.replaceAll("-", "/")} です。${delay.cause}。`}
         </Notice>
       )}
-      {isOpen && order.plannedEnd > order.dueDate && (
+      {latestBom && latestBom.id !== order.bomId && (
         <Notice tone="warning">
-          完了予定日が、完成が必要な日({formatDate(order.dueDate)})より遅くなっています。
+          {`開始予定日に使う部品構成は、第${latestBom.revision}版です。「計画を変更」で保存し直すと、新しい構成で部材を計算します。`}
         </Notice>
+      )}
+      {status !== "INSPECTION" && missing.length > 0 && (
+        <Notice tone="warning">
+          {`開始予定日までにそろわない部材があります: ${missing.map((row) => row.name).join("、")}。`}
+          {permissions.has("productionPlans.view") && (
+            <Link href="/production-plans/requirements" className="ml-1 underline">
+              材料と半製品の所要を確認
+            </Link>
+          )}
+        </Notice>
+      )}
+      {status === "INSPECTION" && isShortOfIssue && (
+        <Notice>出庫が必要数より少ない部材は、完成を登録するときに、使った数を確かめて在庫から引きます。</Notice>
       )}
       <div className="grid items-start gap-5 xl:grid-cols-2">
         <DetailCard
@@ -126,6 +153,30 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
                 </RelatedLink>
               ) : (
                 "在庫用"
+              ),
+            ],
+            ["担当部署", order.department?.name],
+            ["責任者", order.manager?.name],
+            [
+              "部品構成",
+              order.bom && (
+                <RelatedLink
+                  href={`/boms/${item.id}?version=${order.bom.revision}`}
+                  allowed={permissions.has("products.view")}
+                >
+                  第{order.bom.revision}版
+                </RelatedLink>
+              ),
+            ],
+            [
+              "工程順序",
+              order.routing && (
+                <RelatedLink
+                  href={`/routings/${item.id}?version=${order.routing.revision}`}
+                  allowed={permissions.has("products.view")}
+                >
+                  第{order.routing.revision}版
+                </RelatedLink>
               ),
             ],
             ["備考", order.notes],
@@ -184,11 +235,65 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
                     <StatusBadge tone="info">外注</StatusBadge>
                   </span>
                 )}
-                {row.notes && <span className="block text-xs text-muted-foreground">{row.notes}</span>}
+                <span className="block text-xs text-muted-foreground tabular-nums">
+                  {workOrderNumber(order.number, row.sequence)}
+                </span>
+                {row.notes && (
+                  <span className="block max-w-64 text-xs whitespace-normal text-muted-foreground">{row.notes}</span>
+                )}
               </>
             ),
           },
-          { label: "予定", value: (row) => `${formatDate(row.plannedStart)} 〜 ${formatDate(row.plannedEnd)}` },
+          {
+            label: "担当",
+            value: (row) =>
+              row.isOutsourced ? (
+                <>
+                  {row.supplier?.name ?? "外注先未定"}
+                  {row.purchaseOrderLines.map((line) => (
+                    <span key={line.id} className="block">
+                      <RelatedLink
+                        href={`/purchase-orders/${line.purchaseOrder.id}`}
+                        allowed={permissions.has("purchaseOrders.view")}
+                      >
+                        {line.purchaseOrder.number}
+                      </RelatedLink>
+                    </span>
+                  ))}
+                </>
+              ) : (
+                (row.assignee?.name ?? "未設定")
+              ),
+          },
+          {
+            label: "予定",
+            value: (row) => (
+              <>
+                {formatDate(row.plannedStart).slice(5)}
+                <span className="block">〜{formatDate(row.plannedEnd).slice(5)}</span>
+              </>
+            ),
+          },
+          {
+            label: "実績(開始・終了)",
+            value: (row) =>
+              // 外注の工程は、届いた日時だけを記録する
+              row.isOutsourced ? (
+                row.completedAt ? (
+                  `入荷 ${formatDateTime(row.completedAt).slice(5)}`
+                ) : (
+                  "–"
+                )
+              ) : row.startedAt ? (
+                <>
+                  {formatDateTime(row.startedAt).slice(5)}
+                  <span className="block">〜{row.completedAt && formatDateTime(row.completedAt).slice(5)}</span>
+                </>
+              ) : (
+                "–"
+              ),
+          },
+          { label: "予定数", align: "right", value: () => formatDecimal(order.quantity) },
           {
             label: "時間(実績/予定)",
             align: "right",
@@ -197,26 +302,6 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
           },
           { label: "良品", align: "right", value: (row) => formatDecimal(row.goodQuantity) },
           { label: "不良", align: "right", value: (row) => formatDecimal(row.defectQuantity) },
-          {
-            label: "外注",
-            value: (row) =>
-              row.isOutsourced ? (
-                <span className="inline-flex flex-wrap items-center gap-2">
-                  {row.supplier?.name ?? "外注先未定"}
-                  {row.purchaseOrderLines.map((line) => (
-                    <RelatedLink
-                      key={line.id}
-                      href={`/purchase-orders/${line.purchaseOrder.id}`}
-                      allowed={permissions.has("purchaseOrders.view")}
-                    >
-                      {line.purchaseOrder.number}
-                    </RelatedLink>
-                  ))}
-                </span>
-              ) : (
-                "–"
-              ),
-          },
           {
             label: "状態",
             value: (row) => <OperationStatusBadge status={row.status} />,
@@ -292,13 +377,20 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
           isOpen && {
             label: "手持ちの在庫",
             align: "right",
+            value: (line) => (
+              <Quantity value={availability.find((row) => row.itemId === line.itemId)!.onHand} unit={line.item.unit} />
+            ),
+          },
+          isOpen && {
+            label: "見通し",
             value: (line) => {
-              const onHand = positions.get(line.itemId)!.onHand;
-              const isShort = onHand.lt(line.requiredQuantity.sub(line.issuedQuantity).toString());
+              const row = availability.find((other) => other.itemId === line.itemId)!;
+              if (row.required === "0") return <StatusBadge tone="neutral">出庫済</StatusBadge>;
               return (
                 <span className="inline-flex items-center gap-2">
-                  {isShort && <StatusBadge tone="danger">不足</StatusBadge>}
-                  <Quantity value={onHand} unit={line.item.unit} />
+                  <StatusBadge tone={AVAILABILITY[row.status].tone}>{AVAILABILITY[row.status].label}</StatusBadge>
+                  {row.status === "SHORT" && `${formatDecimal(row.shortage)}${row.unit}`}
+                  {row.arrival && `${row.arrival.replaceAll("-", "/")}予定`}
                 </span>
               );
             },
@@ -344,7 +436,17 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
           empty="作業実績はまだありません。"
           rowClassName={(row) => (row.cancelledAt ? "text-muted-foreground" : undefined)}
           columns={[
-            { label: "作業日", value: (row) => formatDate(row.workDate) },
+            {
+              label: "作業日",
+              value: (row) => (
+                <>
+                  <RelatedLink href={`/work-logs/${row.id}`} allowed>
+                    {formatDate(row.workDate)}
+                  </RelatedLink>
+                  <span className="block text-xs text-muted-foreground tabular-nums">{periodText(row)}</span>
+                </>
+              ),
+            },
             { label: "社員", value: (row) => row.employee.name },
             { label: "工程", value: (row) => row.operation.process.name },
             { label: "種類", value: (row) => WORK_TYPE_LABELS[row.workType] },
@@ -371,13 +473,12 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
             },
             canWork && {
               label: "操作",
-              value: (row) =>
-                !row.cancelledAt &&
-                (permissions.has("processes.edit") || row.employee.id === own?.id) && <CancelWorkButton log={row} />,
+              value: (row) => canChangeWork(row, permissions, own?.id) && <CancelWorkButton log={row} />,
             },
           ]}
         />
       )}
+      <DocumentHistory targets={[{ entityType: "productionOrder", ids: [order.id] }]} showChanges />
     </>
   );
 }
