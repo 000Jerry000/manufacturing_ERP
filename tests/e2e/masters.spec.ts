@@ -1,18 +1,6 @@
-import { type Page, expect, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { DEMO_PASSWORD } from "../support/test-env";
-import { login } from "./helpers";
-
-/** 検索して選ぶ入力欄から 1 件を選ぶ */
-async function pick(page: Page, label: string, query: string, option: RegExp) {
-  await page.getByRole("combobox", { name: label }).click();
-  await page.getByPlaceholder("コードや名称で検索").fill(query);
-  await page.getByRole("option", { name: option }).click();
-}
-
-async function choose(page: Page, label: string, option: string) {
-  await page.getByRole("combobox", { name: label }).click();
-  await page.getByRole("option", { name: option, exact: true }).click();
-}
+import { choose, login, pick } from "./helpers";
 
 test("得意先: 登録、編集、取引停止、削除", async ({ page }) => {
   await login(page, "sales@arctech.example", DEMO_PASSWORD);

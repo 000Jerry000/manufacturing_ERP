@@ -67,15 +67,19 @@ type SortableHeadProps = {
   pathname: string;
   state: ListState & { sort: string; dir: string };
   sortKey: string;
+  align?: "right" | "center";
   children: ReactNode;
 };
 
-export function SortableHead({ pathname, state, sortKey, children }: SortableHeadProps) {
+export function SortableHead({ pathname, state, sortKey, align, children }: SortableHeadProps) {
   const active = state.sort === sortKey;
   const nextDirection = active && state.dir === "asc" ? "desc" : "asc";
   const Icon = !active ? ChevronsUpDown : state.dir === "asc" ? ArrowUp : ArrowDown;
   return (
-    <TableHead aria-sort={!active ? "none" : state.dir === "asc" ? "ascending" : "descending"}>
+    <TableHead
+      aria-sort={!active ? "none" : state.dir === "asc" ? "ascending" : "descending"}
+      className={align === "right" ? "text-right" : align === "center" ? "text-center" : undefined}
+    >
       <Link
         href={listHref(pathname, state, { sort: sortKey, dir: nextDirection, page: 1 })}
         className="inline-flex items-center gap-1 hover:text-primary"

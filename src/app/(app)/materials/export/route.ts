@@ -4,10 +4,10 @@ import { listMaterialsForExport } from "@/features/materials/queries";
 import { materialListSchema } from "@/features/materials/schema";
 import { searchParamsOf } from "@/lib/list-params";
 import { authorizedRoute } from "@/server/authorized";
-import { exportCsv } from "@/server/csv-export";
+import { exportTable } from "@/server/table-export";
 
 export const GET = authorizedRoute("materials.view", async (context, request) =>
-  exportCsv(context, {
+  exportTable(context, request, {
     entityType: "material",
     title: "材料一覧",
     columns: canViewMaterialCost(context.actor.permissions)

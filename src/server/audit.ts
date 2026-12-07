@@ -32,6 +32,7 @@ export async function writeAudit(client: DbClient, context: ServiceContext, entr
       changes: entry.changes && Object.keys(entry.changes).length > 0 ? entry.changes : undefined,
       ipAddress: context.ipAddress?.slice(0, 64) ?? null,
       userAgent: context.userAgent?.slice(0, 500) ?? null,
+      occurredAt: context.now,
     },
   });
 }

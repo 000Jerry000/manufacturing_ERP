@@ -7,7 +7,9 @@ import type { Permission } from "@/lib/permissions";
 type Permissions = ReadonlySet<Permission>;
 
 export const canViewSalesPrice = (permissions: Permissions) =>
-  permissions.has("products.edit") || permissions.has("quotations.view");
+  permissions.has("products.edit") ||
+  permissions.has("quotations.view") ||
+  permissions.has("sales.view");
 
 export const canViewProductCost = (permissions: Permissions) =>
   permissions.has("products.edit") || permissions.has("costs.view");

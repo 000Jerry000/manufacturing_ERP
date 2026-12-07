@@ -1,34 +1,10 @@
 import "server-only";
-import { Prisma } from "@/generated/prisma/client";
+import type { Prisma } from "@/generated/prisma/client";
 import type { AuditEntityType } from "@/lib/audit";
 import { writeAudit } from "@/server/audit";
 import { BusinessError, type ServiceContext } from "@/server/context";
 import { db, isForeignKeyViolation, isUniqueViolation } from "@/server/db";
-
-type MasterTable = "customers" | "suppliers" | "employees" | "items";
-
-/**
- * 更新対象の行をロックする。
- * version を渡すと、編集を始めたあとに別の利用者が更新していないかも確認する。
- */
-export async function lockMaster(
-  tx: Prisma.TransactionClient,
-  table: MasterTable,
-  id: string,
-  version?: number,
-) {
-  const rows = await tx.$queryRaw<{ version: number }[]>`
-    SELECT version FROM ${Prisma.raw(`"${table}"`)} WHERE id = ${id}::uuid FOR UPDATE`;
-  const row = rows[0];
-  if (!row) {
-    throw new BusinessError("対象のデータが見つかりません。削除された可能性があります。");
-  }
-  if (version !== undefined && row.version !== version) {
-    throw new BusinessError(
-      "編集中に、ほかの利用者がこのデータを更新しました。画面を再読み込みして内容を確認してください。",
-    );
-  }
-}
+import { type LockableTable, lockRow } from "@/server/locks";
 
 /** コードの重複を、入力項目のエラーとして返す */
 export function rethrowDuplicateCode(error: unknown): never {
@@ -40,7 +16,7 @@ export function rethrowDuplicateCode(error: unknown): never {
 }
 
 type LifecycleOptions = {
-  table: MasterTable;
+  table: LockableTable;
   entityType: AuditEntityType;
   /** 画面での呼び名(得意先、製品など) */
   noun: string;
@@ -59,7 +35,7 @@ export function defineLifecycle(options: LifecycleOptions) {
   const statusOf = (isActive: boolean) => (isActive ? statusLabels.active : statusLabels.inactive);
 
   async function load(tx: Prisma.TransactionClient, id: string) {
-    await lockMaster(tx, table, id);
+    await lockRow(tx, table, id);
     const row = await options.find(tx, id);
     if (!row) throw new BusinessError(`対象の${noun}が見つかりません。`);
     return { ...row, label: `${row.code} ${row.name}` };

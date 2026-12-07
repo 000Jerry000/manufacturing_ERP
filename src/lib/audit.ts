@@ -24,6 +24,8 @@ export const AUDIT_ENTITIES = {
   material: "材料",
   employee: "社員",
   department: "部署",
+  quotation: "見積",
+  salesOrder: "受注",
   companySetting: "自社情報",
   auditLog: "監査ログ",
 } as const;
@@ -55,8 +57,11 @@ export function diffChanges<T extends Record<string, unknown>>(
   return changes;
 }
 
-/** 項目の表示名と、その値の求め方。監査ログと CSV 出力で同じ定義を使う */
-export type Column<Row> = readonly [label: string, value: (row: Row) => string];
+/**
+ * 項目の表示名と、その値の求め方。監査ログと CSV・Excel 出力で同じ定義を使う。
+ * type に number を指定した項目は、Excel では数値のセルになる。
+ */
+export type Column<Row> = readonly [label: string, value: (row: Row) => string, type?: "number"];
 
 export type Description = Record<string, string>;
 

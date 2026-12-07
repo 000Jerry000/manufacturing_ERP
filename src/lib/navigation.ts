@@ -26,8 +26,8 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     key: "sales",
     label: "販売管理",
     items: [
-      { label: "見積", href: "/quotations", permission: "quotations.view", upcoming: true },
-      { label: "受注", href: "/sales-orders", permission: "salesOrders.view", upcoming: true },
+      { label: "見積", href: "/quotations", permission: "quotations.view" },
+      { label: "受注", href: "/sales-orders", permission: "salesOrders.view" },
       { label: "出荷", href: "/shipments", permission: "shipments.view", upcoming: true },
       { label: "売上", href: "/sales", permission: "sales.view", upcoming: true },
     ],

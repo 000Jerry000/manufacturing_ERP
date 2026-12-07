@@ -13,7 +13,11 @@ export type ServiceContext = {
   actor: Actor | null;
   ipAddress: string | null;
   userAgent: string | null;
+  /** 処理した日時。初期データとして過去の取引を再現するときだけ指定する */
+  now?: Date;
 };
+
+export const nowOf = (context: ServiceContext) => context.now ?? new Date();
 
 export const SYSTEM_CONTEXT: ServiceContext = { actor: null, ipAddress: null, userAgent: null };
 

@@ -7,7 +7,8 @@ import { type Description, describe, diffDescriptions } from "@/lib/audit";
 import { writeAudit } from "@/server/audit";
 import { BusinessError, type ServiceContext } from "@/server/context";
 import { db } from "@/server/db";
-import { lockMaster, rethrowDuplicateCode } from "@/server/masters";
+import { lockRow } from "@/server/locks";
+import { rethrowDuplicateCode } from "@/server/masters";
 import { nextMasterCode } from "@/server/numbering";
 
 function splitInput(input: ProductInput) {
@@ -56,7 +57,7 @@ export async function updateProduct(
   input: ProductInput,
 ) {
   await db.$transaction(async (tx) => {
-    await lockMaster(tx, "items", id, version);
+    await lockRow(tx, "items", id, version);
     const before = await tx.product.findUniqueOrThrow({
       where: { itemId: id },
       include: productInclude,
@@ -131,7 +132,7 @@ export async function updateBom(
   await db.$transaction(async (tx) => {
     // 別々の製品を同時に変更して循環ができることを防ぐため、構成の変更は 1 件ずつ処理する
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('bom_lines'))`;
-    await lockMaster(tx, "items", productId, version);
+    await lockRow(tx, "items", productId, version);
     const product = await tx.product.findUnique({
       where: { itemId: productId },
       include: { item: true, bomLines: { include: bomLineInclude } },

@@ -6,7 +6,8 @@ import { describe, diffDescriptions } from "@/lib/audit";
 import { writeAudit } from "@/server/audit";
 import type { ServiceContext } from "@/server/context";
 import { db } from "@/server/db";
-import { lockMaster, rethrowDuplicateCode } from "@/server/masters";
+import { lockRow } from "@/server/locks";
+import { rethrowDuplicateCode } from "@/server/masters";
 import { nextMasterCode } from "@/server/numbering";
 
 function splitInput(input: MaterialInput) {
@@ -55,7 +56,7 @@ export async function updateMaterial(
   input: MaterialInput,
 ) {
   await db.$transaction(async (tx) => {
-    await lockMaster(tx, "items", id, version);
+    await lockRow(tx, "items", id, version);
     const before = await tx.material.findUniqueOrThrow({
       where: { itemId: id },
       include: materialInclude,

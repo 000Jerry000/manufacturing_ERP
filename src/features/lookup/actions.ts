@@ -1,8 +1,14 @@
 "use server";
 
 import { z } from "zod";
-import type { ItemLookupOption, LookupOption } from "@/features/lookup/types";
+import type {
+  ItemLookupOption,
+  LineItemOption,
+  LookupOption,
+  SalesCustomerOption,
+} from "@/features/lookup/types";
 import { codeNameKanaFilter } from "@/lib/search-text";
+import { toLineItemOption, toSalesCustomerOption } from "@/features/lookup/options";
 import { authorizedAction } from "@/server/authorized";
 import { db } from "@/server/db";
 
@@ -39,7 +45,7 @@ export const lookupSuppliersAction = authorizedAction({
 });
 
 export const lookupEmployeesAction = authorizedAction({
-  permission: ["employees.view", "customers.edit", "users.edit"],
+  permission: ["employees.view", "customers.edit", "quotations.edit", "salesOrders.edit", "users.edit"],
   schema,
   handler: async (_context, { query }): Promise<LookupOption[]> => {
     const rows = await db.employee.findMany({
@@ -77,5 +83,49 @@ export const lookupComponentsAction = authorizedAction({
       ...row,
       description: type === "MATERIAL" ? "材料" : "製品",
     }));
+  },
+});
+
+/** 見積・受注で選ぶ得意先。選んだときに取引条件を伝票へ書き込む */
+export const lookupSalesCustomersAction = authorizedAction({
+  permission: ["quotations.edit", "salesOrders.edit"],
+  schema,
+  handler: async (_context, { query }): Promise<SalesCustomerOption[]> => {
+    const rows = await db.customer.findMany({
+      where: { isActive: true, ...(query && { OR: codeNameKanaFilter(query) }) },
+      orderBy: { code: "asc" },
+      take: LIMIT,
+      include: { salesRep: { select: { id: true, code: true, name: true, retirementDate: true } } },
+    });
+    return rows.map(toSalesCustomerOption);
+  },
+});
+
+/** 見積・受注の明細で選ぶ製品。得意先の専用品を先に表示する */
+export const lookupSalesProductsAction = authorizedAction({
+  permission: ["quotations.edit", "salesOrders.edit"],
+  schema: schema.extend({ customerId: z.union([z.literal(""), z.uuid()]) }),
+  handler: async (_context, { query, customerId }): Promise<LineItemOption[]> => {
+    const halfWidth = query.normalize("NFKC");
+    const rows = await db.product.findMany({
+      where: {
+        item: { isActive: true },
+        // ほかの得意先の専用品は選べないようにする
+        OR: [{ customerId: null }, ...(customerId ? [{ customerId }] : [])],
+        ...(query && {
+          AND: {
+            OR: [
+              { item: { code: { contains: halfWidth, mode: "insensitive" } } },
+              { item: { name: { contains: query, mode: "insensitive" } } },
+              { drawingNumber: { contains: halfWidth, mode: "insensitive" } },
+            ],
+          },
+        }),
+      },
+      orderBy: [{ customerId: { sort: "asc", nulls: "last" } }, { item: { code: "asc" } }],
+      take: LIMIT,
+      include: { item: true },
+    });
+    return rows.map(toLineItemOption);
   },
 });

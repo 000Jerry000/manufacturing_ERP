@@ -1,0 +1,75 @@
+import type { Metadata } from "next";
+import { DataList, PrimaryLink } from "@/components/common/data-list";
+import { StatusBadge } from "@/components/common/status-badge";
+import { canViewSalesPrice } from "@/features/items/access";
+import { isOverdue, listSalesOrders, nextDueDate, shippedPercent } from "@/features/sales-orders/queries";
+import { SalesOrderStatusBadge } from "@/features/sales-orders/sales-order-status";
+import { SALES_ORDER_STATUS, salesOrderListSchema } from "@/features/sales-orders/schema";
+import { statusFilterOptions } from "@/lib/fields";
+import { businessToday, formatDate, formatYen } from "@/lib/format";
+import { requirePermission } from "@/server/auth/session";
+
+export const metadata: Metadata = { title: "受注" };
+
+export default async function SalesOrdersPage({ searchParams }: PageProps<"/sales-orders">) {
+  const { permissions } = await requirePermission("salesOrders.view");
+  const showPrice = canViewSalesPrice(permissions);
+  const params = salesOrderListSchema.parse(await searchParams);
+  const { total, rows } = await listSalesOrders(params);
+  const today = businessToday();
+
+  return (
+    <DataList
+      title="受注"
+      description="得意先からの注文を登録し、納期と出荷の進み具合を確認します。"
+      trail={[{ label: "販売管理" }]}
+      path="/sales-orders"
+      params={params}
+      total={total}
+      rows={rows}
+      rowKey={(row) => row.id}
+      create={permissions.has("salesOrders.edit") && { href: "/sales-orders/new", label: "受注を登録" }}
+      empty="条件に一致する受注はありません。検索条件を変えてお試しください。"
+      filters={[
+        { type: "text", name: "q", label: "受注番号・注文番号・件名・得意先" },
+        { type: "select", name: "status", label: "状態", options: statusFilterOptions(SALES_ORDER_STATUS) },
+        { type: "date", name: "dueFrom", label: "納期(から)" },
+        { type: "date", name: "dueTo", label: "納期(まで)" },
+      ]}
+      columns={[
+        {
+          label: "受注番号",
+          sortKey: "number",
+          value: (row) => <PrimaryLink href={`/sales-orders/${row.id}`}>{row.number}</PrimaryLink>,
+        },
+        { label: "受注日", sortKey: "orderDate", value: (row) => formatDate(row.orderDate) },
+        { label: "得意先", value: (row) => row.customer.name },
+        { label: "件名", value: (row) => row.subject, className: "max-w-72 truncate" },
+        showPrice && {
+          label: "金額(税抜)",
+          sortKey: "subtotal",
+          align: "right",
+          value: (row) => formatYen(row.subtotal),
+        },
+        {
+          label: "次の納期",
+          value: (row) => {
+            const dueDate = row.status === "CANCELLED" ? null : nextDueDate(row.lines);
+            if (!dueDate) return "–";
+            return (
+              <span className="inline-flex items-center gap-2">
+                {formatDate(dueDate)}
+                {row.status === "CONFIRMED" && isOverdue(dueDate, today) && (
+                  <StatusBadge tone="danger">納期遅れ</StatusBadge>
+                )}
+              </span>
+            );
+          },
+        },
+        { label: "出荷", align: "right", value: (row) => `${shippedPercent(row.lines)}%` },
+        { label: "営業担当", value: (row) => row.salesRep?.name ?? "–" },
+        { label: "状態", value: (row) => <SalesOrderStatusBadge status={row.status} /> },
+      ]}
+    />
+  );
+}

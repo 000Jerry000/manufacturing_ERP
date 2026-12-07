@@ -32,3 +32,16 @@ export async function nextMasterCode(
     if (!(await isTaken(code))) return code;
   }
 }
+
+/**
+ * 伝票番号を採番する。例: 2026年12月の見積は Q2612-0001 から始まり、月ごとに 1 に戻る。
+ * isoDate には伝票の日付(YYYY-MM-DD)を渡す。
+ */
+export async function nextDocumentNumber(
+  tx: Prisma.TransactionClient,
+  prefix: string,
+  isoDate: string,
+): Promise<string> {
+  const period = `${prefix}${isoDate.slice(2, 4)}${isoDate.slice(5, 7)}`;
+  return `${period}-${String(await nextSequence(tx, period)).padStart(4, "0")}`;
+}

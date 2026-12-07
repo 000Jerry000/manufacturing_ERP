@@ -6,7 +6,8 @@ import { describe, diffDescriptions } from "@/lib/audit";
 import { writeAudit } from "@/server/audit";
 import type { ServiceContext } from "@/server/context";
 import { db } from "@/server/db";
-import { defineLifecycle, lockMaster, rethrowDuplicateCode } from "@/server/masters";
+import { lockRow } from "@/server/locks";
+import { defineLifecycle, rethrowDuplicateCode } from "@/server/masters";
 import { nextMasterCode } from "@/server/numbering";
 
 export async function createCustomer(context: ServiceContext, input: CreateCustomerInput) {
@@ -41,7 +42,7 @@ export async function updateCustomer(
   input: CustomerInput,
 ) {
   await db.$transaction(async (tx) => {
-    await lockMaster(tx, "customers", id, version);
+    await lockRow(tx, "customers", id, version);
     const before = await tx.customer.findUniqueOrThrow({ where: { id }, include: customerInclude });
     const after = await tx.customer.update({
       where: { id },
