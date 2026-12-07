@@ -1,4 +1,5 @@
 import "server-only";
+import { fitsUnit } from "@/features/items/schema";
 import type { Prisma } from "@/generated/prisma/client";
 import type { AuditChanges, AuditEntityType } from "@/lib/audit";
 import { lineAmount } from "@/lib/money";
@@ -43,6 +44,7 @@ export async function resolveSalesLines<T extends LineInput>(
     if (problem) {
       throw new BusinessError(`${index + 1}行目: ${problem}。`, { [`lines.${index}.itemId`]: problem });
     }
+    assertLineQuantity(line, index);
     return {
       line,
       data: {
@@ -60,6 +62,13 @@ export async function resolveSalesLines<T extends LineInput>(
       standardCost: product?.item.standardCost ?? null,
     };
   });
+}
+
+/** 個数で数える単位では、端数を認めない */
+export function assertLineQuantity(line: { quantity: string; unit: string }, index: number) {
+  if (fitsUnit(line.quantity, line.unit)) return;
+  const message = `${line.unit}単位の整数で入力してください`;
+  throw new BusinessError(`${index + 1}行目の数量は、${message}。`, { [`lines.${index}.quantity`]: message });
 }
 
 type StatusChange = {

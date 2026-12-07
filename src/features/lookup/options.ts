@@ -40,3 +40,19 @@ export function toLineItemOption(
     description: row.drawingNumber,
   };
 }
+
+export const materialSpecification = (material: { grade: string; dimensions: string }) =>
+  [material.grade, material.dimensions].filter(Boolean).join(" ").slice(0, 100);
+
+export function toPurchaseItemOption(
+  row: Prisma.MaterialGetPayload<{ include: { item: true } }>,
+): LineItemOption {
+  return {
+    id: row.item.id,
+    code: row.item.code,
+    name: row.item.name,
+    unit: row.item.unit,
+    specification: materialSpecification(row),
+    unitPrice: row.item.standardCost.isZero() ? "" : row.item.standardCost.toString(),
+  };
+}

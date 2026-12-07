@@ -73,6 +73,38 @@ customers ─┬─< quotations ──< quotation_lines >── items
                     └── quotations(見積から登録した場合)
 ```
 
+## テーブル(生産)
+
+| テーブル | 内容 |
+|---|---|
+| `processes` | 工程マスタ。社内か外注か、時間単価、1 日の能力 |
+| `routing_steps` | 製品ごとの工程順序。段取り時間、加工時間、外注の単価と日数 |
+| `calendar_days` | 土日以外の休業日と、土日の出勤日 |
+| `production_orders` | 生産計画と製造指示。1 つのテーブルで、状態によって区別する |
+| `production_order_materials` | 製造に使う部材と出庫済の数。計画時の部品構成を写す |
+| `production_order_operations` | 製造指示の工程。計画時の工程と単価を写し、良品数と不良数を持つ |
+
+## テーブル(購買・在庫)
+
+| テーブル | 内容 |
+|---|---|
+| `purchase_orders`、`purchase_order_lines` | 発注と明細。材料の発注では品目、外注では工程を参照する |
+| `goods_receipts`、`goods_receipt_lines` | 入荷と明細。納品数、返品数、受け入れた数 |
+| `warehouses` | 倉庫 |
+| `stock_movements` | 入出庫の台帳 |
+| `stock_balances` | 品目と倉庫ごとの在庫数 |
+| `item_stocks` | 品目ごとの在庫の合計と移動平均単価。入出庫のときにこの行をロックする |
+
+```
+sales_order_lines ──< production_orders ─┬─< production_order_materials >── items
+                                         └─< production_order_operations >── processes
+                                                     └──< purchase_order_lines(外注)
+suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_receipt_lines >── goods_receipts
+                                                                  └──< stock_movements >── warehouses
+```
+
+`stock_balances` と `item_stocks` は、台帳の合計と常に一致します。結合テストでも一致を確認しています。
+
 ## Prisma スキーマ外の制約
 
 次の制約は Prisma のスキーマでは表現できないため、マイグレーションの SQL に直接記述しています。
@@ -89,5 +121,11 @@ customers ─┬─< quotations ──< quotation_lines >── items
 | `quotations` | 有効期限は見積日以降 |
 | `quotation_lines`、`sales_order_lines` | 数量は 0 より大きい、単価は 0 以上、税率は 0・8・10 のいずれか |
 | `sales_order_lines` | 出荷済数は 0 以上で、受注数を超えない |
+| `processes`、`routing_steps` | 時間、単価、日数は 0 以上、1 日の能力は 0 より大きい |
+| `production_orders` と部材・工程 | 数量は 0 より大きい、終了日は開始日以降、出庫済・良品・不良の数は 0 以上 |
+| `purchase_order_lines` | 数量は 0 より大きい、入荷済数は 0 以上で発注数を超えない |
+| `goods_receipt_lines` | 受け入れた数は、納品数から返品数を引いた数と等しい |
+| `stock_balances`、`item_stocks` | 在庫数は 0 以上 |
+| `stock_movements` | 数量は 0 以外。更新と削除をトリガーで拒否する |
 
 監査ログのトリガーは、アプリケーションからの誤操作や改ざんを防ぐものです。DB の管理者権限を持つ利用者による操作までは防げません。

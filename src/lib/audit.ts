@@ -26,6 +26,13 @@ export const AUDIT_ENTITIES = {
   department: "部署",
   quotation: "見積",
   salesOrder: "受注",
+  process: "工程",
+  calendar: "稼働日カレンダー",
+  productionOrder: "生産計画・製造指示",
+  purchaseOrder: "発注",
+  goodsReceipt: "入荷",
+  warehouse: "倉庫",
+  stock: "在庫",
   companySetting: "自社情報",
   auditLog: "監査ログ",
 } as const;

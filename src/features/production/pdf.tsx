@@ -1,0 +1,80 @@
+import "server-only";
+import { Text } from "@react-pdf/renderer";
+import type { ProductionOrderDetail } from "@/features/production/queries";
+import { PRIORITY_LABELS } from "@/features/production/schema";
+import { productSpecification } from "@/features/lookup/options";
+import { formatDate, formatDecimal } from "@/lib/format";
+import { LinesTable } from "@/server/pdf/business-document";
+import { InternalDocument, PdfSection } from "@/server/pdf/internal-document";
+
+const monthDay = (date: Date) => formatDate(date).slice(5);
+
+export function ProductionOrderPdf({ order, companyName }: { order: ProductionOrderDetail; companyName: string }) {
+  const { item, salesOrderLine } = order;
+  return (
+    <InternalDocument
+      title={order.status === "PLANNED" ? "製造指示書(未発行)" : "製造指示書"}
+      number={order.number}
+      companyName={companyName}
+      meta={[
+        ["製品コード", item.code],
+        ["図番", item.product ? productSpecification(item.product) : ""],
+        ["製品名", item.name],
+        ["数量", `${formatDecimal(order.quantity)} ${item.unit}`],
+        ["受注番号", salesOrderLine ? salesOrderLine.salesOrder.number : "在庫用"],
+        ["得意先", salesOrderLine?.salesOrder.customer.name ?? ""],
+        ["製造期間", `${formatDate(order.plannedStart)} 〜 ${formatDate(order.plannedEnd)}`],
+        ["完成が必要な日", formatDate(order.dueDate)],
+        ["優先度", PRIORITY_LABELS[order.priority]],
+        ["発行者", order.releasedBy?.name ?? ""],
+      ]}
+    >
+      <PdfSection title="使用する部材">
+        <LinesTable
+          columns={[
+            { label: "コード", flex: 1.2, value: (line) => line.item.code },
+            { label: "部材", flex: 3.2, value: (line) => line.item.name },
+            {
+              label: "必要数",
+              flex: 1.2,
+              align: "right",
+              value: (line) => `${formatDecimal(line.requiredQuantity)} ${line.item.unit}`,
+            },
+            { label: "出庫数", flex: 1.2, value: () => "" },
+            { label: "出庫者", flex: 1.2, value: () => "" },
+          ]}
+          rows={order.materials}
+        />
+      </PdfSection>
+      <PdfSection title="工程">
+        <LinesTable
+          columns={[
+            { label: "順", flex: 0.4, align: "right", value: (row) => String(row.sequence) },
+            {
+              label: "工程",
+              flex: 1.8,
+              value: (row) => `${row.process.name}${row.isOutsourced ? `(外注${row.supplier ? `: ${row.supplier.name}` : ""})` : ""}`,
+            },
+            { label: "予定", flex: 1.4, value: (row) => `${monthDay(row.plannedStart)}〜${monthDay(row.plannedEnd)}` },
+            {
+              label: "予定時間",
+              flex: 1,
+              align: "right",
+              value: (row) => (row.isOutsourced ? "–" : `${formatDecimal(row.plannedMinutes)}分`),
+            },
+            { label: "注意点", flex: 2.2, value: (row) => row.notes },
+            { label: "良品", flex: 0.7, value: () => "" },
+            { label: "不良", flex: 0.7, value: () => "" },
+            { label: "作業者", flex: 1, value: () => "" },
+          ]}
+          rows={order.operations}
+        />
+      </PdfSection>
+      {order.notes && (
+        <PdfSection title="備考">
+          <Text style={{ marginTop: 12 }}>{order.notes}</Text>
+        </PdfSection>
+      )}
+    </InternalDocument>
+  );
+}

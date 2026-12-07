@@ -5,7 +5,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { LineValues } from "@/lib/document-lines";
 import { toIsoDate } from "@/lib/format";
 
-type SalesLine = {
+type DocumentLine = {
   itemId: string | null;
   name: string;
   specification: string;
@@ -15,11 +15,12 @@ type SalesLine = {
   taxRate: number;
   dueDate?: Date;
   notes: string;
-  item: Prisma.ItemGetPayload<{ include: { product: true } }> | null;
 };
 
+type SalesLine = DocumentLine & { item: Prisma.ItemGetPayload<{ include: { product: true } }> | null };
+
 /** 登録済みの明細を、入力欄の値に戻す */
-export const toLineValues = (line: SalesLine): LineValues => ({
+export const toLineValues = (line: DocumentLine): LineValues => ({
   itemId: line.itemId ?? "",
   name: line.name,
   specification: line.specification,

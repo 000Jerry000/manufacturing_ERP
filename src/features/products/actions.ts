@@ -2,10 +2,16 @@
 
 import { revalidatePath } from "next/cache";
 import { productLifecycle } from "@/features/items/lifecycle";
-import { createProductSchema, updateBomSchema, updateProductSchema } from "@/features/products/schema";
+import { updateRouting } from "@/features/products/routing-service";
+import {
+  createProductSchema,
+  updateBomSchema,
+  updateProductSchema,
+  updateRoutingSchema,
+} from "@/features/products/schema";
 import { createProduct, updateBom, updateProduct } from "@/features/products/service";
 import { idInput, setActiveInput } from "@/lib/fields";
-import { authorizedAction } from "@/server/authorized";
+import { authorizedAction, authorizedMutation } from "@/server/authorized";
 
 const permission = "products.edit";
 
@@ -53,4 +59,10 @@ export const updateBomAction = authorizedAction({
     await updateBom(context, id, version, values);
     revalidatePath("/products", "layout");
   },
+});
+
+export const updateRoutingAction = authorizedMutation({
+  permission,
+  schema: updateRoutingSchema,
+  handler: (context, { id, version, values }) => updateRouting(context, id, version, values),
 });

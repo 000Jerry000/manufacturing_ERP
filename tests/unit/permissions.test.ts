@@ -21,9 +21,11 @@ describe("権限カタログ", () => {
     expect(withRequiredViews(["quotations.approve"])).toEqual(["quotations.view", "quotations.approve"]);
   });
 
-  it("すべてのモジュールがメニューに 1 回ずつ現れる", () => {
-    const modules = NAV_GROUPS.flatMap((g) => g.items.map((item) => item.permission.split(".")[0]));
-    expect(modules.toSorted()).toEqual([...MODULE_KEYS].toSorted());
+  it("すべてのモジュールにメニューから進め、同じ画面は重複しない", () => {
+    const items = NAV_GROUPS.flatMap((group) => group.items);
+    const modules = new Set(items.map((item) => item.permission.split(".")[0]));
+    expect([...modules].toSorted()).toEqual([...MODULE_KEYS].toSorted());
+    expect(new Set(items.map((item) => item.href)).size).toBe(items.length);
   });
 });
 

@@ -8,7 +8,7 @@ import type {
   SalesCustomerOption,
 } from "@/features/lookup/types";
 import { codeNameKanaFilter } from "@/lib/search-text";
-import { toLineItemOption, toSalesCustomerOption } from "@/features/lookup/options";
+import { toLineItemOption, toPurchaseItemOption, toSalesCustomerOption } from "@/features/lookup/options";
 import { authorizedAction } from "@/server/authorized";
 import { db } from "@/server/db";
 
@@ -33,7 +33,7 @@ export const lookupCustomersAction = authorizedAction({
 });
 
 export const lookupSuppliersAction = authorizedAction({
-  permission: ["suppliers.view", "materials.edit"],
+  permission: ["suppliers.view", "materials.edit", "processes.edit", "purchaseOrders.edit"],
   schema,
   handler: async (_context, { query }): Promise<LookupOption[]> =>
     db.supplier.findMany({
@@ -127,5 +127,64 @@ export const lookupSalesProductsAction = authorizedAction({
       include: { item: true },
     });
     return rows.map(toLineItemOption);
+  },
+});
+
+/** 生産を計画できる製品(工程を登録済みのもの) */
+export const lookupPlannableProductsAction = authorizedAction({
+  permission: ["productionPlans.edit"],
+  schema,
+  handler: async (_context, { query }): Promise<ItemLookupOption[]> => {
+    const halfWidth = query.normalize("NFKC");
+    const rows = await db.product.findMany({
+      where: {
+        item: { isActive: true },
+        routingSteps: { some: {} },
+        ...(query && {
+          OR: [
+            { item: { code: { contains: halfWidth, mode: "insensitive" } } },
+            { item: { name: { contains: query, mode: "insensitive" } } },
+            { drawingNumber: { contains: halfWidth, mode: "insensitive" } },
+          ],
+        }),
+      },
+      orderBy: { item: { code: "asc" } },
+      take: LIMIT,
+      include: { item: true },
+    });
+    return rows.map(({ item, drawingNumber }) => ({
+      id: item.id,
+      code: item.code,
+      name: item.name,
+      unit: item.unit,
+      description: drawingNumber,
+    }));
+  },
+});
+
+/** 発注の明細で選ぶ材料。検索語がなければ、選んだ仕入先の材料を表示する */
+export const lookupPurchaseItemsAction = authorizedAction({
+  permission: ["purchaseOrders.edit"],
+  schema: schema.extend({ supplierId: z.union([z.literal(""), z.uuid()]) }),
+  handler: async (_context, { query, supplierId }): Promise<LineItemOption[]> => {
+    const halfWidth = query.normalize("NFKC");
+    const rows = await db.material.findMany({
+      where: {
+        item: { isActive: true },
+        ...(query
+          ? {
+              OR: [
+                { item: { code: { contains: halfWidth, mode: "insensitive" } } },
+                { item: { name: { contains: query, mode: "insensitive" } } },
+                { grade: { contains: halfWidth, mode: "insensitive" } },
+              ],
+            }
+          : supplierId && { defaultSupplierId: supplierId }),
+      },
+      orderBy: { item: { code: "asc" } },
+      take: LIMIT,
+      include: { item: true },
+    });
+    return rows.map(toPurchaseItemOption);
   },
 });

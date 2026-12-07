@@ -34,6 +34,8 @@ type LinesEditorProps = {
   defaultDueDate?: string;
   taxRounding: TaxRounding;
   itemLabel?: string;
+  /** 元の伝票から作った明細など、品目と行数を変えられない場合 */
+  fixedItems?: boolean;
 };
 
 /**
@@ -47,6 +49,7 @@ export function LinesEditor({
   defaultDueDate,
   taxRounding,
   itemLabel = "品目",
+  fixedItems = false,
 }: LinesEditorProps) {
   const { control, formState, getValues } = useFormContext<LinesFormValues>();
   const { fields, append, remove, move } = useFieldArray({ control, name: "lines" });
@@ -82,26 +85,29 @@ export function LinesEditor({
               allowFreeText={allowFreeText}
               withDueDate={withDueDate}
               itemLabel={itemLabel}
+              fixedItems={fixedItems}
               controls={
-                <div className="flex justify-end">
-                  <IconButton
-                    label={`${index + 1}行目を上へ移動`}
-                    disabled={index === 0}
-                    onClick={() => move(index, index - 1)}
-                  >
-                    <ArrowUp />
-                  </IconButton>
-                  <IconButton
-                    label={`${index + 1}行目を下へ移動`}
-                    disabled={index === fields.length - 1}
-                    onClick={() => move(index, index + 1)}
-                  >
-                    <ArrowDown />
-                  </IconButton>
-                  <IconButton label={`${index + 1}行目を削除`} onClick={() => remove(index)}>
-                    <Trash2 />
-                  </IconButton>
-                </div>
+                !fixedItems && (
+                  <div className="flex justify-end">
+                    <IconButton
+                      label={`${index + 1}行目を上へ移動`}
+                      disabled={index === 0}
+                      onClick={() => move(index, index - 1)}
+                    >
+                      <ArrowUp />
+                    </IconButton>
+                    <IconButton
+                      label={`${index + 1}行目を下へ移動`}
+                      disabled={index === fields.length - 1}
+                      onClick={() => move(index, index + 1)}
+                    >
+                      <ArrowDown />
+                    </IconButton>
+                    <IconButton label={`${index + 1}行目を削除`} onClick={() => remove(index)}>
+                      <Trash2 />
+                    </IconButton>
+                  </div>
+                )
               }
             />
           ))}
@@ -109,18 +115,20 @@ export function LinesEditor({
       </Table>
       <div className="flex flex-wrap items-start justify-between gap-4 border-t p-4">
         <div>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              // 納期は、直前の行と同じ日を初期値にする
-              const dueDate = getValues("lines").at(-1)?.dueDate || (defaultDueDate ?? "");
-              append({ ...EMPTY_LINE, dueDate }, { shouldFocus: false });
-            }}
-          >
-            <Plus />
-            明細を追加
-          </Button>
+          {!fixedItems && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                // 納期は、直前の行と同じ日を初期値にする
+                const dueDate = getValues("lines").at(-1)?.dueDate || (defaultDueDate ?? "");
+                append({ ...EMPTY_LINE, dueDate }, { shouldFocus: false });
+              }}
+            >
+              <Plus />
+              明細を追加
+            </Button>
+          )}
           {listError && (
             <p role="alert" className="mt-2 text-xs text-destructive">
               {listError}
@@ -193,6 +201,7 @@ type LineRowProps = {
   allowFreeText: boolean;
   withDueDate: boolean;
   itemLabel: string;
+  fixedItems: boolean;
   controls: ReactNode;
 };
 
@@ -203,6 +212,7 @@ function LineRow({
   allowFreeText,
   withDueDate,
   itemLabel,
+  fixedItems,
   controls,
 }: LineRowProps) {
   const row = index + 1;
@@ -230,20 +240,24 @@ function LineRow({
     <TableRow className="align-top hover:bg-transparent">
       <TableCell className="pt-4 text-right align-top tabular-nums">{row}</TableCell>
       <TableCell className="align-top">
-        <LookupSelect
-          aria-label={`${row}行目の${itemLabel}`}
-          aria-invalid={item.fieldState.invalid || undefined}
-          value={selected}
-          load={load}
-          clearable={allowFreeText}
-          placeholder={allowFreeText ? "マスタから選択(任意)" : undefined}
-          onChange={onSelect}
-        />
+        {fixedItems ? (
+          <p className="pt-2 whitespace-normal">{line.name}</p>
+        ) : (
+          <LookupSelect
+            aria-label={`${row}行目の${itemLabel}`}
+            aria-invalid={item.fieldState.invalid || undefined}
+            value={selected}
+            load={load}
+            clearable={allowFreeText}
+            placeholder={allowFreeText ? "マスタから選択(任意)" : undefined}
+            onChange={onSelect}
+          />
+        )}
         <CellError message={item.fieldState.error?.message} />
-        {!allowFreeText && !selected && line.name && (
+        {!fixedItems && !allowFreeText && !selected && line.name && (
           <p className="mt-1 text-xs whitespace-normal text-muted-foreground">見積時の品名: {line.name}</p>
         )}
-        {allowFreeText && !selected && (
+        {!fixedItems && allowFreeText && !selected && (
           <div className="mt-1.5">
             <CellInput index={index} name="name" label={`${row}行目の品名`} placeholder="品名を直接入力" />
           </div>

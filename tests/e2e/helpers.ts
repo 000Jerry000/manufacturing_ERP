@@ -23,3 +23,13 @@ export async function choose(page: Page, label: string, option: string) {
   await page.getByRole("combobox", { name: label }).click();
   await page.getByRole("option", { name: option, exact: true }).click();
 }
+
+/** 利用者を切り替える */
+export async function loginAs(page: Page, account: string, password: string) {
+  await page.context().clearCookies();
+  await login(page, `${account}@arctech.example`, password);
+}
+
+/** 今日から days 日後の日付(日本時間) */
+export const isoDate = (days: number) =>
+  new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo" }).format(new Date(Date.now() + days * 86_400_000));

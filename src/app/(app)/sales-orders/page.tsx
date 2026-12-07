@@ -2,11 +2,12 @@ import type { Metadata } from "next";
 import { DataList, PrimaryLink } from "@/components/common/data-list";
 import { StatusBadge } from "@/components/common/status-badge";
 import { canViewSalesPrice } from "@/features/items/access";
-import { isOverdue, listSalesOrders, nextDueDate, shippedPercent } from "@/features/sales-orders/queries";
+import { listSalesOrders, shipmentProgress } from "@/features/sales-orders/queries";
 import { SalesOrderStatusBadge } from "@/features/sales-orders/sales-order-status";
 import { SALES_ORDER_STATUS, salesOrderListSchema } from "@/features/sales-orders/schema";
 import { statusFilterOptions } from "@/lib/fields";
 import { businessToday, formatDate, formatYen } from "@/lib/format";
+import { isOverdue, nextDueDateOf, progressPercent } from "@/lib/line-progress";
 import { requirePermission } from "@/server/auth/session";
 
 export const metadata: Metadata = { title: "受注" };
@@ -54,7 +55,7 @@ export default async function SalesOrdersPage({ searchParams }: PageProps<"/sale
         {
           label: "次の納期",
           value: (row) => {
-            const dueDate = row.status === "CANCELLED" ? null : nextDueDate(row.lines);
+            const dueDate = row.status === "CANCELLED" ? null : nextDueDateOf(shipmentProgress(row.lines));
             if (!dueDate) return "–";
             return (
               <span className="inline-flex items-center gap-2">
@@ -66,7 +67,7 @@ export default async function SalesOrdersPage({ searchParams }: PageProps<"/sale
             );
           },
         },
-        { label: "出荷", align: "right", value: (row) => `${shippedPercent(row.lines)}%` },
+        { label: "出荷", align: "right", value: (row) => `${progressPercent(shipmentProgress(row.lines))}%` },
         { label: "営業担当", value: (row) => row.salesRep?.name ?? "–" },
         { label: "状態", value: (row) => <SalesOrderStatusBadge status={row.status} /> },
       ]}

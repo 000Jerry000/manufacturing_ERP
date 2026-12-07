@@ -14,6 +14,19 @@ const SCREENS = [
   { path: "/products/new", title: "製品の登録", permission: "products.edit" },
   { path: "/materials", title: "材料", permission: "materials.view" },
   { path: "/materials/new", title: "材料の登録", permission: "materials.edit" },
+  { path: "/process-master", title: "工程マスタ", permission: "processes.view" },
+  { path: "/process-master/new", title: "工程の登録", permission: "processes.edit" },
+  { path: "/calendar", title: "稼働日カレンダー", permission: "productionPlans.view" },
+  { path: "/production-plans", title: "生産計画", permission: "productionPlans.view" },
+  { path: "/production-plans/requirements", title: "生産計画", permission: "productionPlans.view" },
+  { path: "/production-plans/new", title: "生産計画の作成", permission: "productionPlans.edit" },
+  { path: "/production-orders", title: "製造指示", permission: "productionOrders.view" },
+  { path: "/purchase-orders", title: "発注", permission: "purchaseOrders.view" },
+  { path: "/purchase-orders/new", title: "発注の登録", permission: "purchaseOrders.edit" },
+  { path: "/goods-receipts", title: "入荷", permission: "goodsReceipts.view" },
+  { path: "/inventory", title: "在庫照会", permission: "inventory.view" },
+  { path: "/inventory/movements", title: "入出庫の履歴", permission: "inventory.view" },
+  { path: "/inventory/warehouses/new", title: "倉庫の登録", permission: "inventory.edit" },
   { path: "/employees", title: "社員", permission: "employees.view" },
   { path: "/employees/new", title: "社員の登録", permission: "employees.edit" },
   { path: "/employees/departments", title: "部署の設定", permission: "employees.edit" },
@@ -22,6 +35,21 @@ const SCREENS = [
   { path: "/roles", title: "ロール・権限", permission: "roles.view" },
   { path: "/settings", title: "自社情報", permission: "settings.view" },
   { path: "/audit-logs", title: "監査ログ", permission: "auditLogs.view" },
+] as const;
+
+const EXPORTS = [
+  ["customers", "customers.view"],
+  ["suppliers", "suppliers.view"],
+  ["products", "products.view"],
+  ["materials", "materials.view"],
+  ["employees", "employees.view"],
+  ["users", "users.view"],
+  ["process-master", "processes.view"],
+  ["production-orders", "productionOrders.view"],
+  ["purchase-orders", "purchaseOrders.view"],
+  ["goods-receipts", "goodsReceipts.view"],
+  ["inventory", "inventory.view"],
+  ["inventory/movements", "inventory.view"],
 ] as const;
 
 for (const account of DEMO_ACCOUNTS) {
@@ -47,9 +75,9 @@ for (const account of DEMO_ACCOUNTS) {
       );
     }
 
-    for (const name of ["customers", "suppliers", "products", "materials", "employees", "users"] as const) {
-      const csv = await page.request.get(`/${name}/export`);
-      expect(csv.status(), name).toBe(permissions.has(`${name}.view`) ? 200 : 403);
+    for (const [path, permission] of EXPORTS) {
+      const csv = await page.request.get(`/${path}/export`);
+      expect(csv.status(), path).toBe(permissions.has(permission) ? 200 : 403);
     }
   });
 }

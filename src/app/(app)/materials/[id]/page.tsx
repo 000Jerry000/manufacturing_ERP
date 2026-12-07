@@ -3,6 +3,7 @@ import { ActiveBadge } from "@/components/common/active-badge";
 import { DetailCard, RelatedCard, RelatedLink } from "@/components/common/detail-card";
 import { MasterActions } from "@/components/common/master-actions";
 import { PageHeader } from "@/components/common/page-header";
+import { StockCard } from "@/features/inventory/stock-card";
 import { canViewMaterialCost } from "@/features/items/access";
 import { removeMaterialAction, setMaterialActiveAction } from "@/features/materials/actions";
 import { getMaterial } from "@/features/materials/queries";
@@ -15,9 +16,9 @@ import { requirePermission } from "@/server/auth/session";
 export const metadata: Metadata = { title: "材料の詳細" };
 
 export default async function MaterialDetailPage({ params }: PageProps<"/materials/[id]">) {
-  const user = await requirePermission("materials.view");
+  const { permissions } = await requirePermission("materials.view");
   const { item, ...material } = await findByRouteId(params, getMaterial);
-  const usedIn = user.permissions.has("products.view") ? await listWhereUsed(item.id) : null;
+  const usedIn = permissions.has("products.view") ? await listWhereUsed(item.id) : null;
 
   return (
     <>
@@ -26,7 +27,7 @@ export default async function MaterialDetailPage({ params }: PageProps<"/materia
         description={[material.grade, material.dimensions].filter(Boolean).join(" / ")}
         trail={[{ label: "マスタ管理" }, { label: "材料", href: "/materials" }]}
         actions={
-          user.permissions.has("materials.edit") && (
+          permissions.has("materials.edit") && (
             <MasterActions
               id={item.id}
               name={item.name}
@@ -63,13 +64,13 @@ export default async function MaterialDetailPage({ params }: PageProps<"/materia
                 material.defaultSupplier && (
                   <RelatedLink
                     href={`/suppliers/${material.defaultSupplier.id}`}
-                    allowed={user.permissions.has("suppliers.view")}
+                    allowed={permissions.has("suppliers.view")}
                   >
                     {material.defaultSupplier.name}
                   </RelatedLink>
                 ),
               ],
-              ...(canViewMaterialCost(user.permissions)
+              ...(canViewMaterialCost(permissions)
                 ? [["標準仕入単価", `${formatDecimal(item.standardCost)}円/${item.unit}(税抜)`] as const]
                 : []),
               ["発注単位", `${formatDecimal(material.orderLot)}${item.unit}`],
@@ -77,6 +78,9 @@ export default async function MaterialDetailPage({ params }: PageProps<"/materia
               ["安全在庫", `${formatDecimal(item.safetyStock)}${item.unit}`],
             ]}
           />
+          {permissions.has("inventory.view") && (
+            <StockCard itemId={item.id} canOrder={item.isActive && permissions.has("purchaseOrders.edit")} />
+          )}
           {usedIn && (
             <RelatedCard
               title={`この材料を使う製品(${usedIn.length}件)`}

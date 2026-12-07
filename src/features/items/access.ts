@@ -1,3 +1,4 @@
+import type { ItemType } from "@/generated/prisma/enums";
 import type { Permission } from "@/lib/permissions";
 
 /**
@@ -16,3 +17,11 @@ export const canViewProductCost = (permissions: Permissions) =>
 
 export const canViewMaterialCost = (permissions: Permissions) =>
   permissions.has("materials.edit") || permissions.has("costs.view");
+
+/** 工程の時間単価 */
+export const canViewProcessRate = (permissions: Permissions) =>
+  permissions.has("processes.edit") || permissions.has("costs.view");
+
+/** 在庫の評価単価と金額 */
+export const canViewStockCost = (permissions: Permissions, type: ItemType) =>
+  type === "MATERIAL" ? canViewMaterialCost(permissions) : canViewProductCost(permissions);

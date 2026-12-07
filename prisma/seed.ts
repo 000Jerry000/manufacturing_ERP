@@ -11,6 +11,7 @@ import { ROLE_CODES, ROLE_DEFAULTS, withRequiredViews } from "@/lib/permissions"
 import { SYSTEM_CONTEXT } from "@/server/context";
 import { db } from "@/server/db";
 import { seedMasters } from "./seed/masters";
+import { seedProduction } from "./seed/production";
 
 async function seedRoles() {
   for (const [index, code] of ROLE_CODES.entries()) {
@@ -91,6 +92,7 @@ async function main() {
   await seedRoles();
   await seedCompany();
   await seedMasters();
+  await seedProduction();
   await seedUsers();
   const counts = {
     利用者: await db.user.count(),

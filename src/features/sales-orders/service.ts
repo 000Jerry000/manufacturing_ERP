@@ -343,10 +343,18 @@ export async function rejectSalesOrder(context: ServiceContext, target: Target, 
   });
 }
 
-/** 生産や出荷が始まった受注は、内容を変えたり取り消したりできない */
-function assertNotStarted(row: SalesOrderDetail) {
+/** 生産や出荷の手配をした受注は、内容を変えたり取り消したりできない */
+async function assertNotStarted(tx: Prisma.TransactionClient, row: SalesOrderDetail) {
   if (row.lines.some((line) => !line.shippedQuantity.isZero())) {
     throw new BusinessError("既に出荷しているため、この操作は行えません。");
+  }
+  const production = await tx.productionOrder.findFirst({
+    where: { salesOrderLine: { salesOrderId: row.id }, status: { not: "CANCELLED" } },
+  });
+  if (production) {
+    throw new BusinessError(
+      `生産計画「${production.number}」があるため、この操作は行えません。先に生産管理で計画を取り消してください。`,
+    );
   }
 }
 
@@ -354,7 +362,7 @@ function assertNotStarted(row: SalesOrderDetail) {
 export async function reopenSalesOrder(context: ServiceContext, target: Target) {
   await db.$transaction(async (tx) => {
     const row = await findForTransition(tx, target);
-    assertNotStarted(row);
+    await assertNotStarted(tx, row);
     await transition(tx, context, row, {
       from: ["CONFIRMED"],
       to: "DRAFT",
@@ -368,7 +376,7 @@ export async function reopenSalesOrder(context: ServiceContext, target: Target) 
 export async function cancelSalesOrder(context: ServiceContext, target: Target, reason: string) {
   await db.$transaction(async (tx) => {
     const row = await findForTransition(tx, target);
-    assertNotStarted(row);
+    await assertNotStarted(tx, row);
     await transition(tx, context, row, {
       from: ["DRAFT", "PENDING", "CONFIRMED"],
       to: "CANCELLED",
