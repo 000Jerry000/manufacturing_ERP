@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { DataList, PrimaryLink } from "@/components/common/data-list";
+import { ListTotals } from "@/components/common/list-totals";
 import { Quantity } from "@/components/common/quantity";
 import { listCosts, summarizeCosts } from "@/features/costs/queries";
 import { COST_STATUS_LABELS, costListSchema } from "@/features/costs/schema";
@@ -66,11 +67,13 @@ export default async function CostsPage({ searchParams }: PageProps<"/costs">) {
         { label: "状態", value: (row) => <ProductionStatusBadge status={row.status} /> },
       ]}
     >
-      <p className="mb-3 text-sm text-muted-foreground">
-        表示条件に一致する合計: 見込み <strong className="text-foreground">{formatYen(summary.planned)}</strong>
-        {" / "}実際 <strong className="text-foreground">{formatYen(summary.actual)}</strong>
-        {" / "}差異 <Variance planned={summary.planned} actual={summary.actual} withRate />
-      </p>
+      <ListTotals
+        items={[
+          ["見込み", formatYen(summary.planned)],
+          ["実際", formatYen(summary.actual)],
+          ["差異", <Variance key="variance" planned={summary.planned} actual={summary.actual} withRate />],
+        ]}
+      />
     </DataList>
   );
 }

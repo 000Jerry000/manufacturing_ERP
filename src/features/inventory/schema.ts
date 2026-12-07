@@ -17,6 +17,7 @@ export const MOVEMENT_TYPE_LABELS: Record<StockMovementType, string> = {
   RETURN: "製造から戻し",
   PRODUCTION: "完成入庫",
   SHIPMENT: "出荷",
+  SALES_RETURN: "得意先から返品",
   TRANSFER: "倉庫間移動",
   ADJUSTMENT: "在庫調整",
   STOCKTAKE: "棚卸差異",

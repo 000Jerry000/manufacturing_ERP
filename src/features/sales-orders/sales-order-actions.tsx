@@ -1,4 +1,4 @@
-import { Ban, Check, Pencil, RotateCcw, Trash2, Undo2, X } from "lucide-react";
+import { Ban, Check, CircleStop, Pencil, RotateCcw, Trash2, Truck, Undo2, X } from "lucide-react";
 import Link from "next/link";
 import { ActionButton } from "@/components/common/action-button";
 import { PdfLink } from "@/components/common/pdf-link";
@@ -7,6 +7,7 @@ import { canViewSalesPrice } from "@/features/items/access";
 import {
   approveSalesOrderAction,
   cancelSalesOrderAction,
+  closeSalesOrderAction,
   confirmSalesOrderAction,
   rejectSalesOrderAction,
   removeSalesOrderAction,
@@ -125,6 +126,31 @@ export function SalesOrderActions({ order, user }: { order: SalesOrderDetail; us
           <RotateCcw />
           未確定に戻す
         </ActionButton>
+      )}
+      {status === "CONFIRMED" && canEdit && isStarted && (
+        <ActionButton
+          action={closeSalesOrderAction}
+          input={target}
+          success="受注を完了にしました"
+          dialog={{
+            title: "残りの出荷を打ち切る",
+            description: "出荷していない分を受注残から除き、受注を完了にします。出荷を取り消すと、元に戻ります。",
+            confirmLabel: "打ち切る",
+            destructive: true,
+            fields: [{ name: "reason", label: "打ち切りの理由", type: "textarea", required: true }],
+          }}
+        >
+          <CircleStop />
+          残りを打ち切る
+        </ActionButton>
+      )}
+      {status === "CONFIRMED" && user.permissions.has("shipments.edit") && (
+        <Button asChild>
+          <Link href={`/shipments/new?order=${id}`}>
+            <Truck />
+            出荷を登録
+          </Link>
+        </Button>
       )}
     </>
   );

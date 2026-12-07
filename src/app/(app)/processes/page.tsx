@@ -1,8 +1,9 @@
-import { ClipboardPen, Download } from "lucide-react";
+import { ClipboardPen } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { DataTable } from "@/components/common/data-table";
 import { PrimaryLink } from "@/components/common/data-list";
+import { ExportButtons } from "@/components/common/export-buttons";
 import { FilterSelect } from "@/components/common/filter-select";
 import { FilterBar, FilterField, listHref } from "@/components/common/list-controls";
 import { PageHeader } from "@/components/common/page-header";
@@ -37,12 +38,7 @@ export default async function ProcessesPage({ searchParams }: PageProps<"/proces
         trail={[{ label: "生産管理" }]}
         actions={
           <>
-            <Button variant="outline" asChild>
-              <a href={listHref("/processes/export", params)} download>
-                <Download />
-                CSV出力
-              </a>
-            </Button>
+            <ExportButtons path="/processes/export" params={params} />
             {canWork && (
               <Button asChild>
                 <Link href="/work-logs/new?from=processes">

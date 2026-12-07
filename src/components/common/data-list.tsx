@@ -1,9 +1,10 @@
-import { Download, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { DataTable, type TableColumns } from "@/components/common/data-table";
+import { ExportButtons } from "@/components/common/export-buttons";
 import { FilterSelect } from "@/components/common/filter-select";
-import { FilterBar, FilterField, Pagination, listHref } from "@/components/common/list-controls";
+import { FilterBar, FilterField, Pagination } from "@/components/common/list-controls";
 import { PageHeader } from "@/components/common/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -46,7 +47,6 @@ type DataListProps<Row> = {
 /** 検索・並べ替え・ページ送り・出力を備えた、一覧画面の共通の形 */
 export function DataList<Row>(props: DataListProps<Row>) {
   const { path, params, filters, create } = props;
-  const exportPath = `${path}/export`;
   return (
     <>
       <PageHeader
@@ -56,18 +56,7 @@ export function DataList<Row>(props: DataListProps<Row>) {
         actions={
           <>
             {props.actions}
-            <Button variant="outline" asChild>
-              <a href={listHref(exportPath, params)} download>
-                <Download />
-                CSV出力
-              </a>
-            </Button>
-            <Button variant="outline" asChild>
-              <a href={listHref(exportPath, params, { format: "xlsx" })} download>
-                <Download />
-                Excel出力
-              </a>
-            </Button>
+            <ExportButtons path={`${path}/export`} params={params} />
             {create && (
               <Button asChild>
                 <Link href={create.href}>

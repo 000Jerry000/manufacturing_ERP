@@ -29,7 +29,8 @@ test("得意先: 登録、編集、取引停止、削除", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1, name: "株式会社ソラネ計装" })).toBeVisible();
   await expect(page.getByText(/^C\d{4}$/)).toBeVisible();
   await expect(page.getByText("20日締め 当月末日払い")).toBeVisible();
-  await expect(page.getByText("3,000,000円")).toBeVisible();
+  // まだ取引がないので、与信限度額と残りの枠は同じ金額になる
+  await expect(page.getByText("3,000,000円")).toHaveCount(2);
   await expect(page.getByText("宮下 彩花").last()).toBeVisible();
 
   await page.getByRole("link", { name: "編集" }).click();

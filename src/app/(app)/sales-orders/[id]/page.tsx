@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { PrimaryLink } from "@/components/common/data-list";
 import { TableCard } from "@/components/common/data-table";
 import { DetailCard, RelatedLink } from "@/components/common/detail-card";
 import { DocumentTotals } from "@/components/common/document-totals";
@@ -7,11 +8,12 @@ import { PageHeader } from "@/components/common/page-header";
 import { Quantity } from "@/components/common/quantity";
 import { StatusBadge } from "@/components/common/status-badge";
 import { canViewSalesPrice } from "@/features/items/access";
-import { ProductionStatusBadge } from "@/features/production/production-status";
+import { ProductionLinks } from "@/features/production/production-links";
 import { exceedsCredit, getCreditStatus } from "@/features/sales-orders/credit";
 import { getSalesOrder } from "@/features/sales-orders/queries";
 import { SalesOrderActions } from "@/features/sales-orders/sales-order-actions";
 import { SalesOrderStatusBadge } from "@/features/sales-orders/sales-order-status";
+import { ShipmentStatusBadge } from "@/features/shipments/shipment-status";
 import { businessToday, formatDate, formatDateTime, formatDecimal, formatYen } from "@/lib/format";
 import { isOverdue } from "@/lib/line-progress";
 import { summarizeTax, taxRateLabel } from "@/lib/money";
@@ -43,6 +45,9 @@ export default async function SalesOrderDetailPage({ params }: PageProps<"/sales
         <Notice tone="warning">差し戻されました。理由: {order.rejectionReason}</Notice>
       )}
       {status === "CANCELLED" && <Notice>取り消しました。理由: {order.cancelReason}</Notice>}
+      {status === "COMPLETED" && order.closeReason && (
+        <Notice>残りの出荷を打ち切って完了にしました。理由: {order.closeReason}</Notice>
+      )}
       {credit?.limit && exceedsCredit(credit, order.totalAmount) && (
         <Notice tone="warning">
           確定すると与信限度額を超えます(限度額 {formatYen(credit.limit)} / 使用中 {formatYen(credit.used)} / この受注{" "}
@@ -139,19 +144,10 @@ export default async function SalesOrderDetailPage({ params }: PageProps<"/sales
               line.fromStock ? (
                 "在庫から出荷"
               ) : line.productionOrders.length > 0 ? (
-                <span className="inline-flex flex-wrap items-center gap-2">
-                  {line.productionOrders.map((production) => (
-                    <span key={production.id} className="inline-flex items-center gap-1.5">
-                      <RelatedLink
-                        href={`/production-orders/${production.id}`}
-                        allowed={user.permissions.has("productionOrders.view")}
-                      >
-                        {production.number}
-                      </RelatedLink>
-                      <ProductionStatusBadge status={production.status} />
-                    </span>
-                  ))}
-                </span>
+                <ProductionLinks
+                  orders={line.productionOrders}
+                  allowed={user.permissions.has("productionOrders.view")}
+                />
               ) : status === "CONFIRMED" && user.permissions.has("productionPlans.edit") ? (
                 <RelatedLink href={`/production-plans/new?line=${line.id}`} allowed>
                   生産を計画
@@ -168,6 +164,28 @@ export default async function SalesOrderDetailPage({ params }: PageProps<"/sales
           showPrice && <DocumentTotals tax={summarizeTax(order.lines, order.taxRounding)} colSpan={10} />
         }
       />
+      {user.permissions.has("shipments.view") && order.shipments.length > 0 && (
+        <TableCard
+          className="mt-5"
+          title={`出荷(${order.shipments.length}件)`}
+          rows={order.shipments}
+          rowKey={(row) => row.id}
+          empty="出荷はありません。"
+          columns={[
+            { label: "出荷番号", value: (row) => <PrimaryLink href={`/shipments/${row.id}`}>{row.number}</PrimaryLink> },
+            { label: "出荷日", value: (row) => formatDate(row.shippedOn) },
+            {
+              label: "出荷した製品",
+              value: (row) =>
+                row.lines
+                  .map(({ quantity, salesOrderLine: line }) => `${line.name} ${formatDecimal(quantity)}${line.unit}`)
+                  .join("、"),
+            },
+            { label: "運送会社", value: (row) => [row.carrier, row.trackingNumber].filter(Boolean).join(" ") || "–" },
+            { label: "状態", value: (row) => <ShipmentStatusBadge shipment={row} /> },
+          ]}
+        />
+      )}
     </>
   );
 }

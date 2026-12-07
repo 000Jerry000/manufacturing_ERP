@@ -7,14 +7,16 @@ import { removeCustomerAction, setCustomerActiveAction } from "@/features/custom
 import {
   getCustomer,
   listCustomerProducts,
+  listRecentInvoices,
   listRecentQuotations,
   listRecentSalesOrders,
 } from "@/features/customers/queries";
 import { SALES_RECOGNITION_LABELS, TAX_ROUNDING_LABELS } from "@/features/customers/schema";
+import { InvoiceStatusBadge } from "@/features/invoices/invoice-status";
 import { QuotationStatusBadge } from "@/features/quotations/quotation-status";
 import { getCreditStatus } from "@/features/sales-orders/credit";
 import { SalesOrderStatusBadge } from "@/features/sales-orders/sales-order-status";
-import { formatDateTime, formatYen } from "@/lib/format";
+import { formatDate, formatDateTime, formatYen } from "@/lib/format";
 import { formatPaymentTerms } from "@/lib/payment-terms";
 import { findByRouteId } from "@/lib/route-params";
 import { requirePermission } from "@/server/auth/session";
@@ -25,10 +27,11 @@ export const metadata: Metadata = { title: "得意先の詳細" };
 export default async function CustomerDetailPage({ params }: PageProps<"/customers/[id]">) {
   const user = await requirePermission("customers.view");
   const customer = await findByRouteId(params, getCustomer);
-  const [products, quotations, orders, credit] = await Promise.all([
+  const [products, quotations, orders, invoices, credit] = await Promise.all([
     user.permissions.has("products.view") ? listCustomerProducts(customer.id) : null,
     user.permissions.has("quotations.view") ? listRecentQuotations(customer.id) : null,
     user.permissions.has("salesOrders.view") ? listRecentSalesOrders(customer.id) : null,
+    user.permissions.has("invoices.view") ? listRecentInvoices(customer.id) : null,
     getCreditStatus(db, customer.id),
   ]);
 
@@ -89,9 +92,47 @@ export default async function CustomerDetailPage({ params }: PageProps<"/custome
               ["消費税の端数処理", TAX_ROUNDING_LABELS[customer.taxRounding]],
               ["売上計上基準", SALES_RECOGNITION_LABELS[customer.salesRecognition]],
               ["与信限度額", credit.limit ? formatYen(credit.limit) : "限度額なし"],
-              ["与信の使用額", `${formatYen(credit.used)}(確定した受注のうち未出荷分、税込)`],
             ]}
           />
+          <DetailCard
+            title="与信の使用状況(税込)"
+            aside={
+              user.permissions.has("invoices.view") && (
+                <RelatedLink href={`/invoices/receivables/${customer.id}`} allowed>
+                  売掛金元帳
+                </RelatedLink>
+              )
+            }
+            items={[
+              ["未出荷の受注", formatYen(credit.openOrders)],
+              ["出荷済で未請求", formatYen(credit.unbilled)],
+              ["請求済で未入金", formatYen(credit.receivable)],
+              ["使用額の合計", <strong key="used">{formatYen(credit.used)}</strong>],
+              ...(credit.limit
+                ? ([
+                    [
+                      "残りの枠",
+                      <span key="rest" className={credit.used.gt(credit.limit) ? "font-bold text-destructive" : undefined}>
+                        {formatYen(credit.limit.sub(credit.used))}
+                      </span>,
+                    ],
+                  ] as const)
+                : []),
+            ]}
+          />
+          {invoices && (
+            <RelatedCard
+              title="最近の請求"
+              emptyText="この得意先への請求はありません。"
+              rows={invoices.map((row) => ({
+                id: row.id,
+                href: `/invoices/${row.id}`,
+                code: row.number,
+                name: `${formatDate(row.closingDate)}締め ${formatYen(row.totalAmount)}`,
+                note: <InvoiceStatusBadge invoice={row} />,
+              }))}
+            />
+          )}
           {quotations && (
             <RelatedCard
               title="最近の見積"

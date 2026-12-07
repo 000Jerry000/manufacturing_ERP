@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { toIsoDate } from "@/lib/format";
 
 /** 末日は 31 で表す(DB の CHECK 制約と合わせる) */
 export const END_OF_MONTH = 31;
@@ -38,4 +39,25 @@ export const PAYMENT_ORDER_MESSAGE = "当月払いの場合は、締日より後
 /** 例: 20日締め 翌月末日払い */
 export function formatPaymentTerms(terms: PaymentTerms): string {
   return `${dayLabel(terms.closingDay)}締め ${monthLabel(terms.paymentMonthOffset)}${dayLabel(terms.paymentDay)}払い`;
+}
+
+/** year 年 month 月(1〜12 の範囲外は前後の年に繰り越す)の day 日。末日や、その月にない日は月末にする */
+function dayOfMonth(year: number, month: number, day: number): string {
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return toIsoDate(new Date(Date.UTC(year, month - 1, Math.min(day, lastDay))));
+}
+
+const yearMonthOf = (isoDate: string) => [Number(isoDate.slice(0, 4)), Number(isoDate.slice(5, 7))] as const;
+
+/** isoDate までに迎えた、最後の締日 */
+export function latestClosingDate(isoDate: string, closingDay: number): string {
+  const [year, month] = yearMonthOf(isoDate);
+  const current = dayOfMonth(year, month, closingDay);
+  return current <= isoDate ? current : dayOfMonth(year, month - 1, closingDay);
+}
+
+/** 締日に対する支払期限 */
+export function paymentDueDate(closingDate: string, terms: PaymentTerms): string {
+  const [year, month] = yearMonthOf(closingDate);
+  return dayOfMonth(year, month + terms.paymentMonthOffset, terms.paymentDay);
 }

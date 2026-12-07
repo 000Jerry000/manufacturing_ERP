@@ -26,6 +26,20 @@ function MovementSource({ row, permissions }: { row: MovementRow; permissions: R
       </RelatedLink>
     );
   }
+  if (row.shipmentLine) {
+    return (
+      <RelatedLink href={`/shipments/${row.shipmentLine.shipment.id}`} allowed={permissions.has("shipments.view")}>
+        {row.reason}
+      </RelatedLink>
+    );
+  }
+  if (row.saleLine) {
+    return (
+      <RelatedLink href={`/sales/${row.saleLine.sale.id}`} allowed={permissions.has("sales.view")}>
+        {row.reason}
+      </RelatedLink>
+    );
+  }
   if (row.inspection && !row.productionOrder) {
     return (
       <RelatedLink href={`/inspections/${row.inspection.id}`} allowed={permissions.has("inspections.view")}>

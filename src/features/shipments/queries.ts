@@ -1,0 +1,134 @@
+import "server-only";
+import type { ShipmentListParams, ShipmentStatus } from "@/features/shipments/schema";
+import type { Prisma } from "@/generated/prisma/client";
+import { db } from "@/server/db";
+import { dateRange, pageOf } from "@/server/list-query";
+
+/** 呼び出し側で shipments.view を確認してから使うこと。金額の表示には canViewSalesPrice も必要 */
+
+export const shipmentInclude = {
+  customer: {
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      postalCode: true,
+      address: true,
+      contactDepartment: true,
+      contactName: true,
+      taxRounding: true,
+    },
+  },
+  warehouse: { select: { id: true, name: true } },
+  salesOrder: {
+    select: {
+      id: true,
+      number: true,
+      subject: true,
+      customerOrderNumber: true,
+      createdById: true,
+      salesRep: { select: { name: true } },
+    },
+  },
+  createdBy: { select: { name: true } },
+  cancelledBy: { select: { name: true } },
+  lines: {
+    orderBy: { lineNumber: "asc" },
+    include: { salesOrderLine: { include: { item: { select: { id: true, code: true } } } } },
+  },
+  sales: { orderBy: { id: "asc" }, include: { reversedBy: { select: { id: true } } } },
+} satisfies Prisma.ShipmentInclude;
+
+export type ShipmentDetail = Prisma.ShipmentGetPayload<{ include: typeof shipmentInclude }>;
+
+const STATUS_WHERE: Record<ShipmentStatus, Prisma.ShipmentWhereInput> = {
+  SHIPPED: { cancelledAt: null, recognition: "SHIPMENT" },
+  WAITING: { cancelledAt: null, recognition: "ACCEPTANCE", acceptedOn: null },
+  ACCEPTED: { cancelledAt: null, acceptedOn: { not: null } },
+  CANCELLED: { cancelledAt: { not: null } },
+};
+
+function whereOf({ q, status, from, to }: ShipmentListParams): Prisma.ShipmentWhereInput {
+  const halfWidth = q.normalize("NFKC");
+  return {
+    ...(q && {
+      OR: [
+        { number: { contains: halfWidth, mode: "insensitive" } },
+        { trackingNumber: { contains: halfWidth, mode: "insensitive" } },
+        { salesOrder: { number: { contains: halfWidth, mode: "insensitive" } } },
+        { customer: { name: { contains: q, mode: "insensitive" } } },
+        { lines: { some: { salesOrderLine: { name: { contains: q, mode: "insensitive" } } } } },
+      ],
+    }),
+    ...(status !== "ALL" && STATUS_WHERE[status]),
+    shippedOn: dateRange(from, to),
+  };
+}
+
+const orderOf = ({ sort, dir }: ShipmentListParams): Prisma.ShipmentOrderByWithRelationInput[] => [
+  { [sort]: dir },
+  { number: "desc" },
+];
+
+export async function listShipments(params: ShipmentListParams) {
+  const where = whereOf(params);
+  const [total, rows] = await Promise.all([
+    db.shipment.count({ where }),
+    db.shipment.findMany({ where, include: shipmentInclude, orderBy: orderOf(params), ...pageOf(params) }),
+  ]);
+  return { total, rows };
+}
+
+/** 出力は明細ごとの行にする */
+export async function listShipmentLinesForExport(params: ShipmentListParams) {
+  const shipments = await db.shipment.findMany({
+    where: whereOf(params),
+    include: shipmentInclude,
+    orderBy: orderOf(params),
+  });
+  return shipments.flatMap((shipment) => shipment.lines.map((line) => ({ shipment, line })));
+}
+
+export type ShipmentLineRow = Awaited<ReturnType<typeof listShipmentLinesForExport>>[number];
+
+export async function getShipment(id: string) {
+  return db.shipment.findUnique({ where: { id }, include: shipmentInclude });
+}
+
+/** 検収基準の得意先に出荷し、検収の連絡を待っているもの。出荷の古い順 */
+export async function listWaitingAcceptance() {
+  return db.shipment.findMany({
+    where: STATUS_WHERE.WAITING,
+    include: shipmentInclude,
+    orderBy: [{ shippedOn: "asc" }, { number: "asc" }],
+  });
+}
+
+const openLineInclude = {
+  item: { select: { id: true, code: true, stock: { select: { quantity: true } } } },
+  salesOrder: {
+    select: { id: true, number: true, customer: { select: { name: true, salesRecognition: true } } },
+  },
+  productionOrders: {
+    where: { status: { not: "CANCELLED" } },
+    orderBy: { number: "asc" },
+    select: { id: true, number: true, status: true },
+  },
+} satisfies Prisma.SalesOrderLineInclude;
+
+/** 確定した受注のうち、出荷が残っている明細。納期の早い順 */
+export async function listShippableLines() {
+  const lines = await db.salesOrderLine.findMany({
+    where: {
+      salesOrder: { status: "CONFIRMED" },
+      shippedQuantity: { lt: db.salesOrderLine.fields.quantity },
+    },
+    include: openLineInclude,
+    orderBy: [{ dueDate: "asc" }, { salesOrder: { number: "asc" } }, { lineNumber: "asc" }],
+  });
+  return lines.map((line) => {
+    const remaining = line.quantity.sub(line.shippedQuantity);
+    const onHand = line.item.stock?.quantity ?? line.quantity.mul(0);
+    return { ...line, remaining, onHand, isReady: onHand.gte(remaining) };
+  });
+}

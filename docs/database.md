@@ -73,6 +73,27 @@ customers ─┬─< quotations ──< quotation_lines >── items
                     └── quotations(見積から登録した場合)
 ```
 
+## テーブル(出荷・売上・請求・入金)
+
+| テーブル | 内容 |
+|---|---|
+| `shipments`、`shipment_lines` | 出荷と明細。売上の計上基準を写し、検収日を持つ |
+| `sales`、`sale_lines` | 売上、返品、値引と、それぞれの取消。追記だけで、更新も削除もしない |
+| `invoices`、`invoice_taxes` | 請求と、税率ごとの対象額・消費税額。入金済の金額を持つ |
+| `invoice_sales` | 請求に含めた売上。請求を取り消すと `is_active` を外し、売上を未請求に戻す |
+| `payments`、`payment_allocations` | 入金と、請求ごとに充てた金額 |
+| `receivable_entries` | 売掛金の台帳。請求で増え、入金と振込手数料で減る。追記だけ |
+
+```
+sales_orders ──< shipments ──< shipment_lines >── sales_order_lines
+                     └──< sales ──< sale_lines
+                            └──< invoice_sales >── invoices >── customers
+                                                      └──< payment_allocations >── payments
+receivable_entries ── invoices または payments
+```
+
+得意先ごとに、台帳の残高は「請求の未入金額の合計 − 未消込の入金」と一致します。結合テストでも一致を確認しています。
+
 ## テーブル(生産)
 
 | テーブル | 内容 |
@@ -130,6 +151,12 @@ suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_rec
 | `inspections` | 種類と対象の組み合わせが正しい。取消以外の最終検査は製造指示ごとに 1 件まで(部分一意索引) |
 | `purchase_order_lines` | 数量は 0 より大きい、入荷済数は 0 以上で発注数を超えない |
 | `goods_receipt_lines` | 受け入れた数は、納品数から返品数を引いた数と等しい |
+| `shipments`、`shipment_lines` | 検収日は検収基準の出荷だけ。数量は 0 より大きい |
+| `sales`、`sale_lines` | 売上は 0 以上、返品と値引は 0 以下(取消は反対)。返品と値引には元の売上が必要。更新と削除をトリガーで拒否する |
+| `invoices` | 入金済の金額は 0 以上で、請求額を超えない。取消以外の請求は、得意先と締日ごとに 1 件まで(部分一意索引) |
+| `invoice_sales` | 1 つの売上を、有効な 2 つの請求に含めない(部分一意索引) |
+| `payments`、`payment_allocations` | 入金額と消込額は 0 より大きい。消込の合計は、入金額と振込手数料の合計を超えない |
+| `receivable_entries` | 種類に応じて請求か入金を参照する。更新と削除をトリガーで拒否する |
 | `stock_balances`、`item_stocks` | 在庫数は 0 以上 |
 | `stock_movements` | 数量は 0 以外。更新と削除をトリガーで拒否する |
 

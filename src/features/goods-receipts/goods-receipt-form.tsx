@@ -2,12 +2,11 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
-import { type Control, useController, useForm } from "react-hook-form";
+import { useForm } from "react-hook-form";
 import { toast } from "sonner";
+import { CellInput } from "@/components/common/cell-input";
 import { EntityForm, FormSection, SelectField, TextField, TextareaField } from "@/components/common/form-controls";
-import { CellError } from "@/components/common/lines-editor";
 import { Quantity } from "@/components/common/quantity";
-import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { createGoodsReceiptAction } from "@/features/goods-receipts/actions";
 import { type GoodsReceiptFormValues, goodsReceiptSchema } from "@/features/goods-receipts/schema";
@@ -134,31 +133,5 @@ export function GoodsReceiptForm({ defaultValues, lines, warehouses, isSubcontra
         <TextareaField control={control} name="notes" label="備考" className="sm:col-span-2" />
       </FormSection>
     </EntityForm>
-  );
-}
-
-function CellInput({
-  control,
-  name,
-  label,
-  numeric = false,
-}: {
-  control: Control<GoodsReceiptFormValues>;
-  name: `lines.${number}.${"deliveredQuantity" | "rejectedQuantity" | "rejectReason"}`;
-  label: string;
-  numeric?: boolean;
-}) {
-  const { field, fieldState } = useController({ control, name });
-  return (
-    <>
-      <Input
-        aria-label={label}
-        aria-invalid={fieldState.invalid || undefined}
-        inputMode={numeric ? "decimal" : undefined}
-        className={numeric ? "text-right tabular-nums" : undefined}
-        {...field}
-      />
-      <CellError message={fieldState.error?.message} />
-    </>
   );
 }

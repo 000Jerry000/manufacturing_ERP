@@ -4,10 +4,10 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
 import { useController, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
+import { CellInput } from "@/components/common/cell-input";
 import { EntityForm, FormSection, TextField } from "@/components/common/form-controls";
 import { CellError } from "@/components/common/lines-editor";
 import { Quantity } from "@/components/common/quantity";
-import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { moveMaterialsAction } from "@/features/production/actions";
@@ -118,7 +118,6 @@ function MaterialCells({
     field: { ref, value, onChange },
     fieldState,
   } = useController({ control, name: `lines.${index}.warehouseId` });
-  const quantity = useController({ control, name: `lines.${index}.quantity` });
   return (
     <>
       <TableCell className="align-top">
@@ -137,17 +136,17 @@ function MaterialCells({
         <CellError message={fieldState.error?.message} />
       </TableCell>
       <TableCell className="align-top">
-        <span className="flex items-center gap-1.5">
-          <Input
-            aria-label={`${material.name}の${isIssue ? "出庫数" : "戻す数"}`}
-            aria-invalid={quantity.fieldState.invalid || undefined}
-            inputMode="decimal"
-            className="text-right tabular-nums"
-            {...quantity.field}
-          />
-          <span className="w-6 shrink-0 text-xs text-muted-foreground">{material.unit}</span>
+        <span className="flex gap-1.5">
+          <span className="flex-1">
+            <CellInput
+              control={control}
+              name={`lines.${index}.quantity`}
+              label={`${material.name}の${isIssue ? "出庫数" : "戻す数"}`}
+              numeric
+            />
+          </span>
+          <span className="w-6 shrink-0 pt-2.5 text-xs text-muted-foreground">{material.unit}</span>
         </span>
-        <CellError message={quantity.fieldState.error?.message} />
       </TableCell>
     </>
   );

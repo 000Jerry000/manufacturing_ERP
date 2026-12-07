@@ -37,39 +37,46 @@ export const receiptTarget = async (id: string) => {
   return { id, version };
 };
 
-/** 確定した受注を作り、その明細の ID を返す */
-export async function confirmedOrder(productCode: string, customerCode: string, quantity: string) {
-  const item = await itemByCode(productCode);
+type OrderLine = { product: string; quantity: string; unitPrice?: string; taxRate?: "0" | "8" | "10" };
+
+/** 確定した受注を作り、明細の ID を行の順に返す */
+export async function confirmSalesOrder(customerId: string, lines: OrderLine[], orderDate = today) {
+  const items = await Promise.all(lines.map((line) => itemByCode(line.product)));
   const { id } = await orders.createSalesOrder(
     sales,
     salesOrderSchema.parse({
-      customerId: (await customerByCode(customerCode)).id,
+      customerId,
       quotationId: "",
       customerOrderNumber: "",
       salesRepId: "",
-      subject: "生産の試験",
-      orderDate: today,
+      subject: "結合テストの受注",
+      orderDate,
       deliveryPlace: "",
       notes: "",
       internalNotes: "",
-      lines: [
-        {
-          itemId: item.id,
-          name: "",
-          specification: "",
-          quantity,
-          unit: item.unit,
-          unitPrice: "100",
-          taxRate: "10",
-          dueDate: addCalendarDays(today, 60),
-          notes: "",
-        },
-      ],
+      lines: lines.map((line, index) => ({
+        itemId: items[index]!.id,
+        name: "",
+        specification: "",
+        quantity: line.quantity,
+        unit: items[index]!.unit,
+        unitPrice: line.unitPrice ?? "100",
+        taxRate: line.taxRate ?? "10",
+        dueDate: addCalendarDays(today, 60),
+        notes: "",
+      })),
     }),
   );
-  const order = await db.salesOrder.findUniqueOrThrow({ where: { id }, include: { lines: true } });
-  await orders.confirmSalesOrder(sales, { id, version: order.version });
-  return { orderId: id, lineId: order.lines[0]!.id, itemId: item.id };
+  await orders.confirmSalesOrder(sales, { id, version: 1 });
+  const rows = await db.salesOrderLine.findMany({ where: { salesOrderId: id }, orderBy: { lineNumber: "asc" } });
+  return { orderId: id, lineIds: rows.map((row) => row.id), itemIds: rows.map((row) => row.itemId) };
+}
+
+/** 1 行だけの受注 */
+export async function confirmedOrder(productCode: string, customerCode: string, quantity: string) {
+  const customer = await customerByCode(customerCode);
+  const order = await confirmSalesOrder(customer.id, [{ product: productCode, quantity }]);
+  return { orderId: order.orderId, lineId: order.lineIds[0]!, itemId: order.itemIds[0]! };
 }
 
 export const planInput = (itemId: string, quantity: string, salesOrderLineId = "") =>

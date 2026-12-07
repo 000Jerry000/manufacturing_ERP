@@ -343,6 +343,32 @@ export async function rejectSalesOrder(context: ServiceContext, target: Target, 
   });
 }
 
+/** 残りの出荷が不要になったときに、出荷した分だけで受注を完了にする */
+export async function closeSalesOrder(context: ServiceContext, target: Target, reason: string) {
+  await db.$transaction(async (tx) => {
+    const row = await findForTransition(tx, target);
+    if (row.lines.every((line) => line.shippedQuantity.isZero())) {
+      throw new BusinessError("まだ出荷していません。不要になった場合は、受注を取り消してください。");
+    }
+    const production = await tx.productionOrder.findFirst({
+      where: { salesOrderLine: { salesOrderId: row.id }, status: { notIn: ["COMPLETED", "CANCELLED"] } },
+    });
+    if (production) {
+      throw new BusinessError(
+        `製造指示「${production.number}」が進んでいるため、打ち切れません。先に生産管理で完成させるか、中止してください。`,
+      );
+    }
+    await transition(tx, context, row, {
+      from: ["CONFIRMED"],
+      to: "COMPLETED",
+      invalid: "確定した受注だけ打ち切れます。",
+      verb: "残りの出荷を打ち切って完了にしました",
+      data: { closeReason: reason },
+      details: { 打ち切りの理由: reason },
+    });
+  });
+}
+
 /** 生産や出荷の手配をした受注は、内容を変えたり取り消したりできない */
 async function assertNotStarted(tx: Prisma.TransactionClient, row: SalesOrderDetail) {
   if (row.lines.some((line) => !line.shippedQuantity.isZero())) {

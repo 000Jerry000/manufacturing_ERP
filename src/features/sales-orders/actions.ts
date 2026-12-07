@@ -68,3 +68,9 @@ export const cancelSalesOrderAction = authorizedMutation({
   schema: reasonInput,
   handler: (context, { reason, ...target }) => service.cancelSalesOrder(context, target, reason),
 });
+
+export const closeSalesOrderAction = authorizedMutation({
+  permission,
+  schema: reasonInput,
+  handler: (context, { reason, ...target }) => service.closeSalesOrder(context, target, reason),
+});
