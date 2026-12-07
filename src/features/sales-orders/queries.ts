@@ -30,6 +30,10 @@ export const salesOrderInclude = {
       },
     },
   },
+  shipments: {
+    orderBy: { number: "asc" },
+    include: { lines: { orderBy: { lineNumber: "asc" }, include: { salesOrderLine: true } } },
+  },
 } satisfies Prisma.SalesOrderInclude;
 
 export type SalesOrderRow = Prisma.SalesOrderGetPayload<{ include: typeof listInclude }>;

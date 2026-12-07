@@ -1,17 +1,9 @@
 import { type Page, expect, test } from "@playwright/test";
 import { DEMO_PASSWORD } from "../support/test-env";
-import { choose, isoDate, loginAs, pick } from "./helpers";
+import { choose, isoDate, loginAs, onHand, pick } from "./helpers";
 
 const operationRow = (page: Page, name: string) =>
   page.getByRole("table").filter({ has: page.getByRole("columnheader", { name: "時間(実績/予定)" }) }).getByRole("row", { name });
-
-/** 在庫照会の CSV から、手持ちの在庫数を読み取る */
-async function onHand(page: Page, code: string): Promise<number> {
-  const csv = await (await page.request.get(`/inventory/export?q=${code}`)).text();
-  const [header, row] = csv.split(/\r?\n/).map((line) => line.replaceAll('"', "").split(","));
-  expect(row).toContain(code);
-  return Number(row![header!.indexOf("手持ち")]);
-}
 
 test("部材の出庫から作業、最終検査を経て、完成品の入庫と原価まで", async ({ page }) => {
   test.slow();

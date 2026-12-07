@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { diffChanges } from "@/lib/audit";
 import { toCsv } from "@/lib/csv";
 import { businessToday, endOfBusinessDay, formatDateTime, startOfBusinessDay } from "@/lib/format";
+import { latestClosingDate, paymentDueDate } from "@/lib/payment-terms";
+import { distribute, enteredYen } from "@/features/payments/schema";
 import { userListSchema } from "@/features/users/schema";
+import { toDecimal } from "@/lib/money";
 
 describe("CSV", () => {
   it("BOM と CRLF を付け、区切り文字や引用符をエスケープする", () => {
@@ -43,5 +46,40 @@ describe("一覧の URL パラメーター", () => {
   it("不正な値は既定値に置き換える", () => {
     const params = userListSchema.parse({ page: "-3", size: "9999", sort: "password", dir: "x", role: ["SALES", "HR"] });
     expect(params).toEqual({ q: "", role: "SALES", status: "all", sort: "nameKana", dir: "asc", page: 1, size: 20 });
+  });
+});
+
+describe("締日と支払期限", () => {
+  it("締日は、その日までに迎えた最後の日になる", () => {
+    expect(latestClosingDate("2026-12-07", 31)).toBe("2026-11-30");
+    expect(latestClosingDate("2026-12-31", 31)).toBe("2026-12-31");
+    expect(latestClosingDate("2026-12-20", 20)).toBe("2026-12-20");
+    expect(latestClosingDate("2027-01-19", 20)).toBe("2026-12-20");
+    expect(latestClosingDate("2028-03-01", 31)).toBe("2028-02-29");
+  });
+
+  it("支払期限は、年をまたいでも月末に合わせる", () => {
+    const terms = { closingDay: 31, paymentMonthOffset: 2, paymentDay: 31 };
+    expect(paymentDueDate("2026-12-31", terms)).toBe("2027-02-28");
+    expect(paymentDueDate("2026-11-20", { closingDay: 20, paymentMonthOffset: 1, paymentDay: 10 })).toBe("2026-12-10");
+    expect(paymentDueDate("2026-11-15", { closingDay: 15, paymentMonthOffset: 0, paymentDay: 31 })).toBe("2026-11-30");
+  });
+});
+
+describe("入金の割り当て", () => {
+  it("支払期限の早い請求から順に充て、足りない請求は空欄にする", () => {
+    expect(distribute(toDecimal("15000"), ["10000", "8000", "3000"])).toEqual(["10000", "5000", ""]);
+    expect(distribute(toDecimal("30000"), ["10000", "8000"])).toEqual(["10000", "8000"]);
+    expect(distribute(toDecimal("0"), ["10000"])).toEqual([""]);
+  });
+
+  it("入力の途中や、桁区切り・全角の数字も合計できる", () => {
+    expect(["1,200", "１２００", "", "-", "12a"].map((value) => enteredYen(value).toString())).toEqual([
+      "1200",
+      "1200",
+      "0",
+      "0",
+      "0",
+    ]);
   });
 });

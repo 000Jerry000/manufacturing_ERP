@@ -32,6 +32,19 @@ export const lookupCustomersAction = authorizedAction({
     }),
 });
 
+/** 取引を停止した得意先からも、残っている売掛金が入金されることがある */
+export const lookupPayersAction = authorizedAction({
+  permission: "payments.edit",
+  schema,
+  handler: async (_context, { query }): Promise<LookupOption[]> =>
+    db.customer.findMany({
+      where: query ? { OR: codeNameKanaFilter(query) } : {},
+      orderBy: [{ isActive: "desc" }, { code: "asc" }],
+      take: LIMIT,
+      select: { id: true, code: true, name: true },
+    }),
+});
+
 export const lookupSuppliersAction = authorizedAction({
   permission: ["suppliers.view", "materials.edit", "processes.edit", "purchaseOrders.edit"],
   schema,

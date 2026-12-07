@@ -427,12 +427,11 @@ async function completeProduction(tx: Prisma.TransactionClient, context: Service
     data: { completedQuantity: passed, completedAt: nowOf(context) },
     details: { 完成数: `${formatDecimal(passed)}${order.item.unit}` },
   });
-  const href = `/production-orders/${order.id}`;
   if (passed.lt(order.quantity) && order.createdById && order.createdById !== context.actor?.id) {
     await notify(tx, [order.createdById], {
       title: "完成数が製造数を下回りました",
       body: `${productionLabel(order)}: 製造数 ${formatDecimal(order.quantity)}${order.item.unit}、完成数 ${formatDecimal(passed)}${order.item.unit}`,
-      href,
+      href: `/production-orders/${order.id}`,
     });
   }
   if (order.salesOrderLine && passed.gt(0)) {
@@ -443,7 +442,7 @@ async function completeProduction(tx: Prisma.TransactionClient, context: Service
       {
         title: "受注した製品が完成しました",
         body: `${productionLabel(order)}: ${formatDecimal(passed)}${order.item.unit}`,
-        href,
+        href: `/shipments/new?order=${order.salesOrderLine.salesOrderId}`,
       },
     );
   }

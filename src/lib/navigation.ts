@@ -28,8 +28,8 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     items: [
       { label: "見積", href: "/quotations", permission: "quotations.view" },
       { label: "受注", href: "/sales-orders", permission: "salesOrders.view" },
-      { label: "出荷", href: "/shipments", permission: "shipments.view", upcoming: true },
-      { label: "売上", href: "/sales", permission: "sales.view", upcoming: true },
+      { label: "出荷", href: "/shipments", permission: "shipments.view" },
+      { label: "売上", href: "/sales", permission: "sales.view" },
     ],
   },
   {
@@ -64,8 +64,8 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     key: "finance",
     label: "請求・入金",
     items: [
-      { label: "請求", href: "/invoices", permission: "invoices.view", upcoming: true },
-      { label: "入金", href: "/payments", permission: "payments.view", upcoming: true },
+      { label: "請求", href: "/invoices", permission: "invoices.view" },
+      { label: "入金", href: "/payments", permission: "payments.view" },
     ],
   },
   {

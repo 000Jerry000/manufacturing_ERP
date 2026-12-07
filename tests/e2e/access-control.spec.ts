@@ -6,6 +6,19 @@ import { DEMO_PASSWORD } from "../support/test-env";
 import { login, submitLogin } from "./helpers";
 
 const SCREENS = [
+  { path: "/quotations", title: "見積", permission: "quotations.view" },
+  { path: "/quotations/new", title: "見積の作成", permission: "quotations.edit" },
+  { path: "/sales-orders", title: "受注", permission: "salesOrders.view" },
+  { path: "/sales-orders/new", title: "受注の登録", permission: "salesOrders.edit" },
+  { path: "/shipments", title: "出荷", permission: "shipments.view" },
+  { path: "/shipments/waiting", title: "出荷", permission: "shipments.view" },
+  { path: "/sales", title: "売上", permission: "sales.view" },
+  { path: "/sales/acceptance", title: "売上", permission: "sales.view" },
+  { path: "/invoices", title: "請求", permission: "invoices.view" },
+  { path: "/invoices/closing", title: "請求", permission: "invoices.view" },
+  { path: "/invoices/receivables", title: "請求", permission: "invoices.view" },
+  { path: "/payments", title: "入金", permission: "payments.view" },
+  { path: "/payments/new", title: "入金の登録", permission: "payments.edit" },
   { path: "/customers", title: "得意先", permission: "customers.view" },
   { path: "/customers/new", title: "得意先の登録", permission: "customers.edit" },
   { path: "/suppliers", title: "仕入先", permission: "suppliers.view" },
@@ -44,6 +57,13 @@ const SCREENS = [
 ] as const;
 
 const EXPORTS = [
+  ["quotations", "quotations.view"],
+  ["sales-orders", "salesOrders.view"],
+  ["shipments", "shipments.view"],
+  ["sales", "sales.view"],
+  ["invoices", "invoices.view"],
+  ["invoices/receivables", "invoices.view"],
+  ["payments", "payments.view"],
   ["customers", "customers.view"],
   ["suppliers", "suppliers.view"],
   ["products", "products.view"],

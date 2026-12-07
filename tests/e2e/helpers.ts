@@ -33,3 +33,11 @@ export async function loginAs(page: Page, account: string, password: string) {
 /** 今日から days 日後の日付(日本時間) */
 export const isoDate = (days: number) =>
   new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo" }).format(new Date(Date.now() + days * 86_400_000));
+
+/** 在庫照会の CSV から、手持ちの在庫数を読み取る */
+export async function onHand(page: Page, code: string): Promise<number> {
+  const csv = await (await page.request.get(`/inventory/export?q=${code}`)).text();
+  const [header, row] = csv.split(/\r?\n/).map((line) => line.replaceAll('"', "").split(","));
+  expect(row).toContain(code);
+  return Number(row![header!.indexOf("手持ち")]);
+}

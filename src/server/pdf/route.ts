@@ -10,7 +10,7 @@ import { pdfResponse } from "@/server/pdf/render";
 type DocumentPdfOptions<Row> = {
   permission: Permission;
   /** 金額を載せる書類など、参照権限だけでは出力を認めない場合の条件 */
-  allow?: (permissions: ReadonlySet<Permission>) => boolean;
+  allow?: (permissions: ReadonlySet<Permission>, request: Request) => boolean;
   entityType: AuditEntityType;
   find: (id: string) => Promise<Row | null>;
   render: (
@@ -24,7 +24,7 @@ export function documentPdfRoute<Row extends { id: string; number: string }>(
   options: DocumentPdfOptions<Row>,
 ) {
   return authorizedRoute(options.permission, async (context, request, params) => {
-    if (options.allow && !options.allow(context.actor.permissions)) {
+    if (options.allow && !options.allow(context.actor.permissions, request)) {
       return new Response("この操作を行う権限がありません", { status: 403 });
     }
     const id = z.uuid().safeParse(params.id);

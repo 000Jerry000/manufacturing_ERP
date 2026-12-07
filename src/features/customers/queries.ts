@@ -86,3 +86,7 @@ export async function listRecentSalesOrders(customerId: string) {
     select: recentSelect,
   });
 }
+
+export async function listRecentInvoices(customerId: string) {
+  return db.invoice.findMany({ where: { customerId }, orderBy: { number: "desc" }, take: RECENT });
+}

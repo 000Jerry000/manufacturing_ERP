@@ -5,6 +5,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type Control, type FieldPath, useController, useFieldArray, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
+import { CellInput } from "@/components/common/cell-input";
 import {
   EntityForm,
   FormSection,
@@ -16,7 +17,6 @@ import {
 import { CellError } from "@/components/common/lines-editor";
 import { StatusBadge } from "@/components/common/status-badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { createInspectionAction, updateInspectionAction } from "@/features/inspections/actions";
@@ -291,19 +291,10 @@ function JudgementCell({ control, index }: { control: FormControl; index: number
 
 type CellProps = { control: FormControl; name: FieldPath<InspectionFormValues>; label: string };
 
-function Cell({ control, name, label, numeric = false }: CellProps & { numeric?: boolean }) {
-  const { field, fieldState } = useController({ control, name });
+function Cell(props: CellProps & { numeric?: boolean }) {
   return (
     <TableCell className="align-top">
-      <Input
-        aria-label={label}
-        aria-invalid={fieldState.invalid || undefined}
-        inputMode={numeric ? "decimal" : undefined}
-        className={numeric ? "text-right tabular-nums" : undefined}
-        {...field}
-        value={field.value as string}
-      />
-      <CellError message={fieldState.error?.message} />
+      <CellInput {...props} />
     </TableCell>
   );
 }

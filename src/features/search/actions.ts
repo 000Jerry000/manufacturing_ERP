@@ -2,10 +2,15 @@
 
 import { z } from "zod";
 import { INSPECTION_STATUS, INSPECTION_TYPE_LABELS } from "@/features/inspections/schema";
+import { invoiceStatusOf } from "@/features/invoices/queries";
+import { INVOICE_STATUS } from "@/features/invoices/schema";
 import { PRODUCTION_STATUS } from "@/features/production/schema";
 import { PURCHASE_ORDER_STATUS } from "@/features/purchase-orders/schema";
+import { saleTypeLabel } from "@/features/sales/columns";
+import { SHIPMENT_STATUS, shipmentStatusOf } from "@/features/shipments/schema";
 import type { Prisma } from "@/generated/prisma/client";
 import type { ItemType } from "@/generated/prisma/enums";
+import { businessToday, formatDate, formatYen } from "@/lib/format";
 import { visibleNavigation } from "@/lib/navigation";
 import type { Permission } from "@/lib/permissions";
 import { codeNameKanaFilter, toKatakana } from "@/lib/search-text";
@@ -48,11 +53,15 @@ async function findItems(type: ItemType, query: string, extra: Prisma.ItemWhereI
   });
 }
 
-/** 伝票は、番号か件名・相手先の一部で探せるようにする */
-const documentFilter = (query: string) => [
+const numberAndCustomer = (query: string) => [
   { number: { contains: query.normalize("NFKC"), mode: "insensitive" as const } },
-  { subject: { contains: query, mode: "insensitive" as const } },
   { customer: { name: { contains: query, mode: "insensitive" as const } } },
+];
+
+/** 見積と受注は、件名でも探せるようにする */
+const documentFilter = (query: string) => [
+  ...numberAndCustomer(query),
+  { subject: { contains: query, mode: "insensitive" as const } },
 ];
 
 const toDocumentResults = (
@@ -167,6 +176,83 @@ const SOURCES: SearchSource[] = [
         title: `${row.number} ${row.item.name}`,
         description: `${INSPECTION_TYPE_LABELS[row.type]} / ${INSPECTION_STATUS[row.status].label}`,
         href: `/inspections/${row.id}`,
+      }));
+    },
+  },
+  {
+    label: "出荷",
+    permission: "shipments.view",
+    find: async (query) => {
+      const rows = await db.shipment.findMany({
+        where: {
+          OR: [
+            ...numberAndCustomer(query),
+            { trackingNumber: { contains: query.normalize("NFKC"), mode: "insensitive" } },
+          ],
+        },
+        orderBy: { number: "desc" },
+        take,
+        include: { customer: true },
+      });
+      return rows.map((row) => ({
+        id: row.id,
+        title: `${row.number} ${row.customer.name}`,
+        description: `${formatDate(row.shippedOn)} / ${SHIPMENT_STATUS[shipmentStatusOf(row)].label}`,
+        href: `/shipments/${row.id}`,
+      }));
+    },
+  },
+  {
+    label: "売上",
+    permission: "sales.view",
+    find: async (query) => {
+      const rows = await db.sale.findMany({
+        where: { OR: numberAndCustomer(query) },
+        orderBy: { number: "desc" },
+        take,
+        include: { customer: true },
+      });
+      return rows.map((row) => ({
+        id: row.id,
+        title: `${row.number} ${row.customer.name}`,
+        description: `${formatDate(row.salesDate)} / ${saleTypeLabel(row)} ${formatYen(row.amount)}`,
+        href: `/sales/${row.id}`,
+      }));
+    },
+  },
+  {
+    label: "請求",
+    permission: "invoices.view",
+    find: async (query) => {
+      const rows = await db.invoice.findMany({
+        where: { OR: numberAndCustomer(query) },
+        orderBy: { number: "desc" },
+        take,
+        include: { customer: true },
+      });
+      return rows.map((row) => ({
+        id: row.id,
+        title: `${row.number} ${row.customer.name}`,
+        description: `${formatDate(row.closingDate)}締め / ${INVOICE_STATUS[invoiceStatusOf(row, businessToday())].label}`,
+        href: `/invoices/${row.id}`,
+      }));
+    },
+  },
+  {
+    label: "入金",
+    permission: "payments.view",
+    find: async (query) => {
+      const rows = await db.payment.findMany({
+        where: { OR: [...numberAndCustomer(query), { payerName: { contains: query, mode: "insensitive" } }] },
+        orderBy: { number: "desc" },
+        take,
+        include: { customer: true },
+      });
+      return rows.map((row) => ({
+        id: row.id,
+        title: `${row.number} ${row.customer.name}`,
+        description: `${formatDate(row.receivedOn)} / ${formatYen(row.amount)}`,
+        href: `/payments/${row.id}`,
       }));
     },
   },
