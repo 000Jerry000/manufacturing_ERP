@@ -1,0 +1,171 @@
+import type { Metadata } from "next";
+import { TableCard } from "@/components/common/data-table";
+import { DetailCard, RelatedLink } from "@/components/common/detail-card";
+import { DocumentTotals } from "@/components/common/document-totals";
+import { Notice } from "@/components/common/notice";
+import { PageHeader } from "@/components/common/page-header";
+import { Quantity } from "@/components/common/quantity";
+import { StatusBadge } from "@/components/common/status-badge";
+import { canViewMaterialCost } from "@/features/items/access";
+import { PurchaseOrderActions } from "@/features/purchase-orders/purchase-order-actions";
+import { PurchaseOrderStatusBadge } from "@/features/purchase-orders/purchase-order-status";
+import { getPurchaseOrder } from "@/features/purchase-orders/queries";
+import { PURCHASE_ORDER_TYPE_LABELS, PURCHASE_TAX_ROUNDING } from "@/features/purchase-orders/schema";
+import { businessToday, formatDate, formatDateTime, formatDecimal, formatYen } from "@/lib/format";
+import { isOverdue } from "@/lib/line-progress";
+import { summarizeTax, taxRateLabel } from "@/lib/money";
+import { findByRouteId } from "@/lib/route-params";
+import { requirePermission } from "@/server/auth/session";
+
+export const metadata: Metadata = { title: "発注の詳細" };
+
+export default async function PurchaseOrderDetailPage({ params }: PageProps<"/purchase-orders/[id]">) {
+  const user = await requirePermission("purchaseOrders.view");
+  const order = await findByRouteId(params, getPurchaseOrder);
+  const { permissions } = user;
+  const { status, supplier } = order;
+  const showPrice = canViewMaterialCost(permissions);
+  const today = businessToday();
+  const isSubcontract = order.type === "SUBCONTRACT";
+
+  return (
+    <>
+      <PageHeader
+        title={order.number}
+        description={supplier.name}
+        badge={<PurchaseOrderStatusBadge status={status} />}
+        trail={[{ label: "購買管理" }, { label: "発注", href: "/purchase-orders" }]}
+        actions={<PurchaseOrderActions order={order} user={user} />}
+      />
+      {status === "DRAFT" && order.rejectionReason && (
+        <Notice tone="warning">差し戻されました。理由: {order.rejectionReason}</Notice>
+      )}
+      {order.closeReason && (
+        <Notice>
+          {status === "CANCELLED" ? "取り消しました。" : "残りの入荷を打ち切りました。"}理由: {order.closeReason}
+        </Notice>
+      )}
+      <div className="grid items-start gap-5 xl:grid-cols-2">
+        <DetailCard
+          title="発注の内容"
+          items={[
+            [
+              isSubcontract ? "外注先" : "仕入先",
+              <RelatedLink
+                key="supplier"
+                href={`/suppliers/${order.supplierId}`}
+                allowed={permissions.has("suppliers.view")}
+              >
+                {supplier.name}
+              </RelatedLink>,
+            ],
+            ["区分", PURCHASE_ORDER_TYPE_LABELS[order.type]],
+            ["発注日", formatDate(order.orderDate)],
+            ["納入場所", order.deliveryPlace],
+            ["備考", order.notes],
+          ]}
+        />
+        <DetailCard
+          title="処理の状況"
+          items={[
+            ["社内メモ", order.internalNotes],
+            ["作成者", order.createdBy?.name],
+            ["承認の申請者", order.requestedBy?.name],
+            [
+              "承認",
+              order.approvedAt && `${order.approvedBy?.name ?? "システム"}(${formatDateTime(order.approvedAt)})`,
+            ],
+          ]}
+        />
+      </div>
+      <TableCard
+        className="mt-5"
+        title={`明細(${order.lines.length}行)`}
+        rows={order.lines}
+        rowKey={(line) => line.id}
+        empty="明細はありません。"
+        columns={[
+          { label: "行", align: "right", value: (line) => line.lineNumber },
+          {
+            label: "品名",
+            value: (line) => (
+              <>
+                {line.itemId ? (
+                  <RelatedLink href={`/materials/${line.itemId}`} allowed={permissions.has("materials.view")}>
+                    {line.name}
+                  </RelatedLink>
+                ) : (
+                  line.name
+                )}
+                {line.operation && (
+                  <span className="ml-2 text-xs">
+                    <RelatedLink
+                      href={`/production-orders/${line.operation.productionOrder.id}`}
+                      allowed={permissions.has("productionOrders.view")}
+                    >
+                      製造指示 {line.operation.productionOrder.number}
+                    </RelatedLink>
+                  </span>
+                )}
+                {line.notes && <p className="text-xs text-muted-foreground">{line.notes}</p>}
+              </>
+            ),
+          },
+          { label: "材質・仕様", value: (line) => line.specification || "–" },
+          {
+            label: "納期",
+            value: (line) => (
+              <span className="inline-flex items-center gap-2">
+                {formatDate(line.dueDate)}
+                {status === "ORDERED" &&
+                  line.receivedQuantity.lt(line.quantity) &&
+                  isOverdue(line.dueDate, today) && <StatusBadge tone="danger">納期遅れ</StatusBadge>}
+              </span>
+            ),
+          },
+          { label: "発注数", align: "right", value: (line) => <Quantity value={line.quantity} unit={line.unit} /> },
+          {
+            label: "入荷済",
+            align: "right",
+            value: (line) => <Quantity value={line.receivedQuantity} unit={line.unit} />,
+          },
+          showPrice && { label: "単価", align: "right", value: (line) => formatDecimal(line.unitPrice) },
+          showPrice && { label: "消費税", align: "right", value: (line) => taxRateLabel(line.taxRate) },
+          showPrice && { label: "金額", align: "right", value: (line) => formatYen(line.amount) },
+        ]}
+        footer={
+          showPrice && <DocumentTotals tax={summarizeTax(order.lines, PURCHASE_TAX_ROUNDING)} colSpan={9} />
+        }
+      />
+      {order.receipts.length > 0 && (
+        <TableCard
+          className="mt-5"
+          title="入荷の記録"
+          rows={order.receipts}
+          rowKey={(row) => row.id}
+          empty=""
+          columns={[
+            {
+              label: "入荷番号",
+              value: (row) => (
+                <RelatedLink href={`/goods-receipts/${row.id}`} allowed={permissions.has("goodsReceipts.view")}>
+                  {row.number}
+                </RelatedLink>
+              ),
+            },
+            { label: "入荷日", value: (row) => formatDate(row.receiptDate) },
+            {
+              label: "状態",
+              value: (row) =>
+                row.cancelledAt ? (
+                  <StatusBadge tone="danger">取消</StatusBadge>
+                ) : (
+                  <StatusBadge tone="success">入荷済</StatusBadge>
+                ),
+            },
+          ]}
+        />
+      )}
+    </>
+  );
+}

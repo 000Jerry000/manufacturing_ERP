@@ -94,7 +94,7 @@ test("製品: 登録して部品構成を作り、部材費を確認する", asy
 
   // 3,900円 × 2 + 620円 × 0.5 × 1.05 = 8,125.5円
   await expect(page).toHaveURL(productUrl);
-  const rows = page.getByRole("table").getByRole("row");
+  const rows = page.getByRole("table").filter({ hasText: "P00019" }).getByRole("row");
   await expect(rows.nth(1)).toContainText("P00019");
   await expect(rows.last()).toContainText("8,125.5円");
 

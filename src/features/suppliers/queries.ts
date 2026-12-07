@@ -54,3 +54,7 @@ export async function listSupplierMaterials(supplierId: string) {
     },
   });
 }
+
+export async function listSupplierOrders(supplierId: string) {
+  return db.purchaseOrder.findMany({ where: { supplierId }, orderBy: { number: "desc" }, take: 10 });
+}

@@ -20,6 +20,8 @@ type MasterActionsProps = {
   stopDescription: string;
   setActive: (input: { id: string; isActive: boolean }) => Promise<ActionResult<void>>;
   remove: (input: { id: string }) => Promise<ActionResult<void>>;
+  /** 編集画面の中に置く場合 */
+  hideEdit?: boolean;
 };
 
 /** マスタの詳細画面に置く、停止・削除・編集のボタン */
@@ -73,12 +75,14 @@ export function MasterActions(props: MasterActionsProps) {
         confirmLabel={isActive ? `${stopLabel}にする` : "再開する"}
         onConfirm={changeActive}
       />
-      <Button asChild>
-        <Link href={`${basePath}/${id}/edit`}>
-          <Pencil />
-          編集
-        </Link>
-      </Button>
+      {!props.hideEdit && (
+        <Button asChild>
+          <Link href={`${basePath}/${id}/edit`}>
+            <Pencil />
+            編集
+          </Link>
+        </Button>
+      )}
     </>
   );
 }

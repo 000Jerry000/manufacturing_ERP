@@ -4,6 +4,7 @@ import type { ProductCategory } from "@/generated/prisma/enums";
 import {
   decimal,
   enumOf,
+  integer,
   masterCode,
   optionalId,
   optionalText,
@@ -82,3 +83,23 @@ export const updateBomSchema = versionedInput(bomSchema);
 
 export type BomFormValues = z.input<typeof bomSchema>;
 export type BomInput = z.output<typeof bomSchema>;
+
+const minutes = (label: string, integerDigits: number, scale: number) => decimal({ label, integerDigits, scale });
+
+const routingStepSchema = z.object({
+  processId: requiredId("工程"),
+  setupMinutes: minutes("段取り時間", 6, 1),
+  runMinutes: minutes("加工時間", 6, 3),
+  outsourceUnitPrice: decimal({ label: "外注単価", integerDigits: 12, scale: 2 }),
+  outsourceDays: integer("外注日数", 365),
+  notes: optionalText(200),
+});
+
+export const routingSchema = z.object({
+  steps: z.array(routingStepSchema).max(50, "50工程以内で登録してください"),
+});
+
+export const updateRoutingSchema = versionedInput(routingSchema);
+
+export type RoutingFormValues = z.input<typeof routingSchema>;
+export type RoutingInput = z.output<typeof routingSchema>;

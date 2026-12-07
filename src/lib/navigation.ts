@@ -36,8 +36,8 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     key: "production",
     label: "生産管理",
     items: [
-      { label: "生産計画", href: "/production-plans", permission: "productionPlans.view", upcoming: true },
-      { label: "製造指示", href: "/production-orders", permission: "productionOrders.view", upcoming: true },
+      { label: "生産計画", href: "/production-plans", permission: "productionPlans.view" },
+      { label: "製造指示", href: "/production-orders", permission: "productionOrders.view" },
       { label: "工程管理", href: "/processes", permission: "processes.view", upcoming: true },
       { label: "作業実績", href: "/work-logs", permission: "workLogs.view", upcoming: true },
       { label: "品質検査", href: "/inspections", permission: "inspections.view", upcoming: true },
@@ -48,15 +48,15 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     key: "purchasing",
     label: "購買管理",
     items: [
-      { label: "発注", href: "/purchase-orders", permission: "purchaseOrders.view", upcoming: true },
-      { label: "入荷", href: "/goods-receipts", permission: "goodsReceipts.view", upcoming: true },
+      { label: "発注", href: "/purchase-orders", permission: "purchaseOrders.view" },
+      { label: "入荷", href: "/goods-receipts", permission: "goodsReceipts.view" },
     ],
   },
   {
     key: "stock",
     label: "在庫管理",
     items: [
-      { label: "在庫照会", href: "/inventory", permission: "inventory.view", upcoming: true },
+      { label: "在庫照会", href: "/inventory", permission: "inventory.view" },
       { label: "棚卸", href: "/stocktakes", permission: "stocktakes.view", upcoming: true },
     ],
   },
@@ -84,6 +84,8 @@ export const NAV_GROUPS: readonly NavGroup[] = [
       { label: "仕入先", href: "/suppliers", permission: "suppliers.view" },
       { label: "製品", href: "/products", permission: "products.view" },
       { label: "材料", href: "/materials", permission: "materials.view" },
+      { label: "工程マスタ", href: "/process-master", permission: "processes.view" },
+      { label: "稼働日カレンダー", href: "/calendar", permission: "productionPlans.view" },
     ],
   },
   {

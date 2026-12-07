@@ -9,7 +9,12 @@ export type LockableTable =
   | "employees"
   | "items"
   | "quotations"
-  | "sales_orders";
+  | "sales_orders"
+  | "processes"
+  | "production_orders"
+  | "purchase_orders"
+  | "goods_receipts"
+  | "warehouses";
 
 /**
  * 更新対象の行をロックする。

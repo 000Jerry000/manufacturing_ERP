@@ -7,11 +7,13 @@ import { PageHeader } from "@/components/common/page-header";
 import { Quantity } from "@/components/common/quantity";
 import { StatusBadge } from "@/components/common/status-badge";
 import { canViewSalesPrice } from "@/features/items/access";
+import { ProductionStatusBadge } from "@/features/production/production-status";
 import { exceedsCredit, getCreditStatus } from "@/features/sales-orders/credit";
-import { getSalesOrder, isOverdue } from "@/features/sales-orders/queries";
+import { getSalesOrder } from "@/features/sales-orders/queries";
 import { SalesOrderActions } from "@/features/sales-orders/sales-order-actions";
 import { SalesOrderStatusBadge } from "@/features/sales-orders/sales-order-status";
 import { businessToday, formatDate, formatDateTime, formatDecimal, formatYen } from "@/lib/format";
+import { isOverdue } from "@/lib/line-progress";
 import { summarizeTax, taxRateLabel } from "@/lib/money";
 import { findByRouteId } from "@/lib/route-params";
 import { requirePermission } from "@/server/auth/session";
@@ -131,12 +133,39 @@ export default async function SalesOrderDetailPage({ params }: PageProps<"/sales
             align: "right",
             value: (line) => <Quantity value={line.shippedQuantity} unit={line.unit} />,
           },
+          {
+            label: "手配",
+            value: (line) =>
+              line.fromStock ? (
+                "在庫から出荷"
+              ) : line.productionOrders.length > 0 ? (
+                <span className="inline-flex flex-wrap items-center gap-2">
+                  {line.productionOrders.map((production) => (
+                    <span key={production.id} className="inline-flex items-center gap-1.5">
+                      <RelatedLink
+                        href={`/production-orders/${production.id}`}
+                        allowed={user.permissions.has("productionOrders.view")}
+                      >
+                        {production.number}
+                      </RelatedLink>
+                      <ProductionStatusBadge status={production.status} />
+                    </span>
+                  ))}
+                </span>
+              ) : status === "CONFIRMED" && user.permissions.has("productionPlans.edit") ? (
+                <RelatedLink href={`/production-plans/new?line=${line.id}`} allowed>
+                  生産を計画
+                </RelatedLink>
+              ) : (
+                "–"
+              ),
+          },
           showPrice && { label: "単価", align: "right", value: (line) => formatDecimal(line.unitPrice) },
           showPrice && { label: "消費税", align: "right", value: (line) => taxRateLabel(line.taxRate) },
           showPrice && { label: "金額", align: "right", value: (line) => formatYen(line.amount) },
         ]}
         footer={
-          showPrice && <DocumentTotals tax={summarizeTax(order.lines, order.taxRounding)} colSpan={9} />
+          showPrice && <DocumentTotals tax={summarizeTax(order.lines, order.taxRounding)} colSpan={10} />
         }
       />
     </>

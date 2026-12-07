@@ -14,6 +14,8 @@ export type LineValues = {
   taxRate: string;
   dueDate: string;
   notes: string;
+  /** 外注加工の発注だけで使う、対象の工程 */
+  operationId?: string;
 };
 
 export const EMPTY_LINE: LineValues = {

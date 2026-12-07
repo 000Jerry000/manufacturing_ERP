@@ -1,6 +1,8 @@
 "use server";
 
 import { z } from "zod";
+import { PRODUCTION_STATUS } from "@/features/production/schema";
+import { PURCHASE_ORDER_STATUS } from "@/features/purchase-orders/schema";
 import type { Prisma } from "@/generated/prisma/client";
 import type { ItemType } from "@/generated/prisma/enums";
 import { visibleNavigation } from "@/lib/navigation";
@@ -97,6 +99,52 @@ const SOURCES: SearchSource[] = [
           include: { customer: true },
         }),
       ),
+  },
+  {
+    label: "製造指示",
+    permission: "productionOrders.view",
+    find: async (query) => {
+      const rows = await db.productionOrder.findMany({
+        where: {
+          OR: [
+            { number: { contains: query.normalize("NFKC"), mode: "insensitive" } },
+            { item: { name: { contains: query, mode: "insensitive" } } },
+          ],
+        },
+        orderBy: { number: "desc" },
+        take,
+        include: { item: true },
+      });
+      return rows.map((row) => ({
+        id: row.id,
+        title: `${row.number} ${row.item.name}`,
+        description: PRODUCTION_STATUS[row.status].label,
+        href: `/production-orders/${row.id}`,
+      }));
+    },
+  },
+  {
+    label: "発注",
+    permission: "purchaseOrders.view",
+    find: async (query) => {
+      const rows = await db.purchaseOrder.findMany({
+        where: {
+          OR: [
+            { number: { contains: query.normalize("NFKC"), mode: "insensitive" } },
+            { supplier: { name: { contains: query, mode: "insensitive" } } },
+          ],
+        },
+        orderBy: { number: "desc" },
+        take,
+        include: { supplier: true },
+      });
+      return rows.map((row) => ({
+        id: row.id,
+        title: `${row.number} ${row.supplier.name}`,
+        description: PURCHASE_ORDER_STATUS[row.status].label,
+        href: `/purchase-orders/${row.id}`,
+      }));
+    },
   },
   {
     label: "得意先",

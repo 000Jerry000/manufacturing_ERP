@@ -1,8 +1,6 @@
 import "server-only";
 import type { SalesOrderListParams } from "@/features/sales-orders/schema";
 import type { Prisma } from "@/generated/prisma/client";
-import { toIsoDate } from "@/lib/format";
-import { sum, toDecimal } from "@/lib/money";
 import { db } from "@/server/db";
 import { dateRange, pageOf } from "@/server/list-query";
 
@@ -23,7 +21,14 @@ export const salesOrderInclude = {
   approvedBy: { select: { name: true } },
   lines: {
     orderBy: { lineNumber: "asc" },
-    include: { item: { include: { product: true } } },
+    include: {
+      item: { include: { product: true } },
+      productionOrders: {
+        where: { status: { not: "CANCELLED" } },
+        orderBy: { number: "asc" },
+        select: { id: true, number: true, status: true },
+      },
+    },
   },
 } satisfies Prisma.SalesOrderInclude;
 
@@ -68,19 +73,7 @@ export async function getSalesOrder(id: string) {
   return db.salesOrder.findUnique({ where: { id }, include: salesOrderInclude });
 }
 
-type Progress = Pick<SalesOrderRow["lines"][number], "dueDate" | "quantity" | "shippedQuantity">;
-
-/** まだ出荷していない行のうち、最も早い納期。すべて出荷済なら null */
-export function nextDueDate(lines: Progress[]): Date | null {
-  const open = lines.filter((line) => line.shippedQuantity.lt(line.quantity));
-  return open.map((line) => line.dueDate).toSorted((a, b) => a.getTime() - b.getTime())[0] ?? null;
-}
-
-export const isOverdue = (dueDate: Date | null, today: string) => !!dueDate && toIsoDate(dueDate) < today;
-
-/** 出荷の進み具合(%)。単位の違う行が混ざるため、行ごとの割合を平均する */
-export function shippedPercent(lines: Progress[]): number {
-  if (lines.length === 0) return 0;
-  const ratios = lines.map((line) => toDecimal(line.shippedQuantity).div(toDecimal(line.quantity)));
-  return sum(ratios).mul(100).div(lines.length).floor().toNumber();
-}
+/** 出荷の進み具合。line-progress の関数に渡す */
+export const shipmentProgress = (
+  lines: Pick<SalesOrderRow["lines"][number], "dueDate" | "quantity" | "shippedQuantity">[],
+) => lines.map((line) => ({ ...line, done: line.shippedQuantity }));

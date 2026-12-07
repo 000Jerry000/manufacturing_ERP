@@ -1,9 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { DEMO_PASSWORD } from "../support/test-env";
-import { login, pick } from "./helpers";
-
-const isoDate = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+import { isoDate, login, pick } from "./helpers";
 
 test("見積を作成し、承認を経て受注に変える", async ({ page }) => {
   test.slow();

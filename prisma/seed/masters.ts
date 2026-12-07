@@ -12,32 +12,12 @@ import { createSupplierSchema } from "@/features/suppliers/schema";
 import { createSupplier } from "@/features/suppliers/service";
 import { SYSTEM_CONTEXT } from "@/server/context";
 import { db } from "@/server/db";
+import { forMissing, idsByCode } from "./helpers";
 import { CUSTOMERS, DEPARTMENTS, EMPLOYEES, MATERIALS, PRODUCTS, SUPPLIERS } from "./master-data";
 
 /** 画面からの登録と同じ検証・採番・監査ログを通すため、必ず Zod スキーマとサービスを使う */
 
 const postalCodeOf = (code: string) => `000-${code.slice(-4)}`;
-
-/** 登録済みのコードを除き、未登録のものだけを処理する */
-async function forMissing<Row extends { code: string }>(
-  rows: Row[],
-  existing: { code: string }[],
-  create: (row: Row) => Promise<unknown>,
-) {
-  const codes = new Set(existing.map((row) => row.code));
-  for (const row of rows) {
-    if (!codes.has(row.code)) await create(row);
-  }
-}
-
-const idsByCode = (rows: { id: string; code: string }[]) => {
-  const map = new Map(rows.map((row) => [row.code, row.id]));
-  return (code: string) => {
-    const id = map.get(code);
-    if (!id) throw new Error(`初期データの参照先が見つかりません: ${code}`);
-    return id;
-  };
-};
 
 async function seedDepartments() {
   if ((await db.department.count()) > 0) return;

@@ -1,12 +1,16 @@
+import { Plus } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { ActiveBadge } from "@/components/common/active-badge";
 import { DetailCard, RelatedCard } from "@/components/common/detail-card";
 import { MasterActions } from "@/components/common/master-actions";
 import { PageHeader } from "@/components/common/page-header";
+import { Button } from "@/components/ui/button";
+import { PurchaseOrderStatusBadge } from "@/features/purchase-orders/purchase-order-status";
 import { removeSupplierAction, setSupplierActiveAction } from "@/features/suppliers/actions";
-import { getSupplier, listSupplierMaterials } from "@/features/suppliers/queries";
+import { getSupplier, listSupplierMaterials, listSupplierOrders } from "@/features/suppliers/queries";
 import { SUPPLIER_CATEGORY_LABELS } from "@/features/suppliers/schema";
-import { formatDateTime } from "@/lib/format";
+import { formatDate, formatDateTime } from "@/lib/format";
 import { formatPaymentTerms } from "@/lib/payment-terms";
 import { findByRouteId } from "@/lib/route-params";
 import { requirePermission } from "@/server/auth/session";
@@ -19,6 +23,7 @@ export default async function SupplierDetailPage({ params }: PageProps<"/supplie
   const materials = user.permissions.has("materials.view")
     ? await listSupplierMaterials(supplier.id)
     : null;
+  const orders = user.permissions.has("purchaseOrders.view") ? await listSupplierOrders(supplier.id) : null;
 
   return (
     <>
@@ -67,6 +72,30 @@ export default async function SupplierDetailPage({ params }: PageProps<"/supplie
               ["インボイス登録番号", supplier.invoiceRegistrationNumber || "未登録(免税事業者など)"],
             ]}
           />
+          {orders && (
+            <RelatedCard
+              title="最近の発注"
+              emptyText="この仕入先への発注はありません。"
+              aside={
+                user.permissions.has("purchaseOrders.edit") &&
+                supplier.isActive && (
+                  <Button variant="outline" size="sm" asChild>
+                    <Link href={`/purchase-orders/new?supplier=${supplier.id}`}>
+                      <Plus />
+                      発注を登録
+                    </Link>
+                  </Button>
+                )
+              }
+              rows={orders.map((order) => ({
+                id: order.id,
+                href: `/purchase-orders/${order.id}`,
+                code: order.number,
+                name: formatDate(order.orderDate),
+                note: <PurchaseOrderStatusBadge status={order.status} />,
+              }))}
+            />
+          )}
           {materials && (
             <RelatedCard
               title={`この仕入先から購入する材料(${materials.length}件)`}

@@ -1,0 +1,339 @@
+import "server-only";
+import { loadCalendar } from "@/features/calendar/service";
+import { fitsUnit, isCountedUnit } from "@/features/items/schema";
+import { notify } from "@/features/notifications/service";
+import { PRODUCTION_AUDIT_COLUMNS } from "@/features/production/columns";
+import { operationCost, plannedMinutesOf, roundYen } from "@/features/production/cost";
+import { type ProductionOrderDetail, productionOrderInclude } from "@/features/production/queries";
+import { scheduleBackward, scheduleForward, stepDays } from "@/features/production/schedule";
+import { PRODUCTION_STATUS, type ProductionPlanInput } from "@/features/production/schema";
+import { requiredQuantity } from "@/features/products/bom";
+import { listRoutingSteps } from "@/features/products/routing-service";
+import type { Prisma } from "@/generated/prisma/client";
+import type { ProductionOrderStatus } from "@/generated/prisma/enums";
+import { describe, diffDescriptions } from "@/lib/audit";
+import { businessToday, fromIsoDate, toIsoDate } from "@/lib/format";
+import { Decimal, sum, toDecimal } from "@/lib/money";
+import { assertStatus, usersWithPermission } from "@/server/approvals";
+import { writeAudit } from "@/server/audit";
+import { BusinessError, type ServiceContext, nowOf } from "@/server/context";
+import { db } from "@/server/db";
+import { auditStatusChange } from "@/server/documents";
+import { lockRow } from "@/server/locks";
+import { nextDocumentNumber } from "@/server/numbering";
+
+type Target = { id: string; version: number };
+
+export const productionLabel = (row: { number: string; item: { name: string } }) => `${row.number} ${row.item.name}`;
+
+/** 部品構成と工程を、数量に応じた部材と予定に展開する */
+async function buildPlan(
+  tx: Prisma.TransactionClient,
+  input: ProductionPlanInput,
+  current?: ProductionOrderDetail,
+) {
+  const product = await tx.product.findUnique({
+    where: { itemId: input.itemId },
+    include: { item: true, bomLines: { orderBy: { lineNumber: "asc" }, include: { component: true } } },
+  });
+  if (!product || (!product.item.isActive && product.itemId !== current?.itemId)) {
+    const message = "使用中の製品を選択してください。";
+    throw new BusinessError(message, { itemId: message });
+  }
+  if (!fitsUnit(input.quantity, product.item.unit)) {
+    const message = `${product.item.unit}単位の整数で入力してください。`;
+    throw new BusinessError(message, { quantity: message });
+  }
+  const steps = await listRoutingSteps(tx, product.itemId);
+  if (steps.length === 0) {
+    throw new BusinessError(`製品「${product.item.name}」の工程が登録されていません。先に製品の工程を登録してください。`);
+  }
+  const calendar = await loadCalendar(tx);
+  const minutes = steps.map((step) => plannedMinutesOf(step, input.quantity));
+  const days = steps.map((step, index) =>
+    stepDays({ ...step.process, outsourceDays: step.outsourceDays, plannedMinutes: minutes[index]!.toNumber() }),
+  );
+  const schedule =
+    input.schedule === "BACKWARD"
+      ? scheduleBackward(days, input.baseDate, calendar)
+      : scheduleForward(days, input.baseDate, calendar);
+
+  const materials = product.bomLines.map((line, index) => {
+    const required = toDecimal(requiredQuantity(line)).mul(toDecimal(input.quantity));
+    return {
+      lineNumber: index + 1,
+      itemId: line.componentItemId,
+      // 個数で数える部材は端数を使えないため、切り上げる
+      requiredQuantity: required
+        .toDecimalPlaces(isCountedUnit(line.component.unit) ? 0 : 3, Decimal.ROUND_UP)
+        .toString(),
+      standardCost: line.component.standardCost,
+    };
+  });
+  const operations = steps.map((step, index) => ({
+    sequence: step.sequence,
+    processId: step.processId,
+    isOutsourced: step.process.isOutsourced,
+    supplierId: step.process.supplierId,
+    plannedMinutes: minutes[index]!.toString(),
+    laborRate: step.process.laborRate,
+    overheadRate: step.process.overheadRate,
+    outsourceUnitPrice: step.outsourceUnitPrice,
+    plannedDays: schedule[index]!.plannedDays,
+    plannedStart: fromIsoDate(schedule[index]!.plannedStart),
+    plannedEnd: fromIsoDate(schedule[index]!.plannedEnd),
+    notes: step.notes,
+  }));
+  const costs = operations.map((operation) => operationCost(operation, operation.plannedMinutes, input.quantity));
+  const yen = (values: Decimal[]) => roundYen(sum(values)).toString();
+
+  return {
+    header: {
+      itemId: input.itemId,
+      salesOrderLineId: input.salesOrderLineId,
+      quantity: input.quantity,
+      priority: input.priority,
+      dueDate: fromIsoDate(input.dueDate),
+      notes: input.notes,
+      plannedStart: operations[0]!.plannedStart,
+      plannedEnd: operations.at(-1)!.plannedEnd,
+      plannedMaterialCost: yen(
+        materials.map((line) => toDecimal(line.requiredQuantity).mul(toDecimal(line.standardCost))),
+      ),
+      plannedLaborCost: yen(costs.map((cost) => cost.labor)),
+      plannedOverheadCost: yen(costs.map((cost) => cost.overhead)),
+      plannedOutsourcingCost: yen(costs.map((cost) => cost.outsourcing)),
+    },
+    materials,
+    operations,
+  };
+}
+
+/** 受注の取消や変更と同時に計画ができないよう、受注の行をロックして確認する */
+async function assertPlannableLine(tx: Prisma.TransactionClient, { salesOrderLineId: lineId, itemId }: ProductionPlanInput) {
+  if (!lineId) return;
+  const line = await tx.salesOrderLine.findUnique({ where: { id: lineId } });
+  if (!line) throw new BusinessError("対象の受注明細が見つかりません。受注の内容を確認してください。");
+  await lockRow(tx, "sales_orders", line.salesOrderId);
+  const order = await tx.salesOrder.findUniqueOrThrow({ where: { id: line.salesOrderId } });
+  assertStatus(order.status, ["CONFIRMED"], "確定した受注だけ、生産を計画できます。");
+  if (line.itemId !== itemId) throw new BusinessError("受注と異なる製品は計画できません。");
+}
+
+/** 登録せずに、日程だけを計算する */
+export async function previewProductionPlan(input: ProductionPlanInput) {
+  return db.$transaction(async (tx) => {
+    await assertPlannableLine(tx, input);
+    const { operations } = await buildPlan(tx, input);
+    const processes = await tx.process.findMany({ where: { id: { in: operations.map((row) => row.processId) } } });
+    return operations.map((row) => ({
+      sequence: row.sequence,
+      process: processes.find((process) => process.id === row.processId)!.name,
+      isOutsourced: row.isOutsourced,
+      minutes: row.plannedMinutes,
+      start: toIsoDate(row.plannedStart),
+      end: toIsoDate(row.plannedEnd),
+    }));
+  });
+}
+
+export async function createProductionOrder(context: ServiceContext, input: ProductionPlanInput) {
+  return db.$transaction(async (tx) => {
+    await assertPlannableLine(tx, input);
+    const { header, materials, operations } = await buildPlan(tx, input);
+    const row = await tx.productionOrder.create({
+      data: {
+        ...header,
+        number: await nextDocumentNumber(tx, "MO", businessToday(nowOf(context))),
+        createdById: context.actor?.id,
+        createdAt: context.now,
+        materials: { create: materials },
+        operations: { create: operations },
+      },
+      include: productionOrderInclude,
+    });
+    if (input.salesOrderLineId) {
+      await tx.salesOrderLine.update({ where: { id: input.salesOrderLineId }, data: { fromStock: false } });
+    }
+    await writeAudit(tx, context, {
+      action: "CREATE",
+      entityType: "productionOrder",
+      entityId: row.id,
+      entityLabel: productionLabel(row),
+      summary: `生産計画「${productionLabel(row)}」を登録しました`,
+      changes: diffDescriptions({}, describe(PRODUCTION_AUDIT_COLUMNS, row)),
+    });
+    return { id: row.id, number: row.number };
+  });
+}
+
+/** 計画を作り直す。最新の部品構成と工程も反映する */
+export async function updateProductionOrder(
+  context: ServiceContext,
+  { id, version }: Target,
+  input: ProductionPlanInput,
+) {
+  await db.$transaction(async (tx) => {
+    // 受注、製造指示の順にロックする
+    await assertPlannableLine(tx, input);
+    const before = await findForUpdate(tx, { id, version });
+    assertStatus(before.status, ["PLANNED"], "製造指示を発行したあとは変更できません。計画に戻してから変更してください。");
+    if (before.itemId !== input.itemId || before.salesOrderLineId !== input.salesOrderLineId) {
+      throw new BusinessError("製品と受注は変更できません。計画を取り消して、作り直してください。");
+    }
+    const { header, materials, operations } = await buildPlan(tx, input, before);
+    await tx.productionOrderMaterial.deleteMany({ where: { productionOrderId: id } });
+    await tx.productionOrderOperation.deleteMany({ where: { productionOrderId: id } });
+    const after = await tx.productionOrder.update({
+      where: { id },
+      data: {
+        ...header,
+        version: { increment: 1 },
+        materials: { create: materials },
+        operations: { create: operations },
+      },
+      include: productionOrderInclude,
+    });
+    const changes = diffDescriptions(
+      describe(PRODUCTION_AUDIT_COLUMNS, before),
+      describe(PRODUCTION_AUDIT_COLUMNS, after),
+    );
+    await writeAudit(tx, context, {
+      action: "UPDATE",
+      entityType: "productionOrder",
+      entityId: id,
+      entityLabel: productionLabel(after),
+      summary: `生産計画「${productionLabel(after)}」を変更しました`,
+      changes,
+    });
+  });
+}
+
+async function findForUpdate(tx: Prisma.TransactionClient, { id, version }: Target) {
+  await lockRow(tx, "production_orders", id, version);
+  return tx.productionOrder.findUniqueOrThrow({ where: { id }, include: productionOrderInclude });
+}
+
+type Transition = {
+  from: readonly ProductionOrderStatus[];
+  to: ProductionOrderStatus;
+  invalid: string;
+  verb: string;
+  data?: Prisma.ProductionOrderUncheckedUpdateInput;
+  details?: Record<string, string>;
+};
+
+export async function transitionProduction(
+  tx: Prisma.TransactionClient,
+  context: ServiceContext,
+  row: { id: string; number: string; status: ProductionOrderStatus; item: { name: string } },
+  options: Transition,
+) {
+  assertStatus(row.status, options.from, options.invalid);
+  await tx.productionOrder.update({
+    where: { id: row.id },
+    data: { ...options.data, status: options.to, version: { increment: 1 } },
+  });
+  await auditStatusChange(tx, context, {
+    entityType: "productionOrder",
+    entityId: row.id,
+    label: productionLabel(row),
+    summary: `製造指示「${productionLabel(row)}」を${options.verb}`,
+    before: PRODUCTION_STATUS[row.status].label,
+    after: PRODUCTION_STATUS[options.to].label,
+    details: options.details,
+  });
+}
+
+export async function releaseProductionOrder(context: ServiceContext, target: Target) {
+  await db.$transaction(async (tx) => {
+    const row = await findForUpdate(tx, target);
+    await transitionProduction(tx, context, row, {
+      from: ["PLANNED"],
+      to: "RELEASED",
+      invalid: "計画の状態のときだけ、製造指示を発行できます。",
+      verb: "発行しました",
+      data: { releasedAt: nowOf(context), releasedById: context.actor?.id ?? null },
+    });
+    const workers = await usersWithPermission(tx, "workLogs.edit");
+    await notify(
+      tx,
+      workers.filter((id) => id !== context.actor?.id),
+      { title: "製造指示が発行されました", body: productionLabel(row), href: `/production-orders/${row.id}` },
+    );
+  });
+}
+
+/** 出庫や作業、外注の発注を始めていないこと */
+function assertUntouched(row: ProductionOrderDetail) {
+  if (row.materials.some((line) => !line.issuedQuantity.isZero())) {
+    throw new BusinessError("材料を出庫しているため、この操作は行えません。先に材料を戻してください。");
+  }
+  if (row.operations.some((operation) => operation.status !== "PENDING")) {
+    throw new BusinessError("作業を始めているため、この操作は行えません。");
+  }
+  const ordered = row.operations.flatMap((operation) => operation.purchaseOrderLines)[0];
+  if (ordered) {
+    throw new BusinessError(
+      `外注の発注「${ordered.purchaseOrder.number}」があるため、この操作は行えません。先に発注を取り消してください。`,
+    );
+  }
+}
+
+export async function unreleaseProductionOrder(context: ServiceContext, target: Target) {
+  await db.$transaction(async (tx) => {
+    const row = await findForUpdate(tx, target);
+    assertUntouched(row);
+    await transitionProduction(tx, context, row, {
+      from: ["RELEASED"],
+      to: "PLANNED",
+      invalid: "指示済の状態のときだけ、計画に戻せます。",
+      verb: "計画に戻しました",
+      data: { releasedAt: null, releasedById: null },
+    });
+  });
+}
+
+export async function cancelProductionOrder(context: ServiceContext, target: Target, reason: string) {
+  await db.$transaction(async (tx) => {
+    const row = await findForUpdate(tx, target);
+    assertUntouched(row);
+    await transitionProduction(tx, context, row, {
+      from: ["PLANNED", "RELEASED"],
+      to: "CANCELLED",
+      invalid: "製造を始める前だけ取り消せます。",
+      verb: "取り消しました",
+      data: { cancelReason: reason },
+      details: { 取消理由: reason },
+    });
+  });
+}
+
+/** 受注明細を、生産せずに在庫から出荷するかどうか */
+export async function setLineFromStock(context: ServiceContext, lineId: string, fromStock: boolean) {
+  await db.$transaction(async (tx) => {
+    const found = await tx.salesOrderLine.findUnique({ where: { id: lineId } });
+    if (!found) throw new BusinessError("対象の受注明細が見つかりません。");
+    await lockRow(tx, "sales_orders", found.salesOrderId);
+    const line = await tx.salesOrderLine.findUniqueOrThrow({
+      where: { id: lineId },
+      include: { salesOrder: true, productionOrders: { where: { status: { not: "CANCELLED" } } } },
+    });
+    assertStatus(line.salesOrder.status, ["CONFIRMED"], "確定した受注だけ手配できます。");
+    if (fromStock && line.productionOrders.length > 0) {
+      throw new BusinessError("生産を計画しているため、在庫からの出荷には変えられません。先に計画を取り消してください。");
+    }
+    if (line.fromStock === fromStock) return;
+    await tx.salesOrderLine.update({ where: { id: lineId }, data: { fromStock } });
+    const label = `${line.salesOrder.number} ${line.salesOrder.subject}`;
+    const method = (value: boolean) => (value ? "在庫から出荷" : "生産");
+    await writeAudit(tx, context, {
+      action: "UPDATE",
+      entityType: "salesOrder",
+      entityId: line.salesOrderId,
+      entityLabel: label,
+      summary: `受注「${label}」の明細${line.lineNumber}を「${method(fromStock)}」で手配することにしました`,
+      changes: { [`明細${line.lineNumber}の手配`]: { before: method(!fromStock), after: method(fromStock) } },
+    });
+  });
+}
