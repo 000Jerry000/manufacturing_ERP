@@ -1,0 +1,102 @@
+import "server-only";
+import type { MaterialMovementInput } from "@/features/production/material-schema";
+import { refreshProductionStatus } from "@/features/production/progress";
+import { productionLabel } from "@/features/production/service";
+import type { Prisma } from "@/generated/prisma/client";
+import { businessToday, formatDecimal } from "@/lib/format";
+import { type Decimal, toDecimal } from "@/lib/money";
+import { assertStatus } from "@/server/approvals";
+import { writeAudit } from "@/server/audit";
+import { BusinessError, type ServiceContext, nowOf } from "@/server/context";
+import { db } from "@/server/db";
+import { lockRow } from "@/server/locks";
+import { postMovements } from "@/server/stock";
+
+/** 製造に使う部材の出庫と、余った分の戻し */
+export async function moveMaterials(context: ServiceContext, input: MaterialMovementInput) {
+  return db.$transaction(async (tx) => {
+    await lockRow(tx, "production_orders", input.productionOrderId);
+    const order = await tx.productionOrder.findUniqueOrThrow({
+      where: { id: input.productionOrderId },
+      include: { item: true, materials: { include: { item: true } } },
+    });
+    assertStatus(
+      order.status,
+      ["RELEASED", "IN_PROGRESS", "INSPECTION"],
+      "製造指示を発行してから完成するまでの間だけ、部材を出し入れできます。",
+    );
+    const dateError =
+      input.movedOn > businessToday(nowOf(context))
+        ? "今日までの日付を入力してください。"
+        : order.releasedAt && input.movedOn < businessToday(order.releasedAt)
+          ? "製造指示を発行した日以降の日付を入力してください。"
+          : null;
+    if (dateError) throw new BusinessError(dateError, { movedOn: dateError });
+
+    const isIssue = input.direction === "ISSUE";
+    const verb = isIssue ? "出庫" : "戻し";
+    const moved: { materialId: string; name: string; unit: string; quantity: Decimal }[] = [];
+    const movements: Parameters<typeof postMovements>[2] = [];
+    for (const [index, line] of input.lines.entries()) {
+      if (line.quantity === "0") continue;
+      const material = order.materials.find((row) => row.id === line.materialId);
+      if (!material || moved.some((row) => row.materialId === line.materialId)) {
+        throw new BusinessError("製造指示の部材が変更されています。画面を再読み込みしてください。");
+      }
+      const quantity = toDecimal(line.quantity);
+      const issued = toDecimal(material.issuedQuantity);
+      if (!isIssue && quantity.gt(issued)) {
+        const message = `出庫した数(${formatDecimal(issued)}${material.item.unit})以下で入力してください`;
+        throw new BusinessError(`${material.item.name}: ${message}。`, { [`lines.${index}.quantity`]: message });
+      }
+      moved.push({ materialId: material.id, name: material.item.name, unit: material.item.unit, quantity });
+      movements.push({
+        type: input.direction,
+        itemId: material.itemId,
+        warehouseId: line.warehouseId,
+        movedOn: input.movedOn,
+        quantity: isIssue ? quantity.neg() : quantity,
+        unitCost: isIssue ? undefined : await issuedUnitCost(tx, order.id, material.itemId),
+        reason: `${productionLabel(order)} への部材の${verb}`,
+        productionOrderId: order.id,
+      });
+    }
+    await postMovements(tx, context, movements);
+    for (const row of moved) {
+      await tx.productionOrderMaterial.update({
+        where: { id: row.materialId },
+        data: { issuedQuantity: { increment: (isIssue ? row.quantity : row.quantity.neg()).toString() } },
+      });
+    }
+    await refreshProductionStatus(tx, context, order.id);
+    await writeAudit(tx, context, {
+      action: "UPDATE",
+      entityType: "productionOrder",
+      entityId: order.id,
+      entityLabel: productionLabel(order),
+      summary: `製造指示「${productionLabel(order)}」の部材の${verb}を登録しました`,
+      changes: Object.fromEntries(
+        moved.map((row) => [`${row.name}の${verb}`, { before: "", after: `${formatDecimal(row.quantity)}${row.unit}` }]),
+      ),
+    });
+  });
+}
+
+/** 戻した分だけ原価が減るよう、この製造指示で出庫したときの平均単価を使う */
+async function issuedUnitCost(tx: Prisma.TransactionClient, productionOrderId: string, itemId: string) {
+  const { _sum } = await tx.stockMovement.aggregate({
+    where: { productionOrderId, itemId, type: { in: ["ISSUE", "RETURN"] } },
+    _sum: { quantity: true, amount: true },
+  });
+  const quantity = toDecimal(_sum.quantity ?? 0);
+  if (quantity.isZero()) throw new BusinessError("出庫した記録が見つかりません。");
+  return toDecimal(_sum.amount ?? 0).div(quantity).toDecimalPlaces(4);
+}
+
+/** 出庫画面で選べる倉庫と、その在庫数 */
+export async function listMaterialBalances(itemIds: string[]) {
+  return db.stockBalance.findMany({
+    where: { itemId: { in: itemIds }, quantity: { gt: 0 }, warehouse: { isActive: true } },
+    orderBy: [{ quantity: "desc" }, { warehouse: { code: "asc" } }],
+  });
+}

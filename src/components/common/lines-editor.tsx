@@ -61,16 +61,16 @@ export function LinesEditor({
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead className="w-10 text-right">行</TableHead>
+            <TableHead className="w-10 min-w-10 text-right">行</TableHead>
             <TableHead className="min-w-64">{itemLabel}</TableHead>
             <TableHead className="min-w-36">図番・仕様</TableHead>
-            <TableHead className="w-28">数量</TableHead>
-            <TableHead className="w-24">単位</TableHead>
-            <TableHead className="w-32">単価(税抜)</TableHead>
-            <TableHead className="w-28">消費税</TableHead>
-            {withDueDate && <TableHead className="w-36">納期</TableHead>}
-            <TableHead className="w-28 text-right">金額</TableHead>
-            <TableHead className="w-28">
+            <TableHead className="w-28 min-w-28">数量</TableHead>
+            <TableHead className="w-24 min-w-24">単位</TableHead>
+            <TableHead className="w-32 min-w-32">単価(税抜)</TableHead>
+            <TableHead className="w-28 min-w-28">消費税</TableHead>
+            {withDueDate && <TableHead className="w-36 min-w-36">納期</TableHead>}
+            <TableHead className="w-28 min-w-28 text-right">金額</TableHead>
+            <TableHead className="w-28 min-w-28">
               <span className="sr-only">行の操作</span>
             </TableHead>
           </TableRow>

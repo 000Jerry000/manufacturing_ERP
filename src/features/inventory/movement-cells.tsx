@@ -26,6 +26,13 @@ function MovementSource({ row, permissions }: { row: MovementRow; permissions: R
       </RelatedLink>
     );
   }
+  if (row.inspection && !row.productionOrder) {
+    return (
+      <RelatedLink href={`/inspections/${row.inspection.id}`} allowed={permissions.has("inspections.view")}>
+        {row.reason}
+      </RelatedLink>
+    );
+  }
   if (row.productionOrder) {
     return (
       <RelatedLink

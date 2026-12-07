@@ -309,6 +309,41 @@ export async function cancelProductionOrder(context: ServiceContext, target: Tar
   });
 }
 
+/**
+ * 始めた製造を途中でやめる。かかった原価は残し、完成品は入庫しない。
+ * 受注のための生産だった場合は、もう一度手配が必要な状態に戻る。
+ */
+export async function abortProductionOrder(context: ServiceContext, target: Target, reason: string) {
+  await db.$transaction(async (tx) => {
+    const row = await findForUpdate(tx, target);
+    const running = await tx.workLog.findFirst({
+      where: { operation: { productionOrderId: row.id }, minutes: null, cancelledAt: null },
+      include: { employee: { select: { name: true } } },
+    });
+    if (running) throw new BusinessError(`${running.employee.name}さんが作業中です。作業を終了してから中止してください。`);
+    const ordered = row.operations
+      .flatMap((operation) => operation.purchaseOrderLines)
+      .find((line) => line.purchaseOrder.status !== "COMPLETED");
+    if (ordered) {
+      throw new BusinessError(
+        `外注の発注「${ordered.purchaseOrder.number}」が終わっていません。先に発注を取り消すか、入荷を登録してください。`,
+      );
+    }
+    const inspection = await tx.inspection.findFirst({
+      where: { productionOrderId: row.id, status: { in: ["DRAFT", "PENDING"] } },
+    });
+    if (inspection) throw new BusinessError(`検査「${inspection.number}」が終わっていません。先に検査を取り消してください。`);
+    await transitionProduction(tx, context, row, {
+      from: ["IN_PROGRESS", "INSPECTION"],
+      to: "CANCELLED",
+      invalid: "製造中か検査待ちのときだけ、中止できます。",
+      verb: "途中で中止しました",
+      data: { cancelReason: reason },
+      details: { 中止の理由: reason },
+    });
+  });
+}
+
 /** 受注明細を、生産せずに在庫から出荷するかどうか */
 export async function setLineFromStock(context: ServiceContext, lineId: string, fromStock: boolean) {
   await db.$transaction(async (tx) => {

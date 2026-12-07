@@ -45,7 +45,15 @@ export const lookupSuppliersAction = authorizedAction({
 });
 
 export const lookupEmployeesAction = authorizedAction({
-  permission: ["employees.view", "customers.edit", "quotations.edit", "salesOrders.edit", "users.edit"],
+  permission: [
+    "employees.view",
+    "customers.edit",
+    "quotations.edit",
+    "salesOrders.edit",
+    "processes.edit",
+    "inspections.edit",
+    "users.edit",
+  ],
   schema,
   handler: async (_context, { query }): Promise<LookupOption[]> => {
     const rows = await db.employee.findMany({

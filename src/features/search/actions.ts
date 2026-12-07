@@ -1,6 +1,7 @@
 "use server";
 
 import { z } from "zod";
+import { INSPECTION_STATUS, INSPECTION_TYPE_LABELS } from "@/features/inspections/schema";
 import { PRODUCTION_STATUS } from "@/features/production/schema";
 import { PURCHASE_ORDER_STATUS } from "@/features/purchase-orders/schema";
 import type { Prisma } from "@/generated/prisma/client";
@@ -143,6 +144,29 @@ const SOURCES: SearchSource[] = [
         title: `${row.number} ${row.supplier.name}`,
         description: PURCHASE_ORDER_STATUS[row.status].label,
         href: `/purchase-orders/${row.id}`,
+      }));
+    },
+  },
+  {
+    label: "検査",
+    permission: "inspections.view",
+    find: async (query) => {
+      const rows = await db.inspection.findMany({
+        where: {
+          OR: [
+            { number: { contains: query.normalize("NFKC"), mode: "insensitive" } },
+            { item: { name: { contains: query, mode: "insensitive" } } },
+          ],
+        },
+        orderBy: { number: "desc" },
+        take,
+        include: { item: true },
+      });
+      return rows.map((row) => ({
+        id: row.id,
+        title: `${row.number} ${row.item.name}`,
+        description: `${INSPECTION_TYPE_LABELS[row.type]} / ${INSPECTION_STATUS[row.status].label}`,
+        href: `/inspections/${row.id}`,
       }));
     },
   },

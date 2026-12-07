@@ -38,10 +38,10 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     items: [
       { label: "生産計画", href: "/production-plans", permission: "productionPlans.view" },
       { label: "製造指示", href: "/production-orders", permission: "productionOrders.view" },
-      { label: "工程管理", href: "/processes", permission: "processes.view", upcoming: true },
-      { label: "作業実績", href: "/work-logs", permission: "workLogs.view", upcoming: true },
-      { label: "品質検査", href: "/inspections", permission: "inspections.view", upcoming: true },
-      { label: "製造原価", href: "/costs", permission: "costs.view", upcoming: true },
+      { label: "工程管理", href: "/processes", permission: "processes.view" },
+      { label: "作業実績", href: "/work-logs", permission: "workLogs.view" },
+      { label: "品質検査", href: "/inspections", permission: "inspections.view" },
+      { label: "製造原価", href: "/costs", permission: "costs.view" },
     ],
   },
   {

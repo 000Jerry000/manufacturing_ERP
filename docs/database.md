@@ -83,6 +83,9 @@ customers ─┬─< quotations ──< quotation_lines >── items
 | `production_orders` | 生産計画と製造指示。1 つのテーブルで、状態によって区別する |
 | `production_order_materials` | 製造に使う部材と出庫済の数。計画時の部品構成を写す |
 | `production_order_operations` | 製造指示の工程。計画時の工程と単価を写し、良品数と不良数を持つ |
+| `work_logs` | 作業実績。計測中は `minutes` が空。時間単価と原価も残す |
+| `inspections` | 受入・工程内・最終の検査。種類に応じて、入荷明細、工程、製造指示のどれかを参照する |
+| `inspection_measurements`、`inspection_defects` | 測定の結果と、不合格の内訳 |
 
 ## テーブル(購買・在庫)
 
@@ -123,6 +126,8 @@ suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_rec
 | `sales_order_lines` | 出荷済数は 0 以上で、受注数を超えない |
 | `processes`、`routing_steps` | 時間、単価、日数は 0 以上、1 日の能力は 0 より大きい |
 | `production_orders` と部材・工程 | 数量は 0 より大きい、終了日は開始日以降、出庫済・良品・不良の数は 0 以上 |
+| `work_logs` | 時間と数量は 0 以上。計測中の作業は社員ごとに 1 件まで(部分一意索引) |
+| `inspections` | 種類と対象の組み合わせが正しい。取消以外の最終検査は製造指示ごとに 1 件まで(部分一意索引) |
 | `purchase_order_lines` | 数量は 0 より大きい、入荷済数は 0 以上で発注数を超えない |
 | `goods_receipt_lines` | 受け入れた数は、納品数から返品数を引いた数と等しい |
 | `stock_balances`、`item_stocks` | 在庫数は 0 以上 |

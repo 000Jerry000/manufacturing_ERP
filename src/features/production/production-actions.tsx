@@ -1,9 +1,10 @@
-import { Ban, Pencil, Play, RotateCcw } from "lucide-react";
+import { Ban, ClipboardCheck, CircleStop, PackageMinus, Pencil, Play, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { ActionButton } from "@/components/common/action-button";
 import { PdfLink } from "@/components/common/pdf-link";
 import { Button } from "@/components/ui/button";
 import {
+  abortProductionOrderAction,
   cancelProductionOrderAction,
   releaseProductionOrderAction,
   unreleaseProductionOrderAction,
@@ -11,7 +12,19 @@ import {
 import type { ProductionOrderDetail } from "@/features/production/queries";
 import type { CurrentUser } from "@/server/auth/session";
 
-export function ProductionOrderActions({ order, user }: { order: ProductionOrderDetail; user: CurrentUser }) {
+/** 部材を出し入れできる状態と権限 */
+export const canMoveMaterials = (order: Pick<ProductionOrderDetail, "status">, user: CurrentUser) =>
+  ["RELEASED", "IN_PROGRESS", "INSPECTION"].includes(order.status) &&
+  (user.permissions.has("workLogs.edit") || user.permissions.has("inventory.edit"));
+
+type ProductionOrderActionsProps = {
+  order: ProductionOrderDetail;
+  user: CurrentUser;
+  /** 最終検査をまだ登録していない */
+  needsInspection: boolean;
+};
+
+export function ProductionOrderActions({ order, user, needsInspection }: ProductionOrderActionsProps) {
   const { id, status, version } = order;
   const target = { id, version };
   const canPlan = user.permissions.has("productionPlans.edit");
@@ -78,6 +91,40 @@ export function ProductionOrderActions({ order, user }: { order: ProductionOrder
           <RotateCcw />
           計画に戻す
         </ActionButton>
+      )}
+      {canRelease && (status === "IN_PROGRESS" || status === "INSPECTION") && (
+        <ActionButton
+          action={abortProductionOrderAction}
+          input={target}
+          success="製造を中止しました"
+          dialog={{
+            title: "製造を中止する",
+            description:
+              "完成品を入庫せずに終わらせます。かかった原価は残ります。受注のための生産は、もう一度手配が必要になります。使わなかった部材は、先に倉庫へ戻してください。",
+            confirmLabel: "中止する",
+            destructive: true,
+            fields: [{ name: "reason", label: "中止の理由", type: "textarea", required: true }],
+          }}
+        >
+          <CircleStop />
+          製造を中止
+        </ActionButton>
+      )}
+      {canMoveMaterials(order, user) && order.materials.length > 0 && (
+        <Button variant="outline" asChild>
+          <Link href={`/production-orders/${id}/materials`}>
+            <PackageMinus />
+            部材の出庫・戻し
+          </Link>
+        </Button>
+      )}
+      {needsInspection && status === "INSPECTION" && user.permissions.has("inspections.edit") && (
+        <Button asChild>
+          <Link href={`/inspections/new?order=${id}`}>
+            <ClipboardCheck />
+            最終検査を登録
+          </Link>
+        </Button>
       )}
     </>
   );

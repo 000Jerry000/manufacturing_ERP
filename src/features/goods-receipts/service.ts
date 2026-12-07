@@ -187,6 +187,12 @@ export async function cancelGoodsReceipt(
       include: goodsReceiptInclude,
     });
     if (receipt.cancelledAt) throw new BusinessError("この入荷は、既に取り消しています。");
+    const inspection = await tx.inspection.findFirst({
+      where: { goodsReceiptLine: { goodsReceiptId: receipt.id }, status: { not: "CANCELLED" } },
+    });
+    if (inspection) {
+      throw new BusinessError(`受入検査「${inspection.number}」を登録しているため、取り消せません。先に検査を取り消してください。`);
+    }
 
     for (const row of receipt.lines) {
       if (row.acceptedQuantity.isZero()) continue;

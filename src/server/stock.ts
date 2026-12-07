@@ -24,6 +24,7 @@ export type NewMovement = {
   reason?: string;
   goodsReceiptLineId?: string;
   productionOrderId?: string;
+  inspectionId?: string;
   reversesId?: string;
 };
 
@@ -146,6 +147,7 @@ export async function reverseMovements(
       reason: options.reason,
       goodsReceiptLineId: row.goodsReceiptLineId ?? undefined,
       productionOrderId: row.productionOrderId ?? undefined,
+      inspectionId: row.inspectionId ?? undefined,
       reversesId: row.id,
     })),
   );

@@ -82,7 +82,7 @@ export function ShortageForm({ rows, canOrder }: { rows: ShortageRow[]; canOrder
           <TableHeader>
             <TableRow>
               {canOrder && (
-                <TableHead className="w-10">
+                <TableHead className="w-10 min-w-10">
                   <Checkbox
                     aria-label="すべての材料を選択"
                     checked={targets.length > 0 && targets.length === orderable.length}
@@ -100,7 +100,7 @@ export function ShortageForm({ rows, canOrder }: { rows: ShortageRow[]; canOrder
               <TableHead className="text-right">安全在庫</TableHead>
               <TableHead className="text-right">不足</TableHead>
               <TableHead>使う日</TableHead>
-              {canOrder && <TableHead className="w-36 text-right">発注数</TableHead>}
+              {canOrder && <TableHead className="w-36 min-w-36 text-right">発注数</TableHead>}
             </TableRow>
           </TableHeader>
           <TableBody>

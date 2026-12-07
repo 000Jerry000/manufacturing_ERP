@@ -51,12 +51,12 @@ export function BomForm({ product, defaultValues, components }: BomFormProps) {
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead className="w-12 text-right">行</TableHead>
+            <TableHead className="w-12 min-w-12 text-right">行</TableHead>
             <TableHead className="min-w-80">部材</TableHead>
-            <TableHead className="w-44">数量(製品1{product.unit}あたり)</TableHead>
-            <TableHead className="w-28">ロス率</TableHead>
+            <TableHead className="w-44 min-w-44">数量(製品1{product.unit}あたり)</TableHead>
+            <TableHead className="w-28 min-w-28">ロス率</TableHead>
             <TableHead className="min-w-40">備考</TableHead>
-            <TableHead className="w-32">
+            <TableHead className="w-32 min-w-32">
               <span className="sr-only">行の操作</span>
             </TableHead>
           </TableRow>
