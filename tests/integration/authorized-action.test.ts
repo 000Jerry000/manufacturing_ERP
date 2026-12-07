@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { Prisma } from "@/generated/prisma/client";
 import type { Permission } from "@/lib/permissions";
 import type { CurrentUser } from "@/server/auth/session";
 import { BusinessError } from "@/server/context";
@@ -67,6 +68,16 @@ describe("サーバーアクションの共通入口", () => {
     expect(JSON.stringify(result)).not.toContain("secret");
     expect(log).toHaveBeenCalledOnce();
     log.mockRestore();
+  });
+
+  it("選択したデータが保存前に削除されていたら、選び直しを求める", async () => {
+    handler.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError("violates foreign key", { code: "P2003", clientVersion: "7" }),
+    );
+    expect(await action({ title: "A" })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("選び直してください"),
+    });
   });
 });
 

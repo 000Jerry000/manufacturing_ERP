@@ -7,10 +7,13 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
+import { LookupField } from "@/components/common/form-controls";
 import { FormField, RequiredMark, fieldAria } from "@/components/common/form-field";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { lookupEmployeesAction } from "@/features/lookup/actions";
+import type { LookupOption } from "@/features/lookup/types";
 import { createUserAction, updateUserAction } from "@/features/users/actions";
 import { type UserFormValues, userInputSchema } from "@/features/users/schema";
 import { TemporaryPasswordDialog } from "@/features/users/temporary-password-dialog";
@@ -21,13 +24,17 @@ type UserFormProps = {
   /** 省略時は新規登録 */
   userId?: string;
   defaultValues: UserFormValues;
+  employee: LookupOption | null;
   roles: { code: RoleCode; name: string; description: string }[];
 };
 
-export function UserForm({ userId, defaultValues, roles }: UserFormProps) {
+export function UserForm({ userId, defaultValues, employee, roles }: UserFormProps) {
   const router = useRouter();
   const [issued, setIssued] = useState<{ id: string; password: string } | null>(null);
-  const form = useForm({ resolver: zodResolver(userInputSchema), defaultValues });
+  const form = useForm({
+    resolver: zodResolver(userInputSchema, undefined, { raw: true }),
+    defaultValues,
+  });
   const { errors, isSubmitting } = form.formState;
 
   const onSubmit = form.handleSubmit(async (values) => {
@@ -68,7 +75,6 @@ export function UserForm({ userId, defaultValues, roles }: UserFormProps) {
             label="ログインID(メールアドレス)"
             required
             error={errors.email?.message}
-            className="sm:col-span-2"
           >
             <Input
               type="email"
@@ -77,6 +83,15 @@ export function UserForm({ userId, defaultValues, roles }: UserFormProps) {
               {...form.register("email")}
             />
           </FormField>
+
+          <LookupField
+            control={form.control}
+            name="employeeId"
+            label="社員"
+            hint="退職処理を行うと、このアカウントも利用停止になります"
+            initialOption={employee}
+            load={(query) => lookupEmployeesAction({ query })}
+          />
 
           <Controller
             control={form.control}

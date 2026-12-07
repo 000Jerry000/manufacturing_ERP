@@ -1,27 +1,28 @@
 import { z } from "zod";
-
-const optionalText = (max: number) =>
-  z.string().trim().max(max, `${max}文字以内で入力してください`);
-const requiredText = (label: string, max: number) =>
-  optionalText(max).min(1, `${label}を入力してください`);
-const phone = z
-  .string()
-  .trim()
-  .regex(/^(0\d{1,4}-\d{1,4}-\d{3,4})?$/, "ハイフン付きの半角数字で入力してください");
+import {
+  REGISTRATION_NUMBER_MESSAGE,
+  optionalEmail,
+  optionalPhone,
+  optionalText,
+  postalCode,
+  registrationNumberPattern,
+  requiredPhone,
+  requiredText,
+} from "@/lib/fields";
 
 export const companySettingSchema = z.object({
   name: requiredText("会社名", 100),
   nameKana: optionalText(100),
   representative: optionalText(100),
-  postalCode: z.string().trim().regex(/^\d{3}-\d{4}$/, "「123-4567」の形式で入力してください"),
+  postalCode,
   address: requiredText("住所", 200),
-  phone: phone.min(1, "電話番号を入力してください"),
-  fax: phone,
-  email: z.union([z.literal(""), z.email("メールアドレスの形式で入力してください").max(254)]),
+  phone: requiredPhone,
+  fax: optionalPhone,
+  email: optionalEmail,
   invoiceRegistrationNumber: z
     .string()
     .trim()
-    .regex(/^T\d{13}$/, "「T」と13桁の半角数字で入力してください"),
+    .regex(registrationNumberPattern, REGISTRATION_NUMBER_MESSAGE),
   bankName: optionalText(50),
   bankBranch: optionalText(50),
   bankAccountType: z.enum(["普通", "当座"]),

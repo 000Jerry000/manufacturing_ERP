@@ -1,63 +1,160 @@
 "use server";
 
 import { z } from "zod";
+import type { Prisma } from "@/generated/prisma/client";
+import type { ItemType } from "@/generated/prisma/enums";
 import { visibleNavigation } from "@/lib/navigation";
+import type { Permission } from "@/lib/permissions";
+import { codeNameKanaFilter, toKatakana } from "@/lib/search-text";
 import { authorizedAction } from "@/server/authorized";
 import { db } from "@/server/db";
 
 export type SearchResult = { id: string; title: string; description: string; href: string };
 export type SearchGroup = { label: string; results: SearchResult[] };
 
-const LIMIT_PER_GROUP = 6;
+type SearchSource = {
+  label: string;
+  permission: Permission;
+  find: (query: string) => Promise<SearchResult[]>;
+};
 
-/**
- * 画面上部の横断検索。権限のあるデータだけを検索対象にする。
- * モジュールを追加したら、ここに検索対象を追記する。
- */
-export const searchAction = authorizedAction({
-  permission: null,
-  schema: z.object({ query: z.string().trim().min(1).max(50) }),
-  handler: async ({ actor }, { query }): Promise<SearchGroup[]> => {
-    const groups: SearchGroup[] = [];
+const take = 6;
 
-    const screens = visibleNavigation(actor.permissions)
-      .flatMap((group) => group.items.map((item) => ({ ...item, group: group.label })))
-      .filter((item) => !item.upcoming && `${item.group} ${item.label}`.includes(query))
-      .slice(0, LIMIT_PER_GROUP);
-    groups.push({
-      label: "画面",
-      results: screens.map((item) => ({
-        id: item.href,
-        title: item.label,
-        description: item.group,
-        href: item.href,
-      })),
-    });
+type CodedRow = { id: string; code: string; name: string };
 
-    if (actor.permissions.has("users.view")) {
+const toResults = (path: string, rows: CodedRow[]): SearchResult[] =>
+  rows.map((row) => ({
+    id: row.id,
+    title: row.name,
+    description: row.code,
+    href: `${path}/${row.id}`,
+  }));
+
+async function findItems(type: ItemType, query: string, extra: Prisma.ItemWhereInput) {
+  return db.item.findMany({
+    where: {
+      type,
+      OR: [
+        { code: { contains: query.normalize("NFKC"), mode: "insensitive" } },
+        { name: { contains: query, mode: "insensitive" } },
+        extra,
+      ],
+    },
+    orderBy: [{ isActive: "desc" }, { code: "asc" }],
+    take,
+  });
+}
+
+/** モジュールを追加したら、ここに検索対象を追記する */
+const SOURCES: SearchSource[] = [
+  {
+    label: "得意先",
+    permission: "customers.view",
+    find: async (query) =>
+      toResults(
+        "/customers",
+        await db.customer.findMany({
+          where: { OR: codeNameKanaFilter(query) },
+          orderBy: [{ isActive: "desc" }, { code: "asc" }],
+          take,
+        }),
+      ),
+  },
+  {
+    label: "仕入先",
+    permission: "suppliers.view",
+    find: async (query) =>
+      toResults(
+        "/suppliers",
+        await db.supplier.findMany({
+          where: { OR: codeNameKanaFilter(query) },
+          orderBy: [{ isActive: "desc" }, { code: "asc" }],
+          take,
+        }),
+      ),
+  },
+  {
+    label: "製品",
+    permission: "products.view",
+    find: async (query) =>
+      toResults(
+        "/products",
+        await findItems("PRODUCT", query, {
+          product: { drawingNumber: { contains: query.normalize("NFKC"), mode: "insensitive" } },
+        }),
+      ),
+  },
+  {
+    label: "材料",
+    permission: "materials.view",
+    find: async (query) =>
+      toResults(
+        "/materials",
+        await findItems("MATERIAL", query, {
+          material: { grade: { contains: query.normalize("NFKC"), mode: "insensitive" } },
+        }),
+      ),
+  },
+  {
+    label: "社員",
+    permission: "employees.view",
+    find: async (query) =>
+      toResults(
+        "/employees",
+        await db.employee.findMany({
+          where: { OR: codeNameKanaFilter(query) },
+          orderBy: { code: "asc" },
+          take,
+        }),
+      ),
+  },
+  {
+    label: "利用者",
+    permission: "users.view",
+    find: async (query) => {
       const users = await db.user.findMany({
         where: {
           OR: [
             { name: { contains: query, mode: "insensitive" } },
-            { nameKana: { contains: query } },
+            { nameKana: { contains: toKatakana(query) } },
             { email: { contains: query, mode: "insensitive" } },
           ],
         },
         orderBy: { nameKana: "asc" },
-        take: LIMIT_PER_GROUP,
+        take,
         select: { id: true, name: true, email: true },
       });
-      groups.push({
-        label: "利用者",
-        results: users.map((user) => ({
-          id: user.id,
-          title: user.name,
-          description: user.email,
-          href: `/users/${user.id}`,
-        })),
-      });
-    }
+      return users.map((user) => ({
+        id: user.id,
+        title: user.name,
+        description: user.email,
+        href: `/users/${user.id}`,
+      }));
+    },
+  },
+];
 
-    return groups.filter((group) => group.results.length > 0);
+/** 画面上部の横断検索。権限のあるデータだけを検索対象にする */
+export const searchAction = authorizedAction({
+  permission: null,
+  schema: z.object({ query: z.string().trim().min(1).max(50) }),
+  handler: async ({ actor }, { query }): Promise<SearchGroup[]> => {
+    const screens = visibleNavigation(actor.permissions)
+      .flatMap((group) => group.items.map((item) => ({ ...item, group: group.label })))
+      .filter((item) => !item.upcoming && `${item.group} ${item.label}`.includes(query))
+      .slice(0, take)
+      .map((item) => ({
+        id: item.href,
+        title: item.label,
+        description: item.group,
+        href: item.href,
+      }));
+    const found = await Promise.all(
+      SOURCES.filter((source) => actor.permissions.has(source.permission)).map(async (source) => ({
+        label: source.label,
+        results: await source.find(query),
+      })),
+    );
+    return [{ label: "画面", results: screens }, ...found].filter((group) => group.results.length > 0);
   },
 });

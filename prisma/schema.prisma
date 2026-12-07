@@ -27,9 +27,12 @@ model User {
   /// 管理者が発行した仮パスワードのままなら true
   mustChangePassword Boolean   @default(false) @map("must_change_password")
   lastLoginAt        DateTime? @map("last_login_at") @db.Timestamptz(3)
+  /// 社員以外(外部の保守担当など)のアカウントでは NULL
+  employeeId         String?   @unique @map("employee_id") @db.Uuid
   createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  employee      Employee?      @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   sessions      Session[]
   accounts      Account[]
   roles         UserRole[]
@@ -242,4 +245,274 @@ model CompanySetting {
   updatedAt                 DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("company_settings")
+}
+
+/// 自動採番の現在値。採番する処理と同じトランザクションで更新する
+model NumberSequence {
+  key       String   @id @db.VarChar(40)
+  lastValue Int      @map("last_value")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("number_sequences")
+}
+
+// ============================================================
+// マスタ共通の方針
+// - code は登録後に変更しない
+// - version は同時編集の検出に使う(更新のたびに 1 増える)
+// - 使わなくなったものは isActive = false。どこからも参照されていなければ削除できる
+// ============================================================
+
+// ---- 組織 --------------------------------------------------
+
+model Department {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  name      String   @unique @db.VarChar(50)
+  sortOrder Int      @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  employees Employee[]
+
+  @@map("departments")
+}
+
+enum EmploymentType {
+  REGULAR
+  CONTRACT
+  PART_TIME
+  TEMPORARY
+}
+
+model Employee {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  /// 社員番号
+  code           String         @unique @db.VarChar(20)
+  name           String         @db.VarChar(100)
+  nameKana       String         @map("name_kana") @db.VarChar(100)
+  departmentId   String         @map("department_id") @db.Uuid
+  position       String         @default("") @db.VarChar(50)
+  employmentType EmploymentType @map("employment_type")
+  hireDate       DateTime       @map("hire_date") @db.Date
+  /// 在籍中は NULL
+  retirementDate DateTime?      @map("retirement_date") @db.Date
+  email          String         @default("") @db.VarChar(254)
+  phone          String         @default("") @db.VarChar(20)
+  notes          String         @default("") @db.VarChar(1000)
+  version        Int            @default(1)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  user       User?
+  customers  Customer[]
+
+  @@index([departmentId])
+  @@index([nameKana])
+  @@map("employees")
+}
+
+// ---- 取引先 ------------------------------------------------
+
+/// 請求金額の消費税に 1 円未満の端数が出たときの処理
+enum TaxRounding {
+  FLOOR
+  ROUND
+  CEIL
+}
+
+/// 売上の計上基準
+enum SalesRecognition {
+  SHIPMENT
+  ACCEPTANCE
+}
+
+model Customer {
+  id                 String           @id @default(uuid(7)) @db.Uuid
+  code               String           @unique @db.VarChar(20)
+  name               String           @db.VarChar(100)
+  nameKana           String           @map("name_kana") @db.VarChar(100)
+  postalCode         String           @map("postal_code") @db.VarChar(8)
+  address            String           @db.VarChar(200)
+  phone              String           @db.VarChar(20)
+  fax                String           @default("") @db.VarChar(20)
+  email              String           @default("") @db.VarChar(254)
+  contactDepartment  String           @default("") @map("contact_department") @db.VarChar(50)
+  contactName        String           @default("") @map("contact_name") @db.VarChar(100)
+  /// 自社の営業担当
+  salesRepId         String?          @map("sales_rep_id") @db.Uuid
+  /// 締日・支払日は 31 を「末日」として扱う
+  closingDay         Int              @map("closing_day")
+  /// 支払月(0 = 当月、1 = 翌月、2 = 翌々月)
+  paymentMonthOffset Int              @map("payment_month_offset")
+  paymentDay         Int              @map("payment_day")
+  taxRounding        TaxRounding      @default(FLOOR) @map("tax_rounding")
+  salesRecognition   SalesRecognition @default(SHIPMENT) @map("sales_recognition")
+  /// 与信限度額(円)。NULL は限度額なし
+  creditLimit        Decimal?         @map("credit_limit") @db.Decimal(14, 0)
+  notes              String           @default("") @db.VarChar(1000)
+  isActive           Boolean          @default(true) @map("is_active")
+  version            Int              @default(1)
+  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  salesRep Employee? @relation(fields: [salesRepId], references: [id], onDelete: Restrict)
+  products Product[]
+
+  @@index([nameKana])
+  @@index([salesRepId])
+  @@map("customers")
+}
+
+enum SupplierCategory {
+  MATERIAL
+  PARTS
+  SUBCONTRACT
+}
+
+model Supplier {
+  id                        String           @id @default(uuid(7)) @db.Uuid
+  code                      String           @unique @db.VarChar(20)
+  name                      String           @db.VarChar(100)
+  nameKana                  String           @map("name_kana") @db.VarChar(100)
+  category                  SupplierCategory
+  postalCode                String           @map("postal_code") @db.VarChar(8)
+  address                   String           @db.VarChar(200)
+  phone                     String           @db.VarChar(20)
+  fax                       String           @default("") @db.VarChar(20)
+  email                     String           @default("") @db.VarChar(254)
+  contactDepartment         String           @default("") @map("contact_department") @db.VarChar(50)
+  contactName               String           @default("") @map("contact_name") @db.VarChar(100)
+  /// 適格請求書発行事業者の登録番号。免税事業者は NULL
+  invoiceRegistrationNumber String?          @map("invoice_registration_number") @db.VarChar(14)
+  closingDay                Int              @map("closing_day")
+  paymentMonthOffset        Int              @map("payment_month_offset")
+  paymentDay                Int              @map("payment_day")
+  notes                     String           @default("") @db.VarChar(1000)
+  isActive                  Boolean          @default(true) @map("is_active")
+  version                   Int              @default(1)
+  createdAt                 DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                 DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  materials Material[]
+
+  @@index([nameKana])
+  @@map("suppliers")
+}
+
+// ---- 品目(製品・材料) ------------------------------------
+
+enum ItemType {
+  PRODUCT
+  MATERIAL
+}
+
+/// 製品と材料に共通する項目。在庫・構成・発注は、種類を問わずこのテーブルを参照する
+model Item {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  type         ItemType
+  code         String   @unique @db.VarChar(30)
+  name         String   @db.VarChar(100)
+  unit         String   @db.VarChar(10)
+  /// 製品は標準原価、材料は標準仕入単価(いずれも税抜、1 単位あたり)
+  standardCost Decimal  @default(0) @map("standard_cost") @db.Decimal(14, 2)
+  /// 安全在庫数
+  safetyStock  Decimal  @default(0) @map("safety_stock") @db.Decimal(14, 3)
+  /// 製品は製造日数、材料は調達日数
+  leadTimeDays Int      @default(0) @map("lead_time_days")
+  notes        String   @default("") @db.VarChar(1000)
+  isActive     Boolean  @default(true) @map("is_active")
+  version      Int      @default(1)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  product  Product?
+  material Material?
+  usedIn   BomLine[]
+
+  /// Product / Material 側で種類の一致を保証する複合外部キーの参照先
+  @@unique([id, type])
+  @@index([type, isActive])
+  @@map("items")
+}
+
+enum ProductCategory {
+  PRECISION_PART
+  SEMI_FINISHED
+  JIG
+  UNIT
+}
+
+model Product {
+  itemId        String          @id @map("item_id") @db.Uuid
+  /// 常に PRODUCT(CHECK 制約あり)
+  itemType      ItemType        @default(PRODUCT) @map("item_type")
+  category      ProductCategory
+  /// 図番
+  drawingNumber String          @default("") @map("drawing_number") @db.VarChar(50)
+  /// 図面の改訂記号
+  revision      String          @default("") @db.VarChar(10)
+  /// 特定の得意先向けの製品で指定する
+  customerId    String?         @map("customer_id") @db.Uuid
+  /// 標準販売単価(税抜)
+  standardPrice Decimal         @default(0) @map("standard_price") @db.Decimal(14, 2)
+
+  item     Item      @relation(fields: [itemId, itemType], references: [id, type], onDelete: Cascade, onUpdate: Restrict)
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  bomLines BomLine[]
+
+  @@unique([itemId, itemType])
+  @@index([customerId])
+  @@index([drawingNumber])
+  @@map("products")
+}
+
+enum MaterialCategory {
+  STEEL
+  STAINLESS
+  ALUMINUM
+  COPPER
+  RESIN
+  PURCHASED_PART
+  CONSUMABLE
+}
+
+model Material {
+  itemId            String           @id @map("item_id") @db.Uuid
+  /// 常に MATERIAL(CHECK 制約あり)
+  itemType          ItemType         @default(MATERIAL) @map("item_type")
+  category          MaterialCategory
+  /// 材質(SUS304 など)
+  grade             String           @default("") @db.VarChar(50)
+  /// 形状・寸法(φ20×4000 など)
+  dimensions        String           @default("") @db.VarChar(100)
+  defaultSupplierId String?          @map("default_supplier_id") @db.Uuid
+  /// 発注数量の最小単位
+  orderLot          Decimal          @default(1) @map("order_lot") @db.Decimal(14, 3)
+
+  item            Item      @relation(fields: [itemId, itemType], references: [id, type], onDelete: Cascade, onUpdate: Restrict)
+  defaultSupplier Supplier? @relation(fields: [defaultSupplierId], references: [id], onDelete: Restrict)
+
+  @@unique([itemId, itemType])
+  @@index([defaultSupplierId])
+  @@map("materials")
+}
+
+/// 部品構成表。製品 1 単位を作るのに必要な材料・半製品
+model BomLine {
+  id              String  @id @default(uuid(7)) @db.Uuid
+  productId       String  @map("product_id") @db.Uuid
+  componentItemId String  @map("component_item_id") @db.Uuid
+  lineNumber      Int     @map("line_number")
+  quantity        Decimal @db.Decimal(14, 4)
+  /// 加工や段取りで失われる割合(%)
+  lossRate        Decimal @default(0) @map("loss_rate") @db.Decimal(5, 2)
+  notes           String  @default("") @db.VarChar(200)
+
+  product   Product @relation(fields: [productId], references: [itemId], onDelete: Cascade)
+  component Item    @relation(fields: [componentItemId], references: [id], onDelete: Restrict)
+
+  @@unique([productId, componentItemId])
+  @@index([componentItemId])
+  @@map("bom_lines")
 }

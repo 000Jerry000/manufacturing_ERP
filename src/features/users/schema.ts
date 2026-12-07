@@ -1,22 +1,15 @@
 import { z } from "zod";
 import type { RoleCode } from "@/generated/prisma/enums";
+import { kanaText, optionalEmail, optionalId, requiredText } from "@/lib/fields";
 import { listParams } from "@/lib/list-params";
 import { ROLE_CODES } from "@/lib/permissions";
 
 export const userInputSchema = z.object({
-  name: z.string().trim().min(1, "氏名を入力してください").max(100, "100文字以内で入力してください"),
-  nameKana: z
-    .string()
-    .trim()
-    .min(1, "フリガナを入力してください")
-    .max(100, "100文字以内で入力してください")
-    .regex(/^[ァ-ヶー・\s]+$/, "全角カタカナで入力してください"),
-  email: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .max(254, "254文字以内で入力してください")
-    .pipe(z.email("メールアドレスの形式で入力してください")),
+  name: requiredText("氏名", 100),
+  nameKana: kanaText("フリガナ"),
+  email: optionalEmail.pipe(z.string().min(1, "メールアドレスを入力してください")),
+  /** 社員以外のアカウントでは未設定 */
+  employeeId: optionalId,
   roleCodes: z
     .array(z.enum(ROLE_CODES as [RoleCode, ...RoleCode[]]))
     .min(1, "ロールを1つ以上選択してください")

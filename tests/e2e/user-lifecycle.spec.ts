@@ -91,7 +91,7 @@ test("権限・自社情報の変更、検索、CSV出力、ログアウト", as
   // 横断検索から利用者を開く
   await page.keyboard.press("Control+k");
   await page.getByPlaceholder("検索する言葉を入力").fill("宮下");
-  await page.getByRole("option", { name: /宮下 彩花/ }).click();
+  await page.getByRole("option", { name: "宮下 彩花 sales@arctech.example" }).click();
   await expect(page.getByRole("heading", { name: "宮下 彩花" })).toBeVisible();
 
   // 一覧の絞り込み結果がそのまま CSV になる
