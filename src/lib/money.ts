@@ -18,6 +18,32 @@ export const sum = (values: DecimalInput[]): Decimal =>
 export const lineAmount = (quantity: DecimalInput, unitPrice: DecimalInput): Decimal =>
   toDecimal(quantity).mul(toDecimal(unitPrice)).toDecimalPlaces(0, Decimal.ROUND_DOWN);
 
+/** 販売の明細が持つ、単価と値引率(%) */
+export type SalesPrice = { unitPrice: DecimalInput; discountRate: DecimalInput };
+
+/** 見積から請求までの明細の金額 = 数量 × 単価 ×(100 − 値引率)%(円未満切り捨て) */
+export const salesAmount = (quantity: DecimalInput, { unitPrice, discountRate }: SalesPrice): Decimal =>
+  toDecimal(quantity)
+    .mul(toDecimal(unitPrice))
+    .mul(new Decimal(100).sub(toDecimal(discountRate)))
+    .div(100)
+    .toDecimalPlaces(0, Decimal.ROUND_DOWN);
+
+/** 明細の値引額の合計。値引がなければ 0 */
+export const discountTotal = (lines: (SalesPrice & { quantity: DecimalInput; amount: DecimalInput })[]): Decimal =>
+  sum(
+    lines
+      .filter((line) => !toDecimal(line.discountRate).isZero())
+      .map((line) => lineAmount(line.quantity, line.unitPrice).sub(toDecimal(line.amount))),
+  );
+
+export const hasDiscount = (lines: { discountRate: DecimalInput }[]): boolean =>
+  lines.some((line) => !toDecimal(line.discountRate).isZero());
+
+/** 値引のない行は空欄にする */
+export const discountLabel = ({ discountRate }: { discountRate: DecimalInput }): string =>
+  toDecimal(discountRate).isZero() ? "" : `${toDecimal(discountRate)}%`;
+
 export const TAX_RATES = [10, 8, 0] as const;
 export type TaxRate = (typeof TAX_RATES)[number];
 

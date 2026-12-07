@@ -77,7 +77,7 @@ function statusWhere(status: InvoiceListParams["status"]): Prisma.InvoiceWhereIn
   }
 }
 
-function whereOf({ q, status, from, to }: InvoiceListParams): Prisma.InvoiceWhereInput {
+function whereOf({ q, status, type, from, to }: InvoiceListParams): Prisma.InvoiceWhereInput {
   const halfWidth = q.normalize("NFKC");
   return {
     AND: [
@@ -91,6 +91,7 @@ function whereOf({ q, status, from, to }: InvoiceListParams): Prisma.InvoiceWher
           }
         : {},
       statusWhere(status),
+      type === "ALL" ? {} : { billingType: type },
       { closingDate: dateRange(from, to) },
     ],
   };
@@ -123,7 +124,7 @@ export async function getInvoice(id: string) {
 
 const billingInclude = {
   sales: { where: UNBILLED_SALE, include: { lines: true } },
-  invoices: { where: { cancelledAt: null }, orderBy: { closingDate: "desc" }, take: 1 },
+  invoices: { where: { cancelledAt: null, billingType: "CLOSING" }, orderBy: { closingDate: "desc" }, take: 1 },
 } satisfies Prisma.CustomerInclude;
 
 export type BillingTarget = {
@@ -171,6 +172,46 @@ export async function listBillingTargets(baseDate: string): Promise<BillingTarge
         isNegative: tax.totalAmount.isNegative(),
       },
     ];
+  });
+}
+
+/** まだ請求していない売上がある得意先。締日は問わない */
+export async function listUnbilledCustomers() {
+  const customers = await db.customer.findMany({
+    where: { sales: { some: UNBILLED_SALE } },
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      closingDay: true,
+      paymentMonthOffset: true,
+      paymentDay: true,
+      sales: { where: UNBILLED_SALE, select: { amount: true } },
+    },
+    orderBy: { code: "asc" },
+  });
+  return customers.map(({ sales, ...customer }) => ({
+    ...customer,
+    saleCount: sales.length,
+    amount: sum(sales.map((sale) => sale.amount)),
+  }));
+}
+
+/** 都度請求する得意先と、まだ請求していない売上 */
+export async function getUnbilledSales(customerId: string) {
+  return db.customer.findUnique({
+    where: { id: customerId },
+    include: {
+      sales: {
+        where: UNBILLED_SALE,
+        include: {
+          lines: { orderBy: { lineNumber: "asc" } },
+          shipment: { select: { number: true } },
+          salesOrder: { select: { number: true } },
+        },
+        orderBy: [{ salesDate: "asc" }, { number: "asc" }],
+      },
+    },
   });
 }
 

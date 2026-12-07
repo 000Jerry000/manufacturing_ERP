@@ -1,5 +1,6 @@
 import "server-only";
 import { OPEN_INVOICE } from "@/features/invoices/queries";
+import { billingLabel } from "@/features/invoices/schema";
 import type { PaymentListParams, PaymentStatus } from "@/features/payments/schema";
 import type { Prisma } from "@/generated/prisma/client";
 import { formatDate } from "@/lib/format";
@@ -16,7 +17,17 @@ export const paymentInclude = {
   allocations: {
     orderBy: { id: "asc" },
     include: {
-      invoice: { select: { id: true, number: true, closingDate: true, dueDate: true, totalAmount: true, paidAmount: true } },
+      invoice: {
+        select: {
+          id: true,
+          number: true,
+          billingType: true,
+          closingDate: true,
+          dueDate: true,
+          totalAmount: true,
+          paidAmount: true,
+        },
+      },
       createdBy: { select: { name: true } },
     },
   },
@@ -95,7 +106,7 @@ export async function listOpenInvoices(customerId: string) {
   return rows.map((row) => ({
     id: row.id,
     number: row.number,
-    closingDate: formatDate(row.closingDate),
+    billing: billingLabel(row),
     dueDate: formatDate(row.dueDate),
     totalAmount: row.totalAmount.toString(),
     outstanding: row.totalAmount.sub(row.paidAmount).toString(),

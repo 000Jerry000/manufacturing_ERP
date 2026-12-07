@@ -1,6 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { InvoicePdf } from "@/features/invoices/pdf";
-import { getInvoice, getReceivableLedger, listBillingTargets, listReceivables } from "@/features/invoices/queries";
+import {
+  getInvoice,
+  getReceivableLedger,
+  getUnbilledSales,
+  listBillingTargets,
+  listReceivables,
+} from "@/features/invoices/queries";
+import { individualInvoiceSchema } from "@/features/invoices/schema";
 import * as invoices from "@/features/invoices/service";
 import { allocatePaymentSchema, paymentSchema } from "@/features/payments/schema";
 import * as payments from "@/features/payments/service";
@@ -227,6 +234,45 @@ describe("検収・返品・値引", () => {
     );
   });
 
+  it("受注の値引率を、出荷ごとの売上、返品、請求の明細まで引き継ぐ", async () => {
+    const customer = await newCustomer();
+    // 999 円 × 10 個の 5% 引きは 9,490.5 円。受注では 9,490 円になる
+    const order = await confirmSalesOrder(
+      customer.id,
+      [{ product: FIRST, quantity: "10", unitPrice: "999", discountRate: "5" }],
+      addCalendarDays(inPeriod, -10),
+    );
+    expect(String((await orderOf(order.orderId)).subtotal)).toBe("9490");
+    expect(String((await getCreditStatus(db, customer.id)).openOrders)).toBe("10439");
+
+    const [first] = await salesOf((await ship(order, ["4"], inPeriod)).id);
+    const [second] = await salesOf((await ship(order, ["6"], inPeriod)).id);
+    expect([first!, second!].map((sale) => [String(sale.lines[0]!.discountRate), String(sale.amount)])).toEqual([
+      ["5", "3796"],
+      ["5", "5694"],
+    ]);
+
+    const returned = await salesService.createSalesReturn(
+      accounting,
+      salesReturnSchema.parse({
+        originalId: second!.id,
+        salesDate: inPeriod,
+        warehouseId: SCRAP,
+        reason: "きず",
+        lines: [{ saleLineId: second!.lines[0]!.id, quantity: "2" }],
+      }),
+    );
+    expect(String((await db.sale.findUniqueOrThrow({ where: { id: returned.id } })).amount)).toBe("-1898");
+
+    const invoice = (await getInvoice(await bill(customer.id, closing)))!;
+    expect(String(invoice.subtotal)).toBe("7592");
+    expect(invoice.lines.map((line) => [String(line.unitPrice), String(line.discountRate), String(line.amount)])).toEqual([
+      ["999", "5", "3796"],
+      ["999", "5", "5694"],
+      ["999", "5", "-1898"],
+    ]);
+  });
+
   it("売上と売掛金の台帳は、SQL でも変更・削除できない", async () => {
     const customer = await newCustomer();
     const { sale } = await postedSale(customer.id, "1000");
@@ -377,6 +423,95 @@ describe("請求", () => {
     expect(billed.status).toBe("fulfilled");
     const invoice = await db.invoice.findFirstOrThrow({ where: { customerId: customer.id } });
     expect(String(invoice.subtotal)).toBe(cancelled.status === "fulfilled" ? "2000" : "3000");
+  });
+});
+
+describe("都度請求", () => {
+  const billIndividually = (customerId: string, saleIds: string[], dates: Partial<Record<"issueDate" | "dueDate", string>> = {}) =>
+    invoices.createIndividualInvoice(
+      accounting,
+      individualInvoiceSchema.parse({
+        customerId,
+        issueDate: today,
+        dueDate: addCalendarDays(today, 10),
+        notes: "",
+        saleIds,
+        ...dates,
+      }),
+    );
+
+  it("選んだ売上だけを請求し、残りは締めの請求に入れる", async () => {
+    const customer = await newCustomer();
+    const [first, second, third] = [
+      await postedSale(customer.id, "115"),
+      await postedSale(customer.id, "115"),
+      await postedSale(customer.id, "2000"),
+    ];
+    const { id } = await billIndividually(customer.id, [first.sale.id, second.sale.id]);
+    const invoice = await invoiceOf(id);
+    expect(invoice).toMatchObject({ billingType: "INDIVIDUAL" });
+    expect([invoice.subtotal, invoice.taxAmount, invoice.totalAmount, invoice.carriedOver].map(String)).toEqual([
+      "230",
+      "23",
+      "253",
+      "0",
+    ]);
+    expect(toIsoDate(invoice.dueDate)).toBe(addCalendarDays(today, 10));
+    await expectReceivable(customer.id, "253");
+
+    const unbilled = (await getUnbilledSales(customer.id))!.sales.map((sale) => sale.id);
+    expect(unbilled).toEqual([third.sale.id]);
+    const closed = await invoiceOf(await bill(customer.id, closing));
+    expect([closed.subtotal, closed.carriedOver].map(String)).toEqual(["2000", "0"]);
+    await expectReceivable(customer.id, "2453");
+
+    // 締めの請求をしたあとでも取り消せて、入金は請求ごとに消し込める
+    await pay(customer.id, "2200", [[closed.id, "2200"]]);
+    await invoices.cancelInvoice(accounting, await versionOf("invoice", id), "請求先の誤り");
+    await expectReceivable(customer.id, "0");
+    expect((await getUnbilledSales(customer.id))!.sales).toHaveLength(2);
+    const { id: recreated } = await billIndividually(customer.id, [first.sale.id]);
+    expect(String((await invoiceOf(recreated)).totalAmount)).toBe("126");
+  });
+
+  it("請求済の売上、ほかの得意先の売上、計上日より前の請求日は受け付けない", async () => {
+    const [customer, stranger] = [await newCustomer(), await newCustomer()];
+    const { sale } = await postedSale(customer.id, "1000");
+    await expect(billIndividually(stranger.id, [sale.id])).rejects.toThrow("請求済か取消済のものがあります");
+    await expect(billIndividually(customer.id, [sale.id], { issueDate: addCalendarDays(inPeriod, -1) })).rejects.toMatchObject({
+      fieldErrors: { issueDate: expect.stringContaining("計上日以降") },
+    });
+    await expect(
+      billIndividually(customer.id, [sale.id], { issueDate: addCalendarDays(today, 1), dueDate: addCalendarDays(today, 5) }),
+    ).rejects.toThrow("今日までの日付");
+    expect(() => billIndividually(customer.id, [sale.id], { dueDate: addCalendarDays(today, -1) })).toThrow("請求日以降");
+    expect(() => billIndividually(customer.id, [])).toThrow("売上を選択");
+
+    const returned = await salesService.createSalesReturn(
+      accounting,
+      salesReturnSchema.parse({
+        originalId: sale.id,
+        salesDate: today,
+        warehouseId: SCRAP,
+        reason: "不良",
+        lines: [{ saleLineId: sale.lines[0]!.id, quantity: "1" }],
+      }),
+    );
+    await expect(billIndividually(customer.id, [returned.id])).rejects.toThrow("元の売上も一緒に");
+    await billIndividually(customer.id, [sale.id]);
+    await expect(billIndividually(customer.id, [sale.id])).rejects.toThrow("請求済か取消済のものがあります");
+  });
+
+  it("締めの請求と重なっても、同じ売上を二重に請求しない", async () => {
+    const customer = await newCustomer();
+    const { sale } = await postedSale(customer.id, "1000");
+    const results = await Promise.allSettled([
+      billIndividually(customer.id, [sale.id]),
+      billIndividually(customer.id, [sale.id]),
+      bill(customer.id, closing),
+    ]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    await expectReceivable(customer.id, "1100");
   });
 });
 

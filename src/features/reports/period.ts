@@ -17,6 +17,12 @@ export function fiscalYearStart(month: string, startMonth: number): string {
   return `${year}-${String(startMonth).padStart(2, "0")}`;
 }
 
+/** year 年度の、最初の月から最後の月まで */
+export function yearRange(year: number, startMonth: number): MonthRange {
+  const from = `${year}-${String(startMonth).padStart(2, "0")}`;
+  return { from, to: addMonths(from, 11) };
+}
+
 export function rangeOf(period: Period, fiscalYearStartMonth: number, today = businessToday()): MonthRange {
   const month = today.slice(0, 7);
   const start = fiscalYearStart(month, fiscalYearStartMonth);

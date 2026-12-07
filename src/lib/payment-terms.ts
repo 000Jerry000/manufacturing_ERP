@@ -56,6 +56,13 @@ export function latestClosingDate(isoDate: string, closingDay: number): string {
   return current <= isoDate ? current : dayOfMonth(year, month - 1, closingDay);
 }
 
+/** isoDate 以降で、最初に迎える締日 */
+export function nextClosingDate(isoDate: string, closingDay: number): string {
+  const [year, month] = yearMonthOf(isoDate);
+  const current = dayOfMonth(year, month, closingDay);
+  return current >= isoDate ? current : dayOfMonth(year, month + 1, closingDay);
+}
+
 /** 締日に対する支払期限 */
 export function paymentDueDate(closingDate: string, terms: PaymentTerms): string {
   const [year, month] = yearMonthOf(closingDate);

@@ -7,11 +7,11 @@ import { toast } from "sonner";
 import { CellInput } from "@/components/common/cell-input";
 import { EntityForm, FormSection, SelectField, TextField, TextareaField } from "@/components/common/form-controls";
 import { Quantity } from "@/components/common/quantity";
+import { UnitPrice } from "@/components/common/unit-price";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { createSalesReturnAction } from "@/features/sales/actions";
 import { SCRAP, type SalesReturnFormValues, salesReturnSchema } from "@/features/sales/schema";
 import { applyActionErrors } from "@/lib/form-errors";
-import { formatDecimal } from "@/lib/format";
 
 export type ReturnableLine = {
   id: string;
@@ -19,6 +19,7 @@ export type ReturnableLine = {
   specification: string;
   unit: string;
   unitPrice: string;
+  discountRate: string;
   sold: string;
   returnable: string;
 };
@@ -84,7 +85,9 @@ export function ReturnForm({ defaultValues, lines, warehouses }: ReturnFormProps
                     <span className="block text-xs text-muted-foreground">{line.specification}</span>
                   )}
                 </TableCell>
-                <TableCell className="pt-3.5 text-right align-top tabular-nums">{formatDecimal(line.unitPrice)}</TableCell>
+                <TableCell className="pt-3.5 text-right align-top tabular-nums">
+                  <UnitPrice line={line} />
+                </TableCell>
                 <TableCell className="pt-3.5 text-right align-top">
                   <Quantity value={line.sold} unit={line.unit} />
                 </TableCell>

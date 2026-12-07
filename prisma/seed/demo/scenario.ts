@@ -116,6 +116,8 @@ export const QUOTATIONS: QuotationSeed[] = [
   { day: 79, customer: "C0007", subject: "防水センサーハウジング 試作", lines: [{ name: "防水センサーハウジング 試作品", quantity: 5, unitPrice: 28000 }], inquiry: "図面は検討中。概算でよい。", outcome: "LOST", reason: "先方の開発計画が中止になったため", after: 20 },
   { day: 55, customer: "C0014", subject: "エアチャックユニット 追加分", lines: [{ product: "P00029", quantity: 40 }], outcome: "LOST", reason: "希望の納期に間に合わなかったため", after: 8 },
   { day: 34, customer: "C0012", subject: "大口径レンズ鏡筒 試作", lines: [{ name: "レンズ鏡筒 φ62 試作品", quantity: 10, unitPrice: 18500 }], outcome: "LOST", reason: "ほかの会社に決まったため", after: 12 },
+  // 返事がないまま、有効期限(30 日)を過ぎている
+  { day: 30, customer: "C0002", subject: "スピンドルシャフト 補用品", lines: [{ product: "P00002", quantity: 12 }], inquiry: "保守部品として在庫したい。", outcome: "SUBMITTED" },
   { day: 14, customer: "C0008", subject: "振れ検査の自動化治具", lines: [{ name: "自動振れ検査治具", quantity: 2, unitPrice: 480000 }, { product: "P00027", quantity: 4 }], inquiry: "来期の設備投資として検討中。", outcome: "SUBMITTED" },
   { day: 9, customer: "C0010", subject: "スペーサー 第4ロット", lines: [{ product: "P00014", quantity: 300, unitPrice: 2550 }], outcome: "SUBMITTED" },
   { day: 6, customer: "C0001", subject: "リニアスライダーユニット 更新分", lines: [{ product: "P00028", quantity: 25 }], outcome: "SUBMITTED" },

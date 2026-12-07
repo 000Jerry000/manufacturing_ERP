@@ -1,7 +1,7 @@
 import type { QuotationDetail, QuotationRow } from "@/features/quotations/queries";
-import { QUOTATION_STATUS } from "@/features/quotations/schema";
+import { QUOTATION_DISPLAY_STATUS, quotationStatusOf } from "@/features/quotations/schema";
 import type { Column } from "@/lib/audit";
-import { formatDate } from "@/lib/format";
+import { businessToday, formatDate } from "@/lib/format";
 
 export const QUOTATION_LIST_COLUMNS: readonly Column<QuotationRow>[] = [
   ["見積番号", (row) => row.number],
@@ -14,7 +14,8 @@ export const QUOTATION_LIST_COLUMNS: readonly Column<QuotationRow>[] = [
   ["合計(税込)", (row) => row.totalAmount.toString(), "number"],
   ["有効期限", (row) => formatDate(row.validUntil)],
   ["営業担当", (row) => row.salesRep?.name ?? ""],
-  ["状態", (row) => QUOTATION_STATUS[row.status].label],
+  ["状態", (row) => QUOTATION_DISPLAY_STATUS[quotationStatusOf(row, businessToday())].label],
+  ["差し戻し理由", (row) => row.rejectionReason],
   ["失注理由", (row) => row.lostReason],
 ];
 

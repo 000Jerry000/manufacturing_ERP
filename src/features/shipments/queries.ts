@@ -57,6 +57,7 @@ function whereOf({ q, status, from, to }: ShipmentListParams): Prisma.ShipmentWh
         { trackingNumber: { contains: halfWidth, mode: "insensitive" } },
         { salesOrder: { number: { contains: halfWidth, mode: "insensitive" } } },
         { customer: { name: { contains: q, mode: "insensitive" } } },
+        { customer: { code: { equals: halfWidth, mode: "insensitive" } } },
         { lines: { some: { salesOrderLine: { name: { contains: q, mode: "insensitive" } } } } },
       ],
     }),

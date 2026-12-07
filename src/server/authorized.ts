@@ -98,9 +98,12 @@ export function authorizedMutation<Schema extends z.ZodType, Result>(
 
 type RouteContext = { params: Promise<Record<string, string>> };
 
-/** CSV や PDF を出力する Route Handler 用。権限を確認してから処理を実行する */
+/**
+ * CSV や PDF を出力する Route Handler 用。権限を確認してから処理を実行する。
+ * 権限を複数渡したときは、どれか 1 つがあれば実行する。出力できる範囲は、処理の中で確認すること
+ */
 export function authorizedRoute(
-  permission: Permission,
+  permission: Permission | readonly Permission[],
   handler: (
     context: ServiceContext & { actor: CurrentUser },
     request: Request,
@@ -112,7 +115,7 @@ export function authorizedRoute(
     if (!user || user.mustChangePassword) {
       return new Response("ログインが必要です", { status: 401 });
     }
-    if (!user.permissions.has(permission)) {
+    if (![permission].flat().some((name) => user.permissions.has(name))) {
       return new Response("この操作を行う権限がありません", { status: 403 });
     }
     try {

@@ -8,7 +8,7 @@ import { AcceptShipmentButton } from "@/features/sales/sale-actions";
 import { SalesNav } from "@/features/sales/sales-nav";
 import { listWaitingAcceptance } from "@/features/shipments/queries";
 import { businessToday, formatDate, formatYen, fromIsoDate } from "@/lib/format";
-import { lineAmount, sum } from "@/lib/money";
+import { salesAmount, sum } from "@/lib/money";
 import { requirePermission } from "@/server/auth/session";
 
 export const metadata: Metadata = { title: "検収待ち" };
@@ -17,7 +17,7 @@ export default async function AcceptancePage() {
   const { permissions } = await requirePermission("sales.view");
   const shipments = (await listWaitingAcceptance()).map((shipment) => ({
     ...shipment,
-    amount: sum(shipment.lines.map((line) => lineAmount(line.quantity, line.salesOrderLine.unitPrice))),
+    amount: sum(shipment.lines.map((line) => salesAmount(line.quantity, line.salesOrderLine))),
   }));
   const today = fromIsoDate(businessToday());
 

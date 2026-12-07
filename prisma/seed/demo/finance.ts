@@ -1,16 +1,19 @@
-import { listBillingTargets } from "@/features/invoices/queries";
-import { createInvoicesSchema } from "@/features/invoices/schema";
-import { createInvoices } from "@/features/invoices/service";
+import { getUnbilledSales, listBillingTargets } from "@/features/invoices/queries";
+import { createInvoicesSchema, individualInvoiceSchema } from "@/features/invoices/schema";
+import { createIndividualInvoice, createInvoices } from "@/features/invoices/service";
 import { paymentSchema } from "@/features/payments/schema";
 import { createPayment } from "@/features/payments/service";
 import { fromIsoDate, toIsoDate } from "@/lib/format";
 import { sum } from "@/lib/money";
+import { nextClosingDate, paymentDueDate } from "@/lib/payment-terms";
 import { addCalendarDays } from "@/lib/work-calendar";
 import { db } from "@/server/db";
 import type { Day } from "./world";
 
 /** 直近の締めを残しておく得意先。デモで締め処理を試せるようにする */
 const UNBILLED = ["C0006", "C0011"];
+/** 締日を待たず、売上のたびに請求する得意先 */
+const INDIVIDUAL = ["C0015"];
 /** 振込手数料を差し引いて支払う得意先 */
 const DEDUCTS_FEE = ["C0007", "C0013"];
 const ELECTRONIC = ["C0008"];
@@ -21,8 +24,25 @@ const FEE = 440;
 /** 経理の 1 日。締日の翌稼働日に請求し、支払期限に入金を記録する */
 export class Accounting {
   async run(day: Day) {
+    for (const code of INDIVIDUAL) await this.billIndividually(day, code);
     await this.bill(day);
     await this.collect(day);
+  }
+
+  private async billIndividually(day: Day, code: string) {
+    const { id } = await db.customer.findUniqueOrThrow({ where: { code } });
+    const customer = (await getUnbilledSales(id))!;
+    if (customer.sales.length === 0) return;
+    await createIndividualInvoice(
+      day.as("accounting"),
+      individualInvoiceSchema.parse({
+        customerId: id,
+        issueDate: day.date,
+        dueDate: paymentDueDate(nextClosingDate(day.date, customer.closingDay), customer),
+        notes: "",
+        saleIds: customer.sales.map((sale) => sale.id),
+      }),
+    );
   }
 
   private async bill(day: Day) {

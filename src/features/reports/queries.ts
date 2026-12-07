@@ -1,11 +1,11 @@
 import "server-only";
 import { loadCalendar } from "@/features/calendar/service";
 import { type ItemPosition, getPositions } from "@/features/inventory/positions";
-import { type MonthRange, monthsBetween } from "@/features/reports/period";
+import { type MonthRange, fiscalYearStart, monthsBetween, yearRange } from "@/features/reports/period";
 import type { Prisma } from "@/generated/prisma/client";
 import type { DefectType, ItemType } from "@/generated/prisma/enums";
 import { businessToday, endOfBusinessDay, fromIsoDate, startOfBusinessDay, toIsoDate } from "@/lib/format";
-import { Decimal, lineAmount, sum, toDecimal } from "@/lib/money";
+import { Decimal, lineAmount, salesAmount, sum, toDecimal } from "@/lib/money";
 import { addCalendarDays, addMonths, datesBetween, monthRange } from "@/lib/work-calendar";
 import { db } from "@/server/db";
 
@@ -63,6 +63,37 @@ export async function salesByMonth(range: MonthRange) {
 
 export type SalesMonth = Awaited<ReturnType<typeof salesByMonth>>[number];
 
+/** 会計年度ごとの売上。売上のある最初の年度から、今年度(今日まで)までを新しい順に並べる */
+export async function salesByYear(fiscalYearStartMonth: number, today = businessToday()) {
+  const rows = await db.$queryRaw<{ year: number; amount: Numeric; cost: Numeric; adjustments: Numeric }[]>`
+    SELECT EXTRACT(YEAR FROM sales_date - make_interval(months => ${fiscalYearStartMonth - 1}::int))::int AS year,
+      SUM(amount) AS amount, SUM(cost) AS cost, SUM(amount) FILTER (WHERE type <> 'SALE') AS adjustments
+    FROM sales GROUP BY 1 ORDER BY 1`;
+  const current = Number(fiscalYearStart(today.slice(0, 7), fiscalYearStartMonth).slice(0, 4));
+  const first = rows[0]?.year ?? current;
+  const years = Array.from({ length: Math.max(current, rows.at(-1)?.year ?? current) - first + 1 }, (_, index) => first + index);
+  const amountOf = (year: number) => of(rows.find((row) => row.year === year)?.amount);
+  return years
+    .map((year) => {
+      const row = rows.find((item) => item.year === year);
+      const previous = amountOf(year - 1);
+      return {
+        year,
+        range: yearRange(year, fiscalYearStartMonth),
+        amount: of(row?.amount),
+        cost: of(row?.cost),
+        adjustments: of(row?.adjustments),
+        /** 今年度は途中までの売上のため、1 年分の前年度とは比べない */
+        isCurrent: year === current,
+        /** 前年度からの増減(%)。前年度の売上がなければ空欄 */
+        growth: year === current ? "" : percentOf(amountOf(year).sub(previous), previous),
+      };
+    })
+    .toReversed();
+}
+
+export type SalesYear = Awaited<ReturnType<typeof salesByYear>>[number];
+
 export type SalesShare = SalesAmounts & { id: string | null; code: string; name: string; share: string };
 
 const withShare = (rows: { id: string | null; code: string; name: string; amount: Numeric; cost: Numeric }[]) => {
@@ -118,6 +149,7 @@ export async function backlogLines() {
       quantity: true,
       shippedQuantity: true,
       unitPrice: true,
+      discountRate: true,
       dueDate: true,
       salesOrderId: true,
       salesOrder: { select: { customer: { select: { id: true, code: true, name: true } } } },
@@ -127,7 +159,7 @@ export async function backlogLines() {
     orderId: line.salesOrderId,
     customer: line.salesOrder.customer,
     dueDate: toIsoDate(line.dueDate),
-    amount: lineAmount(line.quantity.sub(line.shippedQuantity), line.unitPrice),
+    amount: salesAmount(line.quantity.sub(line.shippedQuantity), line),
   }));
 }
 

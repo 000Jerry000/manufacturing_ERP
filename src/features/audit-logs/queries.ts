@@ -1,6 +1,7 @@
 import "server-only";
 import type { AuditLogListParams } from "@/features/audit-logs/schema";
 import type { Prisma } from "@/generated/prisma/client";
+import type { AuditEntityType } from "@/lib/audit";
 import { endOfBusinessDay, startOfBusinessDay } from "@/lib/format";
 import { db } from "@/server/db";
 
@@ -58,6 +59,19 @@ export async function listRecentAuditLogs(limit: number) {
   return db.auditLog.findMany({
     orderBy: { occurredAt: "desc" },
     take: limit,
+    select: { id: true, occurredAt: true, actorName: true, action: true, summary: true },
+  });
+}
+
+/** 伝票の画面に表示する履歴の上限 */
+const HISTORY_LIMIT = 50;
+
+/** 伝票と、関連する伝票への操作。金額を含む変更の内容は返さないため、伝票を参照できる人に見せてよい */
+export async function listDocumentHistory(targets: { entityType: AuditEntityType; ids: string[] }[]) {
+  return db.auditLog.findMany({
+    where: { OR: targets.map(({ entityType, ids }) => ({ entityType, entityId: { in: ids } })) },
+    orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
+    take: HISTORY_LIMIT,
     select: { id: true, occurredAt: true, actorName: true, action: true, summary: true },
   });
 }

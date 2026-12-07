@@ -8,10 +8,12 @@ import { boardSchema, getProcessBoard } from "@/features/process-board/queries";
 import { lateProductionOrders, listProcessLoads } from "@/features/production/queries";
 import { OPEN_PRODUCTION_STATUSES } from "@/features/production/schema";
 import { latePurchaseOrders } from "@/features/purchase-orders/queries";
+import { openQuotations } from "@/features/quotations/queries";
 import { backlogLines } from "@/features/reports/queries";
 import { lateSalesOrders } from "@/features/sales-orders/queries";
 import { listShippableLines } from "@/features/shipments/queries";
 import { businessToday, fromIsoDate, toIsoDate } from "@/lib/format";
+import { isOverdue } from "@/lib/line-progress";
 import { sum, toDecimal } from "@/lib/money";
 import type { Permission } from "@/lib/permissions";
 import { addCalendarDays, addMonths, datesBetween, monthLabel, monthRange } from "@/lib/work-calendar";
@@ -89,19 +91,28 @@ export async function pendingApprovals(user: Pick<CurrentUser, "id" | "isAdmin" 
   ].filter((row) => row.count > 0);
 }
 
-/** 今月と先月の売上高(税抜) */
+/** 今月と先月の、売上高(税抜)と売上原価 */
 export async function monthlySales(today = businessToday()) {
-  const amountOf = async (month: string) => {
+  const totalsOf = async (month: string) => {
     const { from, to } = monthRange(month);
-    const result = await db.sale.aggregate({
+    const { _sum } = await db.sale.aggregate({
       where: { salesDate: { gte: fromIsoDate(from), lte: fromIsoDate(to) } },
-      _sum: { amount: true },
+      _sum: { amount: true, cost: true },
     });
-    return toDecimal(result._sum.amount ?? 0);
+    return { amount: toDecimal(_sum.amount ?? 0), cost: toDecimal(_sum.cost ?? 0) };
   };
   const month = today.slice(0, 7);
-  const [current, previous] = await Promise.all([amountOf(month), amountOf(addMonths(month, -1))]);
+  const [current, previous] = await Promise.all([totalsOf(month), totalsOf(addMonths(month, -1))]);
   return { current, previous, ...monthRange(month) };
+}
+
+/** 承認を待っているか、得意先の返事を待っている見積 */
+export async function quotationSummary() {
+  const [open, pending] = await Promise.all([
+    db.quotation.aggregate({ where: openQuotations(), _count: true, _sum: { subtotal: true } }),
+    db.quotation.count({ where: { AND: [openQuotations(), { status: "PENDING" }] } }),
+  ]);
+  return { open: open._count, pending, amount: toDecimal(open._sum.subtotal ?? 0) };
 }
 
 export async function orderSummary(today = businessToday()) {
@@ -126,12 +137,17 @@ export const latePurchaseCount = (today = businessToday()) =>
 
 export const shortItemCount = async () => (await getPositions(db)).filter((row) => row.shortage.gt(0)).length;
 
-export async function overdueReceivables(today = businessToday()) {
+/** 入金が残っている請求と、そのうち支払期日を過ぎたもの */
+export async function receivableSummary(today = businessToday()) {
   const rows = await db.invoice.findMany({
-    where: { ...OPEN_INVOICE, dueDate: { lt: fromIsoDate(today) } },
-    select: { totalAmount: true, paidAmount: true },
+    where: OPEN_INVOICE,
+    select: { totalAmount: true, paidAmount: true, dueDate: true },
   });
-  return { count: rows.length, amount: sum(rows.map((row) => row.totalAmount.sub(row.paidAmount))) };
+  const totalOf = (invoices: typeof rows) => ({
+    count: invoices.length,
+    amount: sum(invoices.map((row) => row.totalAmount.sub(row.paidAmount))),
+  });
+  return { open: totalOf(rows), overdue: totalOf(rows.filter((row) => isOverdue(row.dueDate, today))) };
 }
 
 /** 表に出す件数。続きは、それぞれの画面で確認する */

@@ -18,9 +18,9 @@ import { UNIT_OPTIONS } from "@/features/items/schema";
 import type { LineItemOption } from "@/features/lookup/types";
 import type { TaxRounding } from "@/generated/prisma/enums";
 import type { ActionResult } from "@/lib/action-result";
-import { EMPTY_LINE, type LineValues, lineFields } from "@/lib/document-lines";
+import { EMPTY_LINE, type LineValues, salesLineFields } from "@/lib/document-lines";
 import { formatYen } from "@/lib/format";
-import { TAX_RATE_OPTIONS, lineAmount, summarizeTax, taxRateLabel } from "@/lib/money";
+import { TAX_RATE_OPTIONS, discountTotal, salesAmount, summarizeTax, taxRateLabel } from "@/lib/money";
 
 type LinesFormValues = { lines: LineValues[] };
 
@@ -32,6 +32,8 @@ type LinesEditorProps = {
   allowFreeText?: boolean;
   /** 指定すると納期の列を表示する */
   defaultDueDate?: string;
+  /** 値引率の列を表示する(見積と受注) */
+  withDiscount?: boolean;
   taxRounding: TaxRounding;
   itemLabel?: string;
   /** 元の伝票から作った明細など、品目と行数を変えられない場合 */
@@ -47,6 +49,7 @@ export function LinesEditor({
   load,
   allowFreeText = false,
   defaultDueDate,
+  withDiscount = false,
   taxRounding,
   itemLabel = "品目",
   fixedItems = false,
@@ -61,15 +64,16 @@ export function LinesEditor({
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead className="w-10 min-w-10 text-right">行</TableHead>
-            <TableHead className="min-w-64">{itemLabel}</TableHead>
-            <TableHead className="min-w-36">図番・仕様</TableHead>
-            <TableHead className="w-28 min-w-28">数量</TableHead>
-            <TableHead className="w-24 min-w-24">単位</TableHead>
-            <TableHead className="w-32 min-w-32">単価(税抜)</TableHead>
+            <TableHead className="w-8 min-w-8 text-right">行</TableHead>
+            <TableHead className="min-w-40">{itemLabel}</TableHead>
+            <TableHead className="min-w-22">図番・仕様</TableHead>
+            <TableHead className="w-24 min-w-24">数量</TableHead>
+            <TableHead className="w-20 min-w-20">単位</TableHead>
+            <TableHead className="w-26 min-w-26">単価(税抜)</TableHead>
+            {withDiscount && <TableHead className="w-20 min-w-20">値引率(%)</TableHead>}
             <TableHead className="w-28 min-w-28">消費税</TableHead>
             {withDueDate && <TableHead className="w-36 min-w-36">納期</TableHead>}
-            <TableHead className="w-28 min-w-28 text-right">金額</TableHead>
+            <TableHead className="w-26 min-w-26 text-right">金額</TableHead>
             <TableHead className="w-28 min-w-28">
               <span className="sr-only">行の操作</span>
             </TableHead>
@@ -84,6 +88,7 @@ export function LinesEditor({
               load={load}
               allowFreeText={allowFreeText}
               withDueDate={withDueDate}
+              withDiscount={withDiscount}
               itemLabel={itemLabel}
               fixedItems={fixedItems}
               controls={
@@ -158,24 +163,36 @@ function IconButton({
   );
 }
 
-/** 入力途中の値は計算できないことがあるため、正しく読み取れた場合だけ金額を返す */
-function amountOf(line: Pick<LineValues, "quantity" | "unitPrice">) {
-  const quantity = lineFields.quantity.safeParse(line.quantity);
-  const unitPrice = lineFields.unitPrice.safeParse(line.unitPrice);
-  return quantity.success && unitPrice.success ? lineAmount(quantity.data, unitPrice.data) : null;
+/** 入力途中の値は計算できないことがあるため、正しく読み取れた場合だけ金額を計算する */
+function pricedLine(line: Pick<LineValues, "quantity" | "unitPrice" | "discountRate" | "taxRate">) {
+  const quantity = salesLineFields.quantity.safeParse(line.quantity);
+  const unitPrice = salesLineFields.unitPrice.safeParse(line.unitPrice);
+  const discountRate = salesLineFields.discountRate.safeParse(line.discountRate);
+  if (!quantity.success || !unitPrice.success || !discountRate.success) return null;
+  const price = { unitPrice: unitPrice.data, discountRate: discountRate.data };
+  return {
+    ...price,
+    quantity: quantity.data,
+    taxRate: Number(line.taxRate),
+    amount: salesAmount(quantity.data, price),
+  };
 }
 
 function LinesTotal({ taxRounding }: { taxRounding: TaxRounding }) {
   const lines = useWatch<LinesFormValues, "lines">({ name: "lines" });
-  const summary = summarizeTax(
-    lines.flatMap((line) => {
-      const amount = amountOf(line);
-      return amount ? [{ amount, taxRate: Number(line.taxRate) }] : [];
-    }),
-    taxRounding,
-  );
+  const priced = lines.flatMap((line) => pricedLine(line) ?? []);
+  const summary = summarizeTax(priced, taxRounding);
+  const discount = discountTotal(priced);
   return (
     <dl className="grid min-w-64 grid-cols-2 gap-x-8 gap-y-1 text-right text-sm tabular-nums">
+      {discount.gt(0) && (
+        <>
+          <dt className="text-muted-foreground">値引前の金額</dt>
+          <dd>{formatYen(summary.subtotal.add(discount))}</dd>
+          <dt className="text-muted-foreground">値引</dt>
+          <dd>{formatYen(discount.neg())}</dd>
+        </>
+      )}
       <dt className="text-muted-foreground">小計(税抜)</dt>
       <dd>{formatYen(summary.subtotal)}</dd>
       {summary.taxes
@@ -200,6 +217,7 @@ type LineRowProps = {
   load: LinesEditorProps["load"];
   allowFreeText: boolean;
   withDueDate: boolean;
+  withDiscount: boolean;
   itemLabel: string;
   fixedItems: boolean;
   controls: ReactNode;
@@ -211,6 +229,7 @@ function LineRow({
   load,
   allowFreeText,
   withDueDate,
+  withDiscount,
   itemLabel,
   fixedItems,
   controls,
@@ -220,7 +239,7 @@ function LineRow({
   const item = useController({ control, name: `lines.${index}.itemId` });
   const [selected, setSelected] = useState(initialItem);
   const line = useWatch({ control, name: `lines.${index}` });
-  const amount = amountOf(line);
+  const amount = pricedLine(line)?.amount;
 
   const onSelect = (option: LineItemOption | null) => {
     // 新規品として入力した行に製品を割り当てるときは、決めてある単価と仕様を残す
@@ -275,6 +294,11 @@ function LineRow({
       <TableCell className="align-top">
         <CellInput index={index} name="unitPrice" label={`${row}行目の単価`} numeric />
       </TableCell>
+      {withDiscount && (
+        <TableCell className="align-top">
+          <CellInput index={index} name="discountRate" label={`${row}行目の値引率`} placeholder="0" numeric />
+        </TableCell>
+      )}
       <TableCell className="align-top">
         <CellSelect index={index} name="taxRate" label={`${row}行目の消費税`} options={TAX_RATE_OPTIONS} />
       </TableCell>

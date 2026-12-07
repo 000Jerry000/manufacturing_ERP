@@ -1,8 +1,9 @@
 import "server-only";
 import { canViewMaterialCost, canViewStockCost } from "@/features/items/access";
 import { ITEM_TYPE_LABELS } from "@/features/items/schema";
-import type { MonthRange } from "@/features/reports/period";
+import { type MonthRange, rangeLabel } from "@/features/reports/period";
 import * as queries from "@/features/reports/queries";
+import { getCompanySetting } from "@/features/settings/service";
 import { DEFECT_TYPE_LABELS } from "@/features/work-logs/schema";
 import type { Column } from "@/lib/audit";
 import { formatDate } from "@/lib/format";
@@ -14,18 +15,31 @@ import { monthLabel } from "@/lib/work-calendar";
 
 type Permissions = ReadonlySet<Permission>;
 
+const canViewReports = (permissions: Permissions) => permissions.has("reports.view");
+
+/** 表を出力できる人。売上の集計だけは、売上の画面からも使う */
 export const REPORTS = {
-  sales: { label: "売上", href: "/reports", allowed: () => true },
-  orders: { label: "受注", href: "/reports/orders", allowed: () => true },
-  production: { label: "生産", href: "/reports/production", allowed: () => true },
-  purchasing: { label: "購買", href: "/reports/purchasing", allowed: canViewMaterialCost },
+  sales: {
+    label: "売上",
+    href: "/reports",
+    allowed: (permissions: Permissions) => canViewReports(permissions) || permissions.has("sales.view"),
+  },
+  orders: { label: "受注", href: "/reports/orders", allowed: canViewReports },
+  production: { label: "生産", href: "/reports/production", allowed: canViewReports },
+  purchasing: {
+    label: "購買",
+    href: "/reports/purchasing",
+    allowed: (permissions: Permissions) => canViewReports(permissions) && canViewMaterialCost(permissions),
+  },
   inventory: {
     label: "在庫",
     href: "/reports/inventory",
     allowed: (permissions: Permissions) =>
-      canViewStockCost(permissions, "MATERIAL") && canViewStockCost(permissions, "PRODUCT"),
+      canViewReports(permissions) &&
+      canViewStockCost(permissions, "MATERIAL") &&
+      canViewStockCost(permissions, "PRODUCT"),
   },
-  receivables: { label: "売掛金", href: "/reports/receivables", allowed: () => true },
+  receivables: { label: "売掛金", href: "/reports/receivables", allowed: canViewReports },
 } satisfies Record<string, { label: string; href: string; allowed: (permissions: Permissions) => boolean }>;
 
 export type ReportKey = keyof typeof REPORTS;
@@ -112,6 +126,20 @@ export const REPORT_TABLES = {
       cost: totalOf(rows, (row) => row.cost),
       adjustments: totalOf(rows, (row) => row.adjustments),
     }),
+  }),
+  "sales-by-year": table<queries.SalesYear>({
+    report: "sales",
+    title: "年度別の売上(全期間)",
+    columns: (permissions) => [
+      ["年度", (row) => `${row.year}年度${row.isCurrent ? "(進行中)" : ""}`],
+      ["期間", (row) => rangeLabel(row.range)],
+      ["売上高(円)", (row) => yen(row.amount), "number"],
+      ["前年度からの増減(%)", (row) => row.growth, "number"],
+      ["うち返品・値引(円)", (row) => yen(row.adjustments), "number"],
+      ...marginColumns<queries.SalesYear>(permissions),
+    ],
+    load: async () => queries.salesByYear((await getCompanySetting()).fiscalYearStartMonth),
+    rowKey: (row) => String(row.year),
   }),
   "sales-by-customer": shareTable("得意先別の売上", "得意先コード", "得意先", queries.salesByCustomer, {
     label: "得意先",

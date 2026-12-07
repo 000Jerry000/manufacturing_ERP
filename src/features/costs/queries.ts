@@ -118,7 +118,11 @@ const standardCostOf = (order: {
 const listInclude = {
   item: { select: { id: true, code: true, name: true, unit: true, standardCost: true } },
   salesOrderLine: {
-    select: { unitPrice: true, salesOrder: { select: { id: true, number: true, customer: { select: { name: true } } } } },
+    select: {
+      unitPrice: true,
+      discountRate: true,
+      salesOrder: { select: { id: true, number: true, customer: { select: { name: true } } } },
+    },
   },
   costs: confirmedCost,
 } satisfies Prisma.ProductionOrderInclude;

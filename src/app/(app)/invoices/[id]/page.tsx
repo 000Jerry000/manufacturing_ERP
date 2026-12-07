@@ -10,13 +10,16 @@ import { Notice } from "@/components/common/notice";
 import { PageHeader } from "@/components/common/page-header";
 import { PdfLink } from "@/components/common/pdf-link";
 import { Quantity } from "@/components/common/quantity";
+import { UnitPrice } from "@/components/common/unit-price";
 import { Button } from "@/components/ui/button";
+import { DocumentHistory } from "@/features/audit-logs/document-history";
 import { cancelInvoiceAction } from "@/features/invoices/actions";
 import { InvoiceStatusBadge } from "@/features/invoices/invoice-status";
 import { getInvoice, invoiceTaxOf } from "@/features/invoices/queries";
+import { billingLabel } from "@/features/invoices/schema";
 import { PAYMENT_METHOD_LABELS } from "@/features/payments/schema";
 import { SALE_TYPE_LABELS } from "@/features/sales/schema";
-import { formatDate, formatDateTime, formatDecimal, formatYen } from "@/lib/format";
+import { formatDate, formatDateTime, formatYen } from "@/lib/format";
 import { taxRateLabel } from "@/lib/money";
 import { findByRouteId } from "@/lib/route-params";
 import { requirePermission } from "@/server/auth/session";
@@ -35,7 +38,7 @@ export default async function InvoiceDetailPage({ params }: PageProps<"/invoices
     <>
       <PageHeader
         title={invoice.number}
-        description={`${invoice.customerName} ${formatDate(invoice.closingDate)}締め`}
+        description={`${invoice.customerName} ${billingLabel(invoice)}`}
         badge={<InvoiceStatusBadge invoice={invoice} />}
         trail={[{ label: "請求・入金" }, { label: "請求", href: "/invoices" }]}
         actions={
@@ -49,7 +52,7 @@ export default async function InvoiceDetailPage({ params }: PageProps<"/invoices
                 dialog={{
                   title: "請求を取り消す",
                   description:
-                    "売掛金から除き、含まれている売上を未請求に戻します。締め処理をもう一度行うと、新しい番号で作り直せます。",
+                    "売掛金から除き、含まれている売上を未請求に戻します。締め処理か都度請求で、新しい番号で作り直せます。",
                   confirmLabel: "取り消す",
                   destructive: true,
                   fields: [{ name: "reason", label: "取消の理由", type: "textarea", required: true }],
@@ -90,7 +93,7 @@ export default async function InvoiceDetailPage({ params }: PageProps<"/invoices
                 {invoice.customerName}
               </RelatedLink>,
             ],
-            ["締日", formatDate(invoice.closingDate)],
+            ["請求の種類", billingLabel(invoice)],
             ["請求日", formatDate(invoice.issueDate)],
             ["支払期限", formatDate(invoice.dueDate)],
             ["備考", invoice.notes],
@@ -106,7 +109,9 @@ export default async function InvoiceDetailPage({ params }: PageProps<"/invoices
             ["請求額(税込)", formatYen(invoice.totalAmount)],
             ["入金済", formatYen(invoice.paidAmount)],
             ["未入金", invoice.cancelledAt ? "" : <strong key="outstanding">{formatYen(outstanding)}</strong>],
-            ["前回までの未入金", `${formatYen(invoice.carriedOver)}(請求を作成した時点)`],
+            ...(invoice.billingType === "CLOSING"
+              ? ([["前回までの未入金", `${formatYen(invoice.carriedOver)}(請求を作成した時点)`]] as const)
+              : []),
           ]}
         />
       </div>
@@ -140,7 +145,7 @@ export default async function InvoiceDetailPage({ params }: PageProps<"/invoices
             value: ({ saleType, name }) => (saleType === "RETURN" ? `${SALE_TYPE_LABELS.RETURN}: ${name}` : name),
           },
           { label: "数量", align: "right", value: (line) => <Quantity value={line.quantity} unit={line.unit} /> },
-          { label: "単価", align: "right", value: (line) => formatDecimal(line.unitPrice) },
+          { label: "単価", align: "right", value: (line) => <UnitPrice line={line} /> },
           { label: "税率", align: "right", value: (line) => taxRateLabel(line.taxRate) },
           { label: "金額(税抜)", align: "right", value: (line) => formatYen(line.amount) },
         ]}
@@ -165,6 +170,7 @@ export default async function InvoiceDetailPage({ params }: PageProps<"/invoices
           { label: "この請求に充てた金額", align: "right", value: (row) => formatYen(row.amount) },
         ]}
       />
+      <DocumentHistory targets={[{ entityType: "invoice", ids: [invoice.id] }]} />
     </>
   );
 }

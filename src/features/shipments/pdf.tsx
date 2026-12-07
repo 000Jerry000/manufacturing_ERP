@@ -3,8 +3,8 @@ import { Document } from "@react-pdf/renderer";
 import type { CompanySettingInput } from "@/features/settings/schema";
 import type { ShipmentDetail } from "@/features/shipments/queries";
 import { formatDecimal } from "@/lib/format";
-import { lineAmount, summarizeTax, taxRateLabel } from "@/lib/money";
-import { BusinessPage, type PdfColumn, yen } from "@/server/pdf/business-document";
+import { discountTotal, salesAmount, summarizeTax, taxRateLabel } from "@/lib/money";
+import { BusinessPage, type PdfColumn, salesPriceColumns, yen } from "@/server/pdf/business-document";
 
 type ShipmentPdfProps = {
   shipment: ShipmentDetail;
@@ -20,11 +20,11 @@ export function ShipmentPdf({ shipment, company, withAmount }: ShipmentPdfProps)
     ...line.salesOrderLine,
     lineNumber: line.lineNumber,
     quantity: line.quantity,
-    amount: lineAmount(line.quantity, line.salesOrderLine.unitPrice),
+    amount: salesAmount(line.quantity, line.salesOrderLine),
   }));
   type Row = (typeof rows)[number];
   const priceColumns: PdfColumn<Row>[] = [
-    { label: "単価", flex: 1.1, align: "right", value: (line) => formatDecimal(line.unitPrice) },
+    ...salesPriceColumns(rows),
     { label: "税率", flex: 0.8, align: "right", value: (line) => taxRateLabel(line.taxRate) },
     { label: "金額", flex: 1.3, align: "right", value: (line) => yen(line.amount) },
   ];
@@ -65,6 +65,7 @@ export function ShipmentPdf({ shipment, company, withAmount }: ShipmentPdfProps)
         columns={withAmount ? [...columns, ...priceColumns] : columns}
         // 消費税は請求書でまとめて計算するため、参考の金額として載せる
         tax={withAmount ? summarizeTax(rows, customer.taxRounding) : undefined}
+        discount={discountTotal(rows)}
         signatures={shipment.recognition === "ACCEPTANCE" ? ["検収日", "検収番号", "検収印"] : undefined}
       />
       <BusinessPage

@@ -12,6 +12,7 @@ type DocumentLine = {
   quantity: Prisma.Decimal;
   unit: string;
   unitPrice: Prisma.Decimal;
+  discountRate?: Prisma.Decimal;
   taxRate: number;
   dueDate?: Date;
   notes: string;
@@ -27,6 +28,7 @@ export const toLineValues = (line: DocumentLine): LineValues => ({
   quantity: line.quantity.toString(),
   unit: line.unit,
   unitPrice: line.unitPrice.toString(),
+  discountRate: line.discountRate && !line.discountRate.isZero() ? line.discountRate.toString() : "",
   taxRate: String(line.taxRate),
   dueDate: line.dueDate ? toIsoDate(line.dueDate) : "",
   notes: line.notes,

@@ -1,7 +1,15 @@
 import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 import type { CompanySettingInput } from "@/features/settings/schema";
 import { formatDate, formatDecimal } from "@/lib/format";
-import { type DecimalInput, type TaxSummary, taxRateLabel } from "@/lib/money";
+import {
+  type DecimalInput,
+  type SalesPrice,
+  type TaxSummary,
+  discountLabel,
+  hasDiscount,
+  taxRateLabel,
+  toDecimal,
+} from "@/lib/money";
 import { PDF_FONT } from "@/server/pdf/render";
 
 const NAVY = "#1c3a66";
@@ -68,6 +76,8 @@ type BusinessDocumentProps<Row> = {
   columns: PdfColumn<Row>[];
   rows: Row[];
   tax?: TaxSummary;
+  /** 明細の値引額の合計。0 なら印刷しない */
+  discount?: DecimalInput;
   /** 明細の下に加える行(前回請求額など) */
   extraSummary?: readonly (readonly [label: string, value: string])[];
   notes?: string;
@@ -79,7 +89,16 @@ type BusinessDocumentProps<Row> = {
   signatures?: string[];
 };
 
-export const yen = (value: DecimalInput) => `¥${formatDecimal(value)}`;
+export const yen = (value: DecimalInput) => {
+  const amount = toDecimal(value);
+  return `${amount.isNegative() ? "-" : ""}¥${formatDecimal(amount.abs())}`;
+};
+
+/** 販売の書類の、単価と値引率の列。値引のない書類では、値引率の列を作らない */
+export const salesPriceColumns = <Row extends SalesPrice>(rows: Row[]): PdfColumn<Row>[] => [
+  { label: "単価", flex: 1.1, align: "right", value: (line) => formatDecimal(line.unitPrice) },
+  ...(hasDiscount(rows) ? [{ label: "値引", flex: 0.7, align: "right" as const, value: discountLabel }] : []),
+];
 
 /** 見積書・注文書・納品書・請求書に共通する、取引先に渡す書類 */
 export function BusinessDocument<Row>(props: BusinessDocumentProps<Row>) {
@@ -93,6 +112,7 @@ export function BusinessDocument<Row>(props: BusinessDocumentProps<Row>) {
 /** 納品書と受領書のように、複数の書類を 1 つの PDF にまとめる場合は、こちらを並べる */
 export function BusinessPage<Row>(props: BusinessDocumentProps<Row>) {
   const { to, company, tax } = props;
+  const discount = toDecimal(props.discount ?? 0);
   return (
     <Page size="A4" orientation={props.orientation} style={styles.page}>
       {props.watermark && (
@@ -149,6 +169,8 @@ export function BusinessPage<Row>(props: BusinessDocumentProps<Row>) {
 
       {tax && (
         <View style={styles.summary} wrap={false}>
+          {discount.gt(0) && <SummaryRow label="値引前の金額" value={yen(tax.subtotal.add(discount))} />}
+          {discount.gt(0) && <SummaryRow label="値引" value={yen(discount.neg())} />}
           <SummaryRow label="小計(税抜)" value={yen(tax.subtotal)} />
           {tax.taxes.map((row) => (
             <SummaryRow

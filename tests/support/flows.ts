@@ -48,7 +48,13 @@ export const receiptTarget = async (id: string) => {
   return { id, version };
 };
 
-type OrderLine = { product: string; quantity: string; unitPrice?: string; taxRate?: "0" | "8" | "10" };
+type OrderLine = {
+  product: string;
+  quantity: string;
+  unitPrice?: string;
+  discountRate?: string;
+  taxRate?: "0" | "8" | "10";
+};
 
 /** 確定した受注を作り、明細の ID を行の順に返す */
 export async function confirmSalesOrder(customerId: string, lines: OrderLine[], orderDate = today) {
@@ -72,6 +78,7 @@ export async function confirmSalesOrder(customerId: string, lines: OrderLine[], 
         quantity: line.quantity,
         unit: items[index]!.unit,
         unitPrice: line.unitPrice ?? "100",
+        discountRate: line.discountRate ?? "",
         taxRate: line.taxRate ?? "10",
         dueDate: addCalendarDays(today, 60),
         notes: "",
