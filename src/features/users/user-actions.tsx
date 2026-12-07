@@ -4,17 +4,7 @@ import { Ban, KeyRound, Pencil, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
+import { ConfirmButton } from "@/components/common/confirm-button";
 import { Button } from "@/components/ui/button";
 import { resetPasswordAction, setUserActiveAction } from "@/features/users/actions";
 import { TemporaryPasswordDialog } from "@/features/users/temporary-password-dialog";
@@ -85,31 +75,5 @@ export function UserActions({ userId, name, isActive, isSelf }: UserActionsProps
         onClose={() => setTemporaryPassword(null)}
       />
     </>
-  );
-}
-
-type ConfirmButtonProps = {
-  trigger: React.ReactNode;
-  title: string;
-  description: string;
-  confirmLabel: string;
-  onConfirm: () => void;
-};
-
-function ConfirmButton({ trigger, title, description, confirmLabel, onConfirm }: ConfirmButtonProps) {
-  return (
-    <AlertDialog>
-      <AlertDialogTrigger asChild>{trigger}</AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{description}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>キャンセル</AlertDialogCancel>
-          <AlertDialogAction onClick={onConfirm}>{confirmLabel}</AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
   );
 }

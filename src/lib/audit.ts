@@ -18,6 +18,12 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
 export const AUDIT_ENTITIES = {
   user: "利用者",
   role: "ロール・権限",
+  customer: "得意先",
+  supplier: "仕入先",
+  product: "製品",
+  material: "材料",
+  employee: "社員",
+  department: "部署",
   companySetting: "自社情報",
   auditLog: "監査ログ",
 } as const;
@@ -45,6 +51,24 @@ export function diffChanges<T extends Record<string, unknown>>(
     const from = displayValue(before[key]);
     const to = displayValue(after[key]);
     if (from !== to) changes[labels[key]!] = { before: from, after: to };
+  }
+  return changes;
+}
+
+/** 項目の表示名と、その値の求め方。監査ログと CSV 出力で同じ定義を使う */
+export type Column<Row> = readonly [label: string, value: (row: Row) => string];
+
+export type Description = Record<string, string>;
+
+export function describe<Row>(columns: readonly Column<Row>[], row: Row): Description {
+  return Object.fromEntries(columns.map(([label, value]) => [label, value(row)]));
+}
+
+export function diffDescriptions(before: Description, after: Description): AuditChanges {
+  const changes: AuditChanges = {};
+  for (const [label, value] of Object.entries(after)) {
+    const previous = before[label] ?? "";
+    if (previous !== value) changes[label] = { before: previous, after: value };
   }
   return changes;
 }

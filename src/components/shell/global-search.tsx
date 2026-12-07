@@ -2,7 +2,7 @@
 
 import { Search } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Command,
@@ -13,14 +13,9 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { type SearchGroup, searchAction } from "@/features/search/actions";
+import { useDebouncedSearch } from "@/hooks/use-debounced-search";
 
-type SearchState =
-  | { status: "idle" }
-  | { status: "loading" }
-  | { status: "done"; groups: SearchGroup[] }
-  | { status: "error"; message: string };
-
-const DEBOUNCE_MS = 250;
+type SearchState = ReturnType<typeof useDebouncedSearch<SearchGroup[]>>["state"];
 
 /** 検索結果の代わりに表示する案内。結果がある場合は null */
 function statusMessage(state: SearchState, query: string): string | null {
@@ -32,7 +27,7 @@ function statusMessage(state: SearchState, query: string): string | null {
     case "error":
       return state.message;
     case "done":
-      return state.groups.length === 0 ? `「${query}」に一致するものはありません。` : null;
+      return state.data.length === 0 ? `「${query}」に一致するものはありません。` : null;
   }
 }
 
@@ -40,9 +35,9 @@ export function GlobalSearch() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [state, setState] = useState<SearchState>({ status: "idle" });
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const latestRequest = useRef(0);
+  const { state, search, reset } = useDebouncedSearch<SearchGroup[]>((value) =>
+    searchAction({ query: value }),
+  );
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -57,22 +52,9 @@ export function GlobalSearch() {
 
   const onQueryChange = (value: string) => {
     setQuery(value);
-    clearTimeout(timer.current);
-    // 入力中に届いた古い検索結果で上書きしないための通し番号
-    const request = ++latestRequest.current;
-    const trimmed = value.trim();
-    if (!trimmed) {
-      setState({ status: "idle" });
-      return;
-    }
-    setState({ status: "loading" });
-    timer.current = setTimeout(async () => {
-      const result = await searchAction({ query: trimmed.slice(0, 50) }).catch(() => null);
-      if (request !== latestRequest.current) return;
-      if (!result) setState({ status: "error", message: "検索できませんでした。" });
-      else if (!result.ok) setState({ status: "error", message: result.error });
-      else setState({ status: "done", groups: result.data });
-    }, DEBOUNCE_MS);
+    const trimmed = value.trim().slice(0, 50);
+    if (trimmed) search(trimmed);
+    else reset();
   };
 
   const onOpenChange = (next: boolean) => {
@@ -114,7 +96,7 @@ export function GlobalSearch() {
               </p>
             )}
             {state.status === "done" &&
-              state.groups.map((group) => (
+              state.data.map((group) => (
                 <CommandGroup key={group.label} heading={group.label}>
                   {group.results.map((result) => (
                     <CommandItem

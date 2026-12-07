@@ -5,10 +5,14 @@ import type { ActionResult } from "@/lib/action-result";
 import type { Permission } from "@/lib/permissions";
 import { type CurrentUser, getCurrentUser, getRequestOrigin } from "@/server/auth/session";
 import { BusinessError, type ServiceContext } from "@/server/context";
+import { isForeignKeyViolation } from "@/server/db";
 
 type ActionOptions<Schema extends z.ZodType, Result> = {
-  /** null はログイン中の利用者全員に許可する操作(自分の通知・パスワードなど) */
-  permission: Permission | null;
+  /**
+   * 必要な権限。配列の場合は、いずれか 1 つがあればよい(複数の画面で使う選択肢の検索など)。
+   * null はログイン中の利用者全員に許可する操作(自分の通知・パスワードなど)
+   */
+  permission: Permission | readonly Permission[] | null;
   schema: Schema;
   /** 仮パスワードの変更操作だけ true にする */
   allowTemporaryPassword?: boolean;
@@ -17,6 +21,10 @@ type ActionOptions<Schema extends z.ZodType, Result> = {
     input: z.output<Schema>,
   ) => Promise<Result>;
 };
+
+function hasAny(user: CurrentUser, required: Permission | readonly Permission[]): boolean {
+  return [required].flat().some((permission) => user.permissions.has(permission));
+}
 
 /**
  * 更新系サーバーアクションの共通入口。
@@ -34,7 +42,7 @@ export function authorizedAction<Schema extends z.ZodType, Result>(
       if (user.mustChangePassword && !options.allowTemporaryPassword) {
         return { ok: false, error: "先にパスワードを変更してください。" };
       }
-      if (options.permission && !user.permissions.has(options.permission)) {
+      if (options.permission && !hasAny(user, options.permission)) {
         return { ok: false, error: "この操作を行う権限がありません。" };
       }
 
@@ -53,6 +61,13 @@ export function authorizedAction<Schema extends z.ZodType, Result>(
       unstable_rethrow(error);
       if (error instanceof BusinessError) {
         return { ok: false, error: error.message, fieldErrors: error.fieldErrors };
+      }
+      // 選択肢を表示してから保存するまでの間に、参照先が削除された場合
+      if (isForeignKeyViolation(error)) {
+        return {
+          ok: false,
+          error: "選択したデータが見つかりません。削除された可能性があるため、選び直してください。",
+        };
       }
       console.error("サーバーアクションで予期しないエラーが発生しました", error);
       return {

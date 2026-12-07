@@ -22,6 +22,7 @@ Next.js(App Router)の単一アプリケーションと PostgreSQL で構成し�
 | `queries.ts` | 参照。呼び出し側で権限を確認してから使う |
 | `service.ts` | 更新と業務ルール。トランザクションと監査ログを含む |
 | `actions.ts` | 画面から呼ぶサーバーアクション。`authorizedAction` で `service.ts` を包む |
+| `columns.ts` | 項目の表示名と値の取り出し方。CSV 出力と監査ログの変更内容に同じ定義を使う |
 
 `service.ts` は画面に依存しないため、初期データの登録やテストからも同じ業務ルールを通ります。
 
@@ -57,15 +58,44 @@ Next.js(App Router)の単一アプリケーションと PostgreSQL で構成し�
 - 権限はリクエストごとに DB から読むため、変更は次の操作から反映されます。
 - メニューの表示制御は使いやすさのためのもので、保護は画面(`requirePermission`)、アクション(`authorizedAction`)、CSV 出力(`authorizedRoute`)のそれぞれで行います。
 
+- 単価と原価は、参照権限に加えて編集や原価などの権限がある場合だけ表示します。判定は `src/features/items/access.ts` にまとめ、サーバー側で値を取り除くため、ブラウザには送られません。
+
+## マスタの共通ルール
+
+得意先、仕入先、製品、材料、社員は、同じ規則と部品で作っています。
+
+- コードは空欄なら自動で採番します。手入力で使用済みの番号は飛ばします。登録後は変更できません。
+- 編集中にほかの利用者が更新していた場合は、上書きせずに再読み込みを求めます(`version` 列で判定)。
+- 使わなくなったものは「停止」にします。停止すると新しい登録の選択肢に出なくなり、過去のデータからは参照できます。
+- 削除は、ほかのデータから使われていない場合だけ行えます。判定は DB の外部キー制約で行います。
+- 社員は停止の代わりに「退職処理」を使います。ログインアカウントも同時に利用停止になります。システム管理者である社員の退職処理は、システム管理者だけが行えます。
+- 部品構成は多階層にでき、半製品をほかの製品の部材にできます。構成をたどると自分自身に戻る登録は拒否します。
+- 必要数は「数量 ×(1 + ロス率)」で計算します。
+
+共通の部品は次の場所にあります。
+
+| 場所 | 内容 |
+|---|---|
+| `src/lib/fields.ts` | 入力項目の検証。全角やカンマ区切りの入力を受け付けて半角にそろえる |
+| `src/server/masters.ts` | 編集の競合確認、停止・再開・削除 |
+| `src/server/numbering.ts` | 採番 |
+| `src/server/csv-export.ts` | CSV 出力と、出力したことの監査ログ |
+| `src/components/common` | 入力フォーム、検索して選ぶ入力欄、詳細画面の枠 |
+
+## 数値の扱い
+
+金額と数量は、DB では `numeric`、サーバーでは `Prisma.Decimal`、画面との受け渡しでは文字列で扱います。JavaScript の `number` は誤差が出るため使いません(日数などの整数を除く)。
+
 ## 日付とキャッシュ
 
 - 業務日付は日本時間で扱います。サーバーが UTC で動いても日付がずれないよう、変換は `src/lib/format.ts` に集約しています。
+- 入社日のように時刻を持たない日付は `date` 型で保存し、`fromIsoDate` と `toIsoDate` で変換します。
 - 利用者ごとの最新データを表示するため、Next.js の Cache Components は無効にし、常にリクエスト時に描画します。
 
 ## モジュールの追加手順
 
 1. `prisma/schema.prisma` にテーブルを追加し、`npm run db:migrate` でマイグレーションを作る。
-2. `src/features/<機能>` に `schema.ts`、`queries.ts`、`service.ts`、`actions.ts` を作る。
+2. `src/features/<機能>` に `schema.ts`、`queries.ts`、`service.ts`、`actions.ts` を作る。CSV 出力がある場合は `columns.ts` も作る。
 3. `src/lib/audit.ts` の `AUDIT_ENTITIES` に監査対象を追加する。
 4. `src/app/(app)` に画面を作り、先頭で `requirePermission` を呼ぶ。
 5. `src/lib/navigation.ts` の該当項目から `upcoming` を外す。

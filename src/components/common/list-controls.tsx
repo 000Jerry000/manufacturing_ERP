@@ -13,7 +13,7 @@ type ListState = Record<string, string | number>;
 export function listHref(pathname: string, state: ListState, changes: ListState = {}): string {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries({ ...state, ...changes })) {
-    if (value !== "" && value !== "ALL" && value !== "all") query.set(key, String(value));
+    if (value !== "") query.set(key, String(value));
   }
   const text = query.toString();
   return text ? `${pathname}?${text}` : pathname;

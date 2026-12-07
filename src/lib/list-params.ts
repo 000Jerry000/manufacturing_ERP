@@ -19,6 +19,8 @@ export const listParams = {
       .default(PAGE_SIZES[0]),
   ),
   date: z.preprocess(first, z.iso.date().or(z.literal("")).catch("").default("")),
+  /** 関連データの ID。「ALL」は絞り込みなし */
+  id: z.preprocess(first, z.uuid().or(z.literal("ALL")).catch("ALL").default("ALL")),
   direction: (fallback: "asc" | "desc") =>
     z.preprocess(first, z.enum(["asc", "desc"]).catch(fallback).default(fallback)),
   choice: <const T extends readonly [string, ...string[]]>(values: T, fallback: T[number]) =>

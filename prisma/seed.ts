@@ -4,12 +4,13 @@
  *   npm run db:seed
  */
 import "dotenv/config";
-import { createUser } from "@/features/users/service";
+import { createUser, updateUser } from "@/features/users/service";
 import { DEMO_ACCOUNTS } from "@/lib/demo-accounts";
 import { newPasswordSchema } from "@/lib/password-policy";
 import { ROLE_CODES, ROLE_DEFAULTS, withRequiredViews } from "@/lib/permissions";
 import { SYSTEM_CONTEXT } from "@/server/context";
 import { db } from "@/server/db";
+import { seedMasters } from "./seed/masters";
 
 async function seedRoles() {
   for (const [index, code] of ROLE_CODES.entries()) {
@@ -60,21 +61,47 @@ async function seedUsers() {
     throw new Error(`DEMO_USER_PASSWORD を設定してください。${password.error.issues[0]?.message}`);
   }
   for (const account of DEMO_ACCOUNTS) {
-    if (await db.user.findUnique({ where: { email: account.email } })) continue;
-    await createUser(
-      SYSTEM_CONTEXT,
-      { ...account, roleCodes: [...account.roleCodes] },
-      { password: password.data },
-    );
+    const employee = await db.employee.findFirst({
+      where: { email: account.email, retirementDate: null, user: null },
+    });
+    const existing = await db.user.findUnique({
+      where: { email: account.email },
+      include: { roles: { include: { role: true } } },
+    });
+    if (!existing) {
+      await createUser(
+        SYSTEM_CONTEXT,
+        { ...account, roleCodes: [...account.roleCodes], employeeId: employee?.id ?? null },
+        { password: password.data },
+      );
+    } else if (employee && !existing.employeeId) {
+      // 社員マスタができる前に登録した利用者には、社員だけをひも付ける
+      await updateUser(SYSTEM_CONTEXT, existing.id, {
+        name: existing.name,
+        nameKana: existing.nameKana,
+        email: existing.email,
+        roleCodes: existing.roles.map(({ role }) => role.code),
+        employeeId: employee.id,
+      });
+    }
   }
 }
 
 async function main() {
   await seedRoles();
   await seedCompany();
+  await seedMasters();
   await seedUsers();
-  const [roles, users] = await Promise.all([db.role.count(), db.user.count()]);
-  console.log(`初期データを登録しました(ロール ${roles} 件、利用者 ${users} 件)`);
+  const counts = {
+    利用者: await db.user.count(),
+    社員: await db.employee.count(),
+    得意先: await db.customer.count(),
+    仕入先: await db.supplier.count(),
+    製品: await db.product.count(),
+    材料: await db.material.count(),
+  };
+  const summary = Object.entries(counts).map(([label, count]) => `${label} ${count} 件`);
+  console.log(`初期データを登録しました(${summary.join("、")})`);
 }
 
 main()

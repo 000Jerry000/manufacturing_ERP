@@ -1,6 +1,7 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import type { UserListParams } from "@/features/users/schema";
+import { toKatakana } from "@/lib/search-text";
 import { db } from "@/server/db";
 
 /** 呼び出し側の画面・Route Handler で users.view を確認してから使うこと */
@@ -14,6 +15,9 @@ const userListSelect = {
   mustChangePassword: true,
   lastLoginAt: true,
   createdAt: true,
+  employee: {
+    select: { id: true, code: true, name: true, department: { select: { name: true } } },
+  },
   roles: {
     orderBy: { role: { sortOrder: "asc" } },
     select: { role: { select: { code: true, name: true } } },
@@ -27,7 +31,7 @@ function whereOf({ q, role, status }: UserListParams): Prisma.UserWhereInput {
     ...(q && {
       OR: [
         { name: { contains: q, mode: "insensitive" } },
-        { nameKana: { contains: q } },
+        { nameKana: { contains: toKatakana(q) } },
         { email: { contains: q, mode: "insensitive" } },
       ],
     }),

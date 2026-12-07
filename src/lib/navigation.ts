@@ -73,17 +73,17 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     label: "人事・勤怠",
     items: [
       { label: "勤怠", href: "/attendance", permission: "attendance.view", upcoming: true },
-      { label: "社員", href: "/employees", permission: "employees.view", upcoming: true },
+      { label: "社員", href: "/employees", permission: "employees.view" },
     ],
   },
   {
     key: "masters",
     label: "マスタ管理",
     items: [
-      { label: "得意先", href: "/customers", permission: "customers.view", upcoming: true },
-      { label: "仕入先", href: "/suppliers", permission: "suppliers.view", upcoming: true },
-      { label: "製品", href: "/products", permission: "products.view", upcoming: true },
-      { label: "材料", href: "/materials", permission: "materials.view", upcoming: true },
+      { label: "得意先", href: "/customers", permission: "customers.view" },
+      { label: "仕入先", href: "/suppliers", permission: "suppliers.view" },
+      { label: "製品", href: "/products", permission: "products.view" },
+      { label: "材料", href: "/materials", permission: "materials.view" },
     ],
   },
   {

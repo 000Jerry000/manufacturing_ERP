@@ -43,6 +43,25 @@ export const formatLongDate = (value: Date) => longDateFormat.format(value);
 
 export const formatCount = (value: number) => numberFormat.format(value);
 
+/** 桁区切りを付ける。小数の誤差を避けるため、数値型には変換しない */
+export function formatDecimal(value: { toString(): string }): string {
+  const [integer = "0", fraction] = value.toString().split(".");
+  const grouped = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return fraction ? `${grouped}.${fraction}` : grouped;
+}
+
+/** 1,200円 */
+export const formatYen = (value: { toString(): string }) => `${formatDecimal(value)}円`;
+
+/** DB の DATE 型(UTC 0 時の Date で届く)を「YYYY-MM-DD」にする */
+export const toIsoDate = (value: Date) => value.toISOString().slice(0, 10);
+
+/** 「YYYY-MM-DD」を DATE 型の列に保存する値にする */
+export const fromIsoDate = (isoDate: string) => new Date(`${isoDate}T00:00:00Z`);
+
+/** DATE 型の値を「2026/12/07」で表示する */
+export const formatDate = (value: Date) => toIsoDate(value).replaceAll("-", "/");
+
 /** 「YYYY-MM-DD」(日本時間)の 0 時を返す */
 export function startOfBusinessDay(isoDate: string): Date {
   return new Date(`${isoDate}T00:00:00+09:00`);

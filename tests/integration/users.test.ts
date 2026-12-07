@@ -14,6 +14,7 @@ const input = (overrides: Partial<UserInput> = {}): UserInput => ({
   name: "試験 太郎",
   nameKana: "シケン タロウ",
   email: `test-${Date.now()}-${sequence++}@arctech.example`,
+  employeeId: null,
   roleCodes: ["SALES"],
   ...overrides,
 });

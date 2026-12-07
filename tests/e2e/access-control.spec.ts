@@ -6,6 +6,17 @@ import { DEMO_PASSWORD } from "../support/test-env";
 import { login, submitLogin } from "./helpers";
 
 const SCREENS = [
+  { path: "/customers", title: "得意先", permission: "customers.view" },
+  { path: "/customers/new", title: "得意先の登録", permission: "customers.edit" },
+  { path: "/suppliers", title: "仕入先", permission: "suppliers.view" },
+  { path: "/suppliers/new", title: "仕入先の登録", permission: "suppliers.edit" },
+  { path: "/products", title: "製品", permission: "products.view" },
+  { path: "/products/new", title: "製品の登録", permission: "products.edit" },
+  { path: "/materials", title: "材料", permission: "materials.view" },
+  { path: "/materials/new", title: "材料の登録", permission: "materials.edit" },
+  { path: "/employees", title: "社員", permission: "employees.view" },
+  { path: "/employees/new", title: "社員の登録", permission: "employees.edit" },
+  { path: "/employees/departments", title: "部署の設定", permission: "employees.edit" },
   { path: "/users", title: "利用者", permission: "users.view" },
   { path: "/users/new", title: "利用者の登録", permission: "users.edit" },
   { path: "/roles", title: "ロール・権限", permission: "roles.view" },
@@ -36,8 +47,10 @@ for (const account of DEMO_ACCOUNTS) {
       );
     }
 
-    const csv = await page.request.get("/users/export");
-    expect(csv.status()).toBe(permissions.has("users.view") ? 200 : 403);
+    for (const name of ["customers", "suppliers", "products", "materials", "employees", "users"] as const) {
+      const csv = await page.request.get(`/${name}/export`);
+      expect(csv.status(), name).toBe(permissions.has(`${name}.view`) ? 200 : 403);
+    }
   });
 }
 
@@ -45,6 +58,7 @@ test("未ログインでは画面もデータも取得できない", async ({ pa
   await page.goto("/users");
   await expect(page).toHaveURL("/login");
   expect((await request.get("/users/export")).status()).toBe(401);
+  expect((await request.get("/customers/export")).status()).toBe(401);
   expect((await request.get("/audit-logs/export")).status()).toBe(401);
 });
 

@@ -1,0 +1,147 @@
+import { z } from "zod";
+
+/**
+ * 入力項目の共通定義。画面とサーバーの両方で使う。
+ * 全角の英数字やカンマ区切りで入力されても受け付け、保存前に半角へそろえる。
+ */
+const toHalfWidth = (value: string) => value.normalize("NFKC").trim();
+
+export const optionalText = (max: number) =>
+  z.string().trim().max(max, `${max}文字以内で入力してください`);
+
+export const requiredText = (label: string, max: number) =>
+  optionalText(max).min(1, `${label}を入力してください`);
+
+export const kanaText = (label: string, max = 100) =>
+  z
+    .string()
+    .transform(toHalfWidth)
+    .pipe(
+      requiredText(label, max).regex(
+        /^[ァ-ヶー・0-9A-Za-z&().\-\s]+$/,
+        "カタカナで入力してください",
+      ),
+    );
+
+export const optionalPhone = z
+  .string()
+  .transform(toHalfWidth)
+  .pipe(z.string().regex(/^(0\d{1,4}-\d{1,4}-\d{3,4})?$/, "「03-1234-5678」のように入力してください"));
+
+export const requiredPhone = optionalPhone.pipe(z.string().min(1, "電話番号を入力してください"));
+
+export const postalCode = z
+  .string()
+  .transform(toHalfWidth)
+  .pipe(z.string().regex(/^\d{3}-\d{4}$/, "「123-4567」の形式で入力してください"));
+
+export const optionalEmail = z
+  .string()
+  .transform((value) => toHalfWidth(value).toLowerCase())
+  .pipe(z.union([z.literal(""), z.email("メールアドレスの形式で入力してください").max(254)]));
+
+/** 適格請求書発行事業者の登録番号 */
+export const registrationNumberPattern = /^T\d{13}$/;
+export const REGISTRATION_NUMBER_MESSAGE = "「T」と13桁の数字で入力してください";
+
+/** 空欄なら null にする登録番号 */
+export const optionalRegistrationNumber = z
+  .string()
+  .transform((value) => toHalfWidth(value).toUpperCase())
+  .pipe(z.union([z.literal(""), z.string().regex(registrationNumberPattern, REGISTRATION_NUMBER_MESSAGE)]))
+  .transform((value) => value || null);
+
+/** マスタのコード。空欄は自動採番を表す */
+export const masterCode = (max: number) =>
+  z
+    .string()
+    .transform((value) => toHalfWidth(value).toUpperCase())
+    .pipe(
+      z
+        .string()
+        .max(max, `${max}文字以内で入力してください`)
+        .regex(/^([A-Z0-9][A-Z0-9._-]*)?$/, "英数字と「-」「.」「_」で入力してください"),
+    );
+
+export const CODE_HINT = "空欄にすると自動で採番します。登録後は変更できません";
+
+type DecimalOptions = { label: string; integerDigits: number; scale: number };
+
+/** 小数の誤差を避けるため、数値型に変換せず文字列のまま扱う。余分な 0 は取り除く */
+function canonicalDecimal(value: string): string {
+  const [integer = "0", fraction = ""] = value.split(".");
+  const head = integer.replace(/^0+(?=\d)/, "");
+  const tail = fraction.replace(/0+$/, "");
+  return tail ? `${head}.${tail}` : head;
+}
+
+const decimalText = z.string().transform((value) => toHalfWidth(value).replaceAll(",", ""));
+
+function decimalPattern({ integerDigits, scale }: DecimalOptions) {
+  const fraction = scale > 0 ? `(\\.\\d{1,${scale}})?` : "";
+  return new RegExp(`^\\d{1,${integerDigits}}${fraction}$`);
+}
+
+const decimalMessage = ({ integerDigits, scale }: DecimalOptions) =>
+  scale > 0
+    ? `0以上の数値で入力してください(整数${integerDigits}桁、小数${scale}桁まで)`
+    : `0以上の整数で入力してください(${integerDigits}桁まで)`;
+
+/** 0 以上の数値。結果は「1200.5」のような文字列 */
+export const decimal = (options: DecimalOptions) =>
+  decimalText
+    .pipe(
+      z
+        .string()
+        .min(1, `${options.label}を入力してください`)
+        .regex(decimalPattern(options), decimalMessage(options)),
+    )
+    .transform(canonicalDecimal);
+
+/** 0 より大きい数値 */
+export const positiveDecimal = (options: DecimalOptions) =>
+  decimal(options).pipe(z.string().regex(/[1-9]/, "0より大きい数値を入力してください"));
+
+/** 空欄なら null にする数値 */
+export const optionalDecimal = (options: DecimalOptions) =>
+  decimalText
+    .pipe(z.union([z.literal(""), z.string().regex(decimalPattern(options), decimalMessage(options))]))
+    .transform((value) => (value ? canonicalDecimal(value) : null));
+
+/** 0 以上の整数(日数など)。画面では文字列、保存時は数値 */
+export const integer = (label: string, max: number) =>
+  z
+    .string()
+    .transform(toHalfWidth)
+    .pipe(
+      z
+        .string()
+        .min(1, `${label}を入力してください`)
+        .regex(/^\d{1,6}$/, "0以上の整数で入力してください"),
+    )
+    .transform(Number)
+    .pipe(z.number().max(max, `${max}以下で入力してください`));
+
+export const requiredDate = (label: string) => z.iso.date(`${label}を入力してください`);
+
+/** 未選択("")を null にする参照先の ID */
+export const optionalId = z
+  .union([z.literal(""), z.uuid()])
+  .transform((value) => value || null);
+
+export const requiredId = (label: string) => z.uuid(`${label}を選択してください`);
+
+/** 更新時に、どの時点の内容を編集したかを一緒に送る */
+export const versionedInput = <T extends z.ZodType>(values: T) =>
+  z.object({ id: z.uuid(), version: z.number().int().positive(), values });
+
+export const idInput = z.object({ id: z.uuid() });
+
+export const setActiveInput = idInput.extend({ isActive: z.boolean() });
+
+/** 表示名の定義({ 値: 表示名 })から、選択肢と Zod の列挙を作る */
+export const optionsOf = <K extends string>(labels: Record<K, string>) =>
+  (Object.entries(labels) as [K, string][]).map(([value, label]) => ({ value, label }));
+
+export const enumOf = <K extends string>(labels: Record<K, string>, label: string) =>
+  z.enum(Object.keys(labels) as [K, ...K[]], `${label}を選択してください`);

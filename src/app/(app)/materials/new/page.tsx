@@ -1,0 +1,34 @@
+import type { Metadata } from "next";
+import { PageHeader } from "@/components/common/page-header";
+import { MaterialForm } from "@/features/materials/material-form";
+import { requirePermission } from "@/server/auth/session";
+
+export const metadata: Metadata = { title: "材料の登録" };
+
+export default async function NewMaterialPage() {
+  await requirePermission("materials.edit");
+  return (
+    <>
+      <PageHeader
+        title="材料の登録"
+        trail={[{ label: "マスタ管理" }, { label: "材料", href: "/materials" }]}
+      />
+      <MaterialForm
+        defaultValues={{
+          code: "",
+          name: "",
+          category: "STEEL",
+          grade: "",
+          dimensions: "",
+          unit: "kg",
+          standardCost: "0",
+          orderLot: "1",
+          defaultSupplierId: "",
+          leadTimeDays: "7",
+          safetyStock: "0",
+          notes: "",
+        }}
+      />
+    </>
+  );
+}

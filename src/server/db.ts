@@ -18,6 +18,11 @@ if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = db;
 /** トランザクション内外のどちらでも受け取れるクライアント */
 export type DbClient = PrismaClient | Prisma.TransactionClient;
 
+/** 参照されているデータを削除しようとした場合など */
+export function isForeignKeyViolation(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003";
+}
+
 export function isUniqueViolation(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
 }
