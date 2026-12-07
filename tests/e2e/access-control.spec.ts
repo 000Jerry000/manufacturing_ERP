@@ -1,0 +1,68 @@
+import { expect, test } from "@playwright/test";
+import { DEMO_ACCOUNTS } from "../../src/lib/demo-accounts";
+import { visibleNavigation } from "../../src/lib/navigation";
+import { ALL_PERMISSIONS, ROLE_DEFAULTS, withRequiredViews } from "../../src/lib/permissions";
+import { DEMO_PASSWORD } from "../support/test-env";
+import { login, submitLogin } from "./helpers";
+
+const SCREENS = [
+  { path: "/users", title: "利用者", permission: "users.view" },
+  { path: "/users/new", title: "利用者の登録", permission: "users.edit" },
+  { path: "/roles", title: "ロール・権限", permission: "roles.view" },
+  { path: "/settings", title: "自社情報", permission: "settings.view" },
+  { path: "/audit-logs", title: "監査ログ", permission: "auditLogs.view" },
+] as const;
+
+for (const account of DEMO_ACCOUNTS) {
+  const role = account.roleCodes[0];
+  const permissions = new Set(
+    role === "ADMIN" ? ALL_PERMISSIONS : withRequiredViews(ROLE_DEFAULTS[role].permissions),
+  );
+
+  test(`${ROLE_DEFAULTS[role].name}: 権限のあるメニューと画面だけを利用できる`, async ({ page }) => {
+    await login(page, account.email, DEMO_PASSWORD);
+
+    const menu = page.getByRole("navigation", { name: "メインメニュー" });
+    const expected = visibleNavigation(permissions).flatMap((g) => g.items.map((item) => item.label));
+    const shown = await menu.getByRole("listitem").allInnerTexts();
+    expect(shown.map((text) => text.replace("準備中", "").trim())).toEqual(expected);
+
+    for (const screen of SCREENS) {
+      const allowed = permissions.has(screen.permission);
+      const response = await page.goto(screen.path);
+      expect(response?.status(), screen.path).toBe(allowed ? 200 : 403);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+        allowed ? screen.title : "この画面を表示する権限がありません",
+      );
+    }
+
+    const csv = await page.request.get("/users/export");
+    expect(csv.status()).toBe(permissions.has("users.view") ? 200 : 403);
+  });
+}
+
+test("未ログインでは画面もデータも取得できない", async ({ page, request }) => {
+  await page.goto("/users");
+  await expect(page).toHaveURL("/login");
+  expect((await request.get("/users/export")).status()).toBe(401);
+  expect((await request.get("/audit-logs/export")).status()).toBe(401);
+});
+
+test("ログイン以外の認証 API は公開しない", async ({ request }) => {
+  for (const path of ["sign-up/email", "update-user", "change-password", "request-password-reset"]) {
+    const response = await request.post(`/api/auth/${path}`, {
+      data: { name: "x", email: "x@arctech.example", password: "Password-12345" },
+    });
+    expect(response.status(), path).toBe(404);
+  }
+  expect((await request.get("/api/auth/get-session")).status()).toBe(405);
+});
+
+test("誤ったパスワードではログインできず、監査ログに残る", async ({ page }) => {
+  await submitLogin(page, "sales@arctech.example", "wrong-password-1");
+  await expect(page.getByRole("alert").filter({ hasText: "正しくありません" })).toBeVisible();
+
+  await login(page, "admin@arctech.example", DEMO_PASSWORD);
+  await page.goto("/audit-logs?action=LOGIN_FAILED");
+  await expect(page.getByRole("cell", { name: "ログインに失敗しました(sales@arctech.example)" })).toBeVisible();
+});

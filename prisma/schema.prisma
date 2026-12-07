@@ -1,0 +1,245 @@
+// 製造業向け基幹システム Manufacturing ERP Pro
+// 方針: 主キーは UUIDv7、DB 側の名前は snake_case、日時は timestamptz で保持する。
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================================
+// 利用者・認証(Better Auth が user / session / account / verification / rateLimit を参照)
+// ============================================================
+
+model User {
+  id                 String    @id @default(uuid(7)) @db.Uuid
+  name               String    @db.VarChar(100)
+  nameKana           String    @default("") @map("name_kana") @db.VarChar(100)
+  /// ログイン ID を兼ねる。常に小文字(CHECK 制約あり)
+  email              String    @unique @db.VarChar(254)
+  emailVerified      Boolean   @default(false) @map("email_verified")
+  image              String?
+  /// false = 利用停止。監査ログから参照されるため利用者は物理削除しない
+  isActive           Boolean   @default(true) @map("is_active")
+  /// 管理者が発行した仮パスワードのままなら true
+  mustChangePassword Boolean   @default(false) @map("must_change_password")
+  lastLoginAt        DateTime? @map("last_login_at") @db.Timestamptz(3)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  sessions      Session[]
+  accounts      Account[]
+  roles         UserRole[]
+  auditLogs     AuditLog[]
+  notifications Notification[]
+
+  @@index([isActive, nameKana])
+  @@map("users")
+}
+
+model Session {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  token     String   @unique
+  userId    String   @map("user_id") @db.Uuid
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  ipAddress String?  @map("ip_address")
+  userAgent String?  @map("user_agent")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+/// 認証手段。パスワード(ハッシュ値)は利用者本体と分けてここに保持する
+model Account {
+  id                    String    @id @default(uuid(7)) @db.Uuid
+  accountId             String    @map("account_id")
+  providerId            String    @map("provider_id")
+  userId                String    @map("user_id") @db.Uuid
+  accessToken           String?   @map("access_token")
+  refreshToken          String?   @map("refresh_token")
+  idToken               String?   @map("id_token")
+  accessTokenExpiresAt  DateTime? @map("access_token_expires_at") @db.Timestamptz(3)
+  refreshTokenExpiresAt DateTime? @map("refresh_token_expires_at") @db.Timestamptz(3)
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+  @@map("accounts")
+}
+
+model Verification {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  identifier String
+  value      String
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([identifier])
+  @@map("verifications")
+}
+
+/// ログイン試行回数の制限。サーバーレス環境でも効くよう DB に保持する
+model RateLimit {
+  id          String @id @default(uuid(7)) @db.Uuid
+  key         String @unique
+  count       Int
+  lastRequest BigInt @map("last_request")
+
+  @@map("rate_limits")
+}
+
+// ============================================================
+// ロール・権限
+// ============================================================
+
+enum RoleCode {
+  ADMIN
+  MANAGEMENT
+  SALES
+  PRODUCTION_MANAGER
+  PRODUCTION_WORKER
+  PURCHASING
+  ACCOUNTING
+  WAREHOUSE
+  HR
+}
+
+model Role {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  code        RoleCode @unique
+  name        String   @unique @db.VarChar(50)
+  description String   @default("") @db.VarChar(200)
+  sortOrder   Int      @map("sort_order")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  permissions RolePermission[]
+  users       UserRole[]
+
+  @@map("roles")
+}
+
+/// 権限の一覧はコード側(src/lib/permissions.ts)で定義し、付与状況だけを保持する。
+/// システム管理者は常に全権限を持つため、行を持たない。
+model RolePermission {
+  roleId     String   @map("role_id") @db.Uuid
+  permission String   @db.VarChar(60)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permission])
+  @@map("role_permissions")
+}
+
+model UserRole {
+  userId    String   @map("user_id") @db.Uuid
+  roleId    String   @map("role_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@id([userId, roleId])
+  @@index([roleId])
+  @@map("user_roles")
+}
+
+// ============================================================
+// 監査ログ・通知・システム設定
+// ============================================================
+
+enum AuditAction {
+  LOGIN
+  LOGIN_FAILED
+  LOGOUT
+  CREATE
+  UPDATE
+  DELETE
+  STATUS_CHANGE
+  PERMISSION_CHANGE
+  PASSWORD_CHANGE
+  PASSWORD_RESET
+  EXPORT
+}
+
+/// 追記専用。更新・削除は DB トリガーで拒否する
+model AuditLog {
+  id          String      @id @default(uuid(7)) @db.Uuid
+  occurredAt  DateTime    @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  /// システム処理・ログイン失敗時は NULL
+  actorId     String?     @map("actor_id") @db.Uuid
+  /// 操作時点の氏名。改姓などで変わっても当時の表示を残す
+  actorName   String      @map("actor_name") @db.VarChar(254)
+  action      AuditAction
+  /// 対象の種類(src/lib/audit.ts の AUDIT_ENTITIES)
+  entityType  String      @map("entity_type") @db.VarChar(50)
+  entityId    String?     @map("entity_id") @db.VarChar(64)
+  entityLabel String      @default("") @map("entity_label") @db.VarChar(254)
+  summary     String      @db.VarChar(500)
+  /// 変更項目のみ。{ 項目: { before, after } }
+  changes     Json?
+  ipAddress   String?     @map("ip_address") @db.VarChar(64)
+  userAgent   String?     @map("user_agent") @db.VarChar(500)
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([occurredAt(sort: Desc)])
+  @@index([actorId, occurredAt(sort: Desc)])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}
+
+model Notification {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  title     String    @db.VarChar(100)
+  body      String    @default("") @db.VarChar(500)
+  href      String?   @db.VarChar(200)
+  readAt    DateTime? @map("read_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("notifications")
+}
+
+/// 自社情報。常に id = 1 の 1 行だけを持つ(CHECK 制約あり)
+model CompanySetting {
+  id                        Int      @id @default(1)
+  name                      String   @db.VarChar(100)
+  nameKana                  String   @default("") @map("name_kana") @db.VarChar(100)
+  representative            String   @default("") @db.VarChar(100)
+  postalCode                String   @map("postal_code") @db.VarChar(8)
+  address                   String   @db.VarChar(200)
+  phone                     String   @db.VarChar(20)
+  fax                       String   @default("") @db.VarChar(20)
+  email                     String   @default("") @db.VarChar(254)
+  /// 適格請求書発行事業者の登録番号(T + 13 桁)
+  invoiceRegistrationNumber String   @map("invoice_registration_number") @db.VarChar(14)
+  bankName                  String   @default("") @map("bank_name") @db.VarChar(50)
+  bankBranch                String   @default("") @map("bank_branch") @db.VarChar(50)
+  bankAccountType           String   @default("普通") @map("bank_account_type") @db.VarChar(10)
+  bankAccountNumber         String   @default("") @map("bank_account_number") @db.VarChar(10)
+  bankAccountHolder         String   @default("") @map("bank_account_holder") @db.VarChar(100)
+  fiscalYearStartMonth      Int      @default(4) @map("fiscal_year_start_month")
+  createdAt                 DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                 DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("company_settings")
+}
