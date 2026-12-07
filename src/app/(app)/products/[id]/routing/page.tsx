@@ -1,19 +1,17 @@
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/common/page-header";
 import { listActiveProcesses } from "@/features/processes/queries";
-import { getProduct } from "@/features/products/queries";
+import { getProduct, listRoutingSteps } from "@/features/products/queries";
 import { RoutingForm } from "@/features/products/routing-form";
-import { listRoutingSteps } from "@/features/products/routing-service";
 import { findByRouteId } from "@/lib/route-params";
 import { requirePermission } from "@/server/auth/session";
-import { db } from "@/server/db";
 
 export const metadata: Metadata = { title: "工程の編集" };
 
 export default async function EditRoutingPage({ params }: PageProps<"/products/[id]/routing">) {
   await requirePermission("products.edit");
   const { item } = await findByRouteId(params, getProduct);
-  const [steps, active] = await Promise.all([listRoutingSteps(db, item.id), listActiveProcesses()]);
+  const [steps, active] = await Promise.all([listRoutingSteps(item.id), listActiveProcesses()]);
   // 使用停止になった工程も、登録済みなら表示を残す
   const processes = [
     ...active,

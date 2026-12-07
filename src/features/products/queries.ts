@@ -1,12 +1,13 @@
 import "server-only";
 import type { ProductListParams } from "@/features/products/schema";
 import type { Prisma } from "@/generated/prisma/client";
-import { db } from "@/server/db";
+import { type DbClient, db } from "@/server/db";
 
 /** 呼び出し側で products.view を確認し、価格は features/items/access.ts に従って表示すること */
 
 export const productInclude = {
   item: true,
+  category: { select: { id: true, code: true, name: true } },
   customer: { select: { id: true, code: true, name: true } },
 } satisfies Prisma.ProductInclude;
 
@@ -28,6 +29,9 @@ export const bomLineInclude = {
 
 export type BomLineRow = Prisma.BomLineGetPayload<{ include: typeof bomLineInclude }>;
 
+const routingStepInclude = { process: true } satisfies Prisma.RoutingStepInclude;
+export type RoutingStepRow = Prisma.RoutingStepGetPayload<{ include: typeof routingStepInclude }>;
+
 function whereOf({ q, category, status }: ProductListParams): Prisma.ProductWhereInput {
   const halfWidth = q.normalize("NFKC");
   return {
@@ -39,7 +43,7 @@ function whereOf({ q, category, status }: ProductListParams): Prisma.ProductWher
         { customer: { name: { contains: q, mode: "insensitive" } } },
       ],
     }),
-    ...(category !== "ALL" && { category }),
+    ...(category !== "ALL" && { category: { code: category } }),
     ...(status !== "all" && { item: { isActive: status === "active" } }),
   };
 }
@@ -76,24 +80,44 @@ export async function getProduct(id: string) {
   return db.product.findUnique({ where: { itemId: id }, include: productInclude });
 }
 
-export async function listBomLines(productId: string): Promise<BomLineRow[]> {
-  return db.bomLine.findMany({
-    where: { productId },
-    orderBy: { lineNumber: "asc" },
-    include: bomLineInclude,
+/** 使用中の部品構成。構成を登録していない製品では null */
+export async function getCurrentBom(tx: DbClient, productId: string) {
+  return tx.bom.findFirst({
+    where: { productId, isCurrent: true },
+    include: { lines: { orderBy: { lineNumber: "asc" }, include: bomLineInclude } },
   });
 }
 
+export async function listBomLines(productId: string): Promise<BomLineRow[]> {
+  return (await getCurrentBom(db, productId))?.lines ?? [];
+}
+
+/** 使用中の工程順序。工程を登録していない製品では null */
+export async function getCurrentRouting(tx: DbClient, productId: string) {
+  return tx.routing.findFirst({
+    where: { productId, isCurrent: true },
+    include: { steps: { orderBy: { sequence: "asc" }, include: routingStepInclude } },
+  });
+}
+
+export async function listRoutingSteps(productId: string): Promise<RoutingStepRow[]> {
+  return (await getCurrentRouting(db, productId))?.steps ?? [];
+}
+
+
 /** この品目を構成に含む製品(逆展開) */
 export async function listWhereUsed(itemId: string) {
-  return db.bomLine.findMany({
-    where: { componentItemId: itemId },
-    orderBy: { product: { item: { code: "asc" } } },
+  const lines = await db.bomLine.findMany({
+    where: { componentItemId: itemId, bom: { isCurrent: true } },
+    orderBy: { bom: { product: { item: { code: "asc" } } } },
     select: {
       quantity: true,
-      product: {
-        select: { itemId: true, item: { select: { code: true, name: true, isActive: true } } },
+      bom: {
+        select: {
+          product: { select: { itemId: true, item: { select: { code: true, name: true, isActive: true } } } },
+        },
       },
     },
   });
+  return lines.map(({ quantity, bom }) => ({ quantity, product: bom.product }));
 }

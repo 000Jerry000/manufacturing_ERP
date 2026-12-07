@@ -1,6 +1,5 @@
 import { canViewProductCost, canViewSalesPrice } from "@/features/items/access";
 import type { ProductRow } from "@/features/products/queries";
-import { PRODUCT_CATEGORY_LABELS } from "@/features/products/schema";
 import type { Column } from "@/lib/audit";
 import type { Permission } from "@/lib/permissions";
 
@@ -10,7 +9,7 @@ const COST_COLUMN: Column<ProductRow> = ["標準原価", (row) => row.item.stand
 export const PRODUCT_COLUMNS: readonly Column<ProductRow>[] = [
   ["製品コード", (row) => row.item.code],
   ["品名", (row) => row.item.name],
-  ["区分", (row) => PRODUCT_CATEGORY_LABELS[row.category]],
+  ["区分", (row) => row.category.name],
   ["図番", (row) => row.drawingNumber],
   ["改訂", (row) => row.revision],
   ["得意先", (row) => row.customer?.name ?? ""],

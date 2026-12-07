@@ -1,9 +1,7 @@
 import { z } from "zod";
 import { itemFields, unitPrice } from "@/features/items/schema";
-import type { ProductCategory } from "@/generated/prisma/enums";
 import {
   decimal,
-  enumOf,
   integer,
   masterCode,
   optionalId,
@@ -14,16 +12,9 @@ import {
 } from "@/lib/fields";
 import { listParams } from "@/lib/list-params";
 
-export const PRODUCT_CATEGORY_LABELS: Record<ProductCategory, string> = {
-  PRECISION_PART: "精密部品",
-  SEMI_FINISHED: "半製品",
-  JIG: "治具",
-  UNIT: "ユニット・装置",
-};
-
 const fields = z.object({
   ...itemFields,
-  category: enumOf(PRODUCT_CATEGORY_LABELS, "区分"),
+  categoryId: requiredId("区分"),
   drawingNumber: optionalText(50),
   revision: optionalText(10),
   customerId: optionalId,
@@ -38,11 +29,9 @@ export type ProductFormValues = z.input<typeof createProductSchema>;
 export type CreateProductInput = z.output<typeof createProductSchema>;
 export type ProductInput = z.output<typeof fields>;
 
-const categories = Object.keys(PRODUCT_CATEGORY_LABELS) as ProductCategory[];
-
 export const productListSchema = z.object({
   q: listParams.text,
-  category: listParams.choice(["ALL", ...categories] as ["ALL", ...ProductCategory[]], "ALL"),
+  category: listParams.code,
   status: listParams.choice(["active", "inactive", "all"], "active"),
   sort: listParams.choice(["code", "name", "updatedAt"], "code"),
   dir: listParams.direction("asc"),

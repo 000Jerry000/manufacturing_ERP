@@ -1,4 +1,5 @@
 import "server-only";
+import { assertSelectableCategory } from "@/features/categories/service";
 import { MATERIAL_COLUMNS } from "@/features/materials/columns";
 import { materialInclude } from "@/features/materials/queries";
 import type { CreateMaterialInput, MaterialInput } from "@/features/materials/schema";
@@ -11,11 +12,11 @@ import { rethrowDuplicateCode } from "@/server/masters";
 import { nextMasterCode } from "@/server/numbering";
 
 function splitInput(input: MaterialInput) {
-  const { category, grade, dimensions, orderLot, defaultSupplierId, ...common } = input;
+  const { categoryId, grade, dimensions, orderLot, defaultSupplierId, ...common } = input;
   const { name, unit, standardCost, safetyStock, leadTimeDays, notes } = common;
   return {
     item: { name, unit, standardCost, safetyStock, leadTimeDays, notes },
-    material: { category, grade, dimensions, orderLot, defaultSupplierId },
+    material: { categoryId, grade, dimensions, orderLot, defaultSupplierId },
   };
 }
 
@@ -30,6 +31,7 @@ export async function createMaterial(context: ServiceContext, input: CreateMater
           digits: 5,
           isTaken: async (value) => (await tx.item.count({ where: { code: value } })) > 0,
         }));
+      assertSelectableCategory(await tx.materialCategory.findUnique({ where: { id: input.categoryId } }));
       const data = splitInput(input);
       const item = await tx.item.create({ data: { ...data.item, type: "MATERIAL", code } });
       const row = await tx.material.create({
@@ -61,6 +63,10 @@ export async function updateMaterial(
       where: { itemId: id },
       include: materialInclude,
     });
+    assertSelectableCategory(
+      await tx.materialCategory.findUnique({ where: { id: input.categoryId } }),
+      before.categoryId,
+    );
     const data = splitInput(input);
     await tx.item.update({ where: { id }, data: { ...data.item, version: { increment: 1 } } });
     const after = await tx.material.update({

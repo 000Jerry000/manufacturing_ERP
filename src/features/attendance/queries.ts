@@ -8,6 +8,7 @@ import {
 import type { AttendanceListParams } from "@/features/attendance/schema";
 import { loadCalendar } from "@/features/calendar/service";
 import type { Prisma } from "@/generated/prisma/client";
+import type { LeaveRequestStatus } from "@/generated/prisma/enums";
 import { businessToday, fromIsoDate, toIsoDate } from "@/lib/format";
 import { codeNameKanaFilter } from "@/lib/search-text";
 import { type WorkCalendar, addCalendarDays, datesBetween, monthRange } from "@/lib/work-calendar";
@@ -162,3 +163,30 @@ export async function getClockState(employeeId: string, now = new Date()) {
 }
 
 export type ClockState = Awaited<ReturnType<typeof getClockState>>;
+
+const leaveInclude = {
+  employee: { select: { id: true, code: true, name: true } },
+  requestedBy: { select: { name: true } },
+  approvedBy: { select: { name: true } },
+} satisfies Prisma.LeaveRequestInclude;
+
+export type LeaveRequestRow = Prisma.LeaveRequestGetPayload<{ include: typeof leaveInclude }>;
+
+/** 月の一部でも含む休暇の申請。開始日の順に返す */
+export async function listLeaveRequests(params: {
+  month: string;
+  employeeId?: string;
+  status?: LeaveRequestStatus;
+}): Promise<LeaveRequestRow[]> {
+  const { from, to } = monthRange(params.month);
+  return db.leaveRequest.findMany({
+    where: {
+      employeeId: params.employeeId,
+      status: params.status,
+      startDate: { lte: fromIsoDate(to) },
+      endDate: { gte: fromIsoDate(from) },
+    },
+    include: leaveInclude,
+    orderBy: [{ startDate: "asc" }, { employee: { code: "asc" } }, { id: "asc" }],
+  });
+}

@@ -1,4 +1,5 @@
 import "server-only";
+import { cancelProductionCost, confirmProductionCost } from "@/features/costs/service";
 import { INSPECTION_COLUMNS, describeMeasurements, inspectionTarget } from "@/features/inspections/columns";
 import { type InspectionDetail, inspectionInclude } from "@/features/inspections/queries";
 import { INSPECTION_STATUS, INSPECTION_TYPE_LABELS, type InspectionInput, judgeMeasurement } from "@/features/inspections/schema";
@@ -243,6 +244,8 @@ export async function removeInspection(context: ServiceContext, target: Target) 
   await db.$transaction(async (tx) => {
     const row = await findForUpdate(tx, target);
     assertStatus(row.status, ["DRAFT"], "作成中の検査だけ削除できます。");
+    await tx.inspectionMeasurement.deleteMany({ where: { inspectionId: row.id } });
+    await tx.inspectionDefect.deleteMany({ where: { inspectionId: row.id } });
     await tx.inspection.delete({ where: { id: row.id } });
     await writeAudit(tx, context, {
       action: "DELETE",
@@ -427,6 +430,7 @@ async function completeProduction(tx: Prisma.TransactionClient, context: Service
     data: { completedQuantity: passed, completedAt: nowOf(context) },
     details: { 完成数: `${formatDecimal(passed)}${order.item.unit}` },
   });
+  await confirmProductionCost(tx, context, order.id);
   if (passed.lt(order.quantity) && order.createdById && order.createdById !== context.actor?.id) {
     await notify(tx, context, [order.createdById], {
       title: "完成数が製造数を下回りました",
@@ -476,6 +480,7 @@ export async function cancelInspection(context: ServiceContext, target: Target, 
           verb: "最終検査待ちに戻しました",
           data: { completedQuantity: 0, completedAt: null },
         });
+        await cancelProductionCost(tx, context, order.id);
       }
       await reverseMovements(
         tx,

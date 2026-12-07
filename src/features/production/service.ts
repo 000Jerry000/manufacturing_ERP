@@ -1,5 +1,6 @@
 import "server-only";
 import { loadCalendar } from "@/features/calendar/service";
+import { confirmProductionCost } from "@/features/costs/service";
 import { fitsUnit, isCountedUnit } from "@/features/items/schema";
 import { notify } from "@/features/notifications/service";
 import { PRODUCTION_AUDIT_COLUMNS } from "@/features/production/columns";
@@ -8,7 +9,7 @@ import { type ProductionOrderDetail, productionOrderInclude } from "@/features/p
 import { scheduleBackward, scheduleForward, stepDays } from "@/features/production/schedule";
 import { PRODUCTION_STATUS, type ProductionPlanInput } from "@/features/production/schema";
 import { requiredQuantity } from "@/features/products/bom";
-import { listRoutingSteps } from "@/features/products/routing-service";
+import { getCurrentBom, getCurrentRouting } from "@/features/products/queries";
 import type { Prisma } from "@/generated/prisma/client";
 import type { ProductionOrderStatus } from "@/generated/prisma/enums";
 import { describe, diffDescriptions } from "@/lib/audit";
@@ -32,10 +33,7 @@ async function buildPlan(
   input: ProductionPlanInput,
   current?: ProductionOrderDetail,
 ) {
-  const product = await tx.product.findUnique({
-    where: { itemId: input.itemId },
-    include: { item: true, bomLines: { orderBy: { lineNumber: "asc" }, include: { component: true } } },
-  });
+  const product = await tx.product.findUnique({ where: { itemId: input.itemId }, include: { item: true } });
   if (!product || (!product.item.isActive && product.itemId !== current?.itemId)) {
     const message = "使用中の製品を選択してください。";
     throw new BusinessError(message, { itemId: message });
@@ -44,8 +42,10 @@ async function buildPlan(
     const message = `${product.item.unit}単位の整数で入力してください。`;
     throw new BusinessError(message, { quantity: message });
   }
-  const steps = await listRoutingSteps(tx, product.itemId);
-  if (steps.length === 0) {
+  const bom = await getCurrentBom(tx, product.itemId);
+  const routing = await getCurrentRouting(tx, product.itemId);
+  const steps = routing?.steps ?? [];
+  if (!routing || steps.length === 0) {
     throw new BusinessError(`製品「${product.item.name}」の工程が登録されていません。先に製品の工程を登録してください。`);
   }
   const calendar = await loadCalendar(tx);
@@ -58,7 +58,7 @@ async function buildPlan(
       ? scheduleBackward(days, input.baseDate, calendar)
       : scheduleForward(days, input.baseDate, calendar);
 
-  const materials = product.bomLines.map((line, index) => {
+  const materials = (bom?.lines ?? []).map((line, index) => {
     const required = toDecimal(requiredQuantity(line)).mul(toDecimal(input.quantity));
     return {
       lineNumber: index + 1,
@@ -90,6 +90,8 @@ async function buildPlan(
   return {
     header: {
       itemId: input.itemId,
+      bomId: bom?.id ?? null,
+      routingId: routing.id,
       salesOrderLineId: input.salesOrderLineId,
       quantity: input.quantity,
       priority: input.priority,
@@ -342,6 +344,7 @@ export async function abortProductionOrder(context: ServiceContext, target: Targ
       data: { cancelReason: reason },
       details: { 中止の理由: reason },
     });
+    await confirmProductionCost(tx, context, row.id);
   });
 }
 

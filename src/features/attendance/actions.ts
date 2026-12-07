@@ -1,7 +1,8 @@
 "use server";
 
 import { z } from "zod";
-import { attendanceDayKey, attendanceSchema } from "@/features/attendance/schema";
+import * as leave from "@/features/attendance/leave-service";
+import { attendanceDayKey, attendanceSchema, leaveRequestSchema } from "@/features/attendance/schema";
 import * as service from "@/features/attendance/service";
 import { reasonInput, versionedId } from "@/lib/fields";
 import { authorizedMutation } from "@/server/authorized";
@@ -55,4 +56,28 @@ export const returnAttendanceAction = authorizedMutation({
   permission: "attendance.approve",
   schema: reasonInput,
   handler: (context, { reason, ...target }) => service.returnAttendance(context, target, reason),
+});
+
+export const requestLeaveAction = authorizedMutation({
+  permission: null,
+  schema: leaveRequestSchema,
+  handler: leave.requestLeave,
+});
+
+export const approveLeaveAction = authorizedMutation({
+  permission: "attendance.approve",
+  schema: versionedId,
+  handler: leave.approveLeave,
+});
+
+export const rejectLeaveAction = authorizedMutation({
+  permission: "attendance.approve",
+  schema: reasonInput,
+  handler: (context, { reason, ...target }) => leave.rejectLeave(context, target, reason),
+});
+
+export const cancelLeaveAction = authorizedMutation({
+  permission: null,
+  schema: reasonInput,
+  handler: (context, { reason, ...target }) => leave.cancelLeave(context, target, reason),
 });

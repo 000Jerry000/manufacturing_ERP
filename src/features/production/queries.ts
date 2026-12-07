@@ -158,8 +158,19 @@ export async function listProcessLoads(from: string, to: string, calendar: WorkC
   return loads;
 }
 
+/** 使用中で、工程が 1 つ以上ある工程順序 */
+const hasSteps = { isCurrent: true, steps: { some: {} } } satisfies Prisma.RoutingWhereInput;
+
 const orderLineInclude = {
-  item: { select: { id: true, code: true, name: true, leadTimeDays: true, product: { select: { _count: { select: { routingSteps: true } } } } } },
+  item: {
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      leadTimeDays: true,
+      product: { select: { routings: { where: hasSteps, select: { id: true } } } },
+    },
+  },
   salesOrder: { select: { id: true, number: true, orderDate: true, customer: { select: { name: true } } } },
   productionOrders: {
     where: { status: { not: "CANCELLED" } },

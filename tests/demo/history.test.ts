@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "vitest";
+import { calculateActualCosts } from "@/features/costs/queries";
 import { pendingApprovals } from "@/features/dashboard/queries";
 import { getPositions } from "@/features/inventory/positions";
 import { listBillingTargets } from "@/features/invoices/queries";
@@ -52,6 +53,17 @@ const MISMATCHES: Record<string, Prisma.Sql> = {
     JOIN invoice_sales link ON link.invoice_id = i.id
     JOIN sales s ON s.id = link.sale_id
     GROUP BY i.id HAVING i.subtotal <> SUM(s.amount) OR i.total_amount <> i.subtotal + i.tax_amount`,
+  "請求の明細の合計は、請求の金額と同じ": Prisma.sql`
+    SELECT i.id FROM invoices i LEFT JOIN invoice_lines l ON l.invoice_id = i.id
+    GROUP BY i.id HAVING i.subtotal <> COALESCE(SUM(l.amount), 0)`,
+  "確定した原価は、完成か中止した製造指示に 1 件ずつある": Prisma.sql`
+    SELECT o.id FROM production_orders o
+    LEFT JOIN production_costs c ON c.production_order_id = o.id AND c.cancelled_at IS NULL
+    GROUP BY o.id HAVING COUNT(c.id) <> CASE
+      WHEN o.status = 'COMPLETED' OR (o.status = 'CANCELLED' AND o.started_at IS NOT NULL) THEN 1 ELSE 0 END`,
+  "休暇の日数は、登録した勤怠の日数と同じ": Prisma.sql`
+    SELECT r.id FROM leave_requests r LEFT JOIN attendance_records a ON a.leave_request_id = r.id
+    GROUP BY r.id HAVING r.days <> COUNT(a.id)`,
   "請求の入金済額は、消し込んだ額の合計と同じ": Prisma.sql`
     SELECT i.id FROM invoices i
     LEFT JOIN payment_allocations a ON a.invoice_id = i.id
@@ -79,6 +91,22 @@ describe("数字のつじつま", () => {
   });
 });
 
+test("確定した原価は、伝票から計算した実際原価と同じ", async () => {
+  const confirmed = await db.productionCost.findMany({ where: { cancelledAt: null } });
+  expect(confirmed.length).toBeGreaterThan(0);
+  const actuals = await calculateActualCosts(
+    db,
+    confirmed.map((row) => row.productionOrderId),
+  );
+  for (const row of confirmed) {
+    const actual = actuals.get(row.productionOrderId)!;
+    expect(
+      [row.materialCost, row.laborCost, row.overheadCost, row.outsourcingCost].map(String),
+      row.productionOrderId,
+    ).toEqual([actual.material, actual.labor, actual.overhead, actual.outsourcing].map(String));
+  }
+});
+
 test("依頼された件数より多くのデータがある", async () => {
   const minimums: [label: string, count: Promise<number>, minimum: number][] = [
     ["得意先", db.customer.count(), 15],
@@ -93,6 +121,7 @@ test("依頼された件数より多くのデータがある", async () => {
     ["入出庫", db.stockMovement.count(), 100],
     ["請求", db.invoice.count(), 30],
     ["入金", db.payment.count(), 25],
+    ["休暇の申請", db.leaveRequest.count(), 30],
   ];
   for (const [label, count, minimum] of minimums) {
     expect(await count, label).toBeGreaterThanOrEqual(minimum);

@@ -1,11 +1,15 @@
 import { afterAll, describe, expect, it } from "vitest";
-import { getActualCosts } from "@/features/costs/queries";
+import { getActualCosts, getCostDetail } from "@/features/costs/queries";
 import { cancelGoodsReceipt } from "@/features/goods-receipts/service";
 import { inspectionSchema, judgeMeasurement } from "@/features/inspections/schema";
 import * as inspections from "@/features/inspections/service";
 import { materialMovementSchema } from "@/features/production/material-schema";
 import { moveMaterials } from "@/features/production/materials";
 import * as production from "@/features/production/service";
+import { listBomLines, listRoutingSteps } from "@/features/products/queries";
+import { updateRouting } from "@/features/products/routing-service";
+import { bomSchema, routingSchema } from "@/features/products/schema";
+import { updateBom } from "@/features/products/service";
 import * as purchasing from "@/features/purchase-orders/service";
 import { finishWorkSchema, workLogSchema } from "@/features/work-logs/schema";
 import * as work from "@/features/work-logs/service";
@@ -18,6 +22,7 @@ import {
   confirmedOrder,
   management,
   materialWarehouse,
+  planInput,
   planTarget,
   planner,
   productWarehouse,
@@ -201,6 +206,18 @@ describe("製造から完成まで", () => {
     expect(cost.labor.toString()).toBe(labor.toString());
     expect(cost.outsourcing.toString()).toBe("0");
 
+    // 完成と同時に原価が確定し、標準原価を変えても、確定したときの値と比べる
+    const costsOf = () => db.productionCost.findMany({ where: { productionOrderId: orderId }, orderBy: { id: "asc" } });
+    const [confirmed] = await costsOf();
+    expect(confirmed).toMatchObject({ cancelledAt: null, confirmedById: planner.actor.id });
+    expect(String(confirmed!.totalCost)).toBe(String(totalCost(cost)));
+    expect(String(confirmed!.completedQuantity)).toBe("95");
+    await db.item.update({ where: { id: itemId }, data: { standardCost: "1" } });
+    const detail = (await getCostDetail(orderId))!;
+    await db.item.update({ where: { id: itemId }, data: { standardCost: product.standardCost } });
+    expect(String(detail.standardCost)).toBe(String(product.standardCost));
+    await expect(work.cancelWork(worker, await workTarget(started.id), "誤り")).rejects.toThrow("完成するまでの間だけ");
+
     // 完成後は実績も部材も動かせず、検査を取り消すと入庫前に戻る
     await expect(record(finishing!.id, { minutes: "10" })).rejects.toThrow("完成するまでの間だけ");
     await expect(moveAll(orderId, "RETURN", "0.1")).rejects.toThrow("完成するまでの間だけ");
@@ -210,8 +227,70 @@ describe("製造から完成まで", () => {
     await inspections.cancelInspection(planner, await inspectionTarget(inspection.id), "数え間違い");
     expect((await orderOf(orderId)).status).toBe("INSPECTION");
     expect((await positionOf(itemId)).onHand.toString()).toBe(before.onHand.toString());
+    expect((await costsOf())[0]!.cancelledAt).not.toBeNull();
+
+    // もう一度完成すると、新しく確定する。取り消した原価も残る
+    const again = await createInspection({ ...final, quantity: "98" });
+    await record(finishing!.id, { minutes: "30" });
+    await approveInspection(again.id);
+    const [cancelled, latest] = await costsOf();
+    expect(cancelled!.cancelledAt).not.toBeNull();
+    expect(latest!.cancelledAt).toBeNull();
+    expect(latest!.laborCost.gt(cancelled!.laborCost)).toBe(true);
+    expect((await getActualCosts(db, [orderId])).get(orderId)!.labor.toString()).toBe(latest!.laborCost.toString());
+
+    await inspections.cancelInspection(planner, await inspectionTarget(again.id), "再加工");
     await work.reopenOperation(worker, { id: finishing!.id });
     expect((await orderOf(orderId)).status).toBe("IN_PROGRESS");
+  });
+
+  it("製造指示は、計画したときの部品構成と工程の版を残す", async () => {
+    const { id: itemId, version } = await itemByCode("P00012");
+    const { id } = await production.createProductionOrder(planner, planInput(itemId, "10"));
+    const planned = await db.productionOrder.findUniqueOrThrow({ where: { id }, include: { bom: true, routing: true } });
+    expect(planned).toMatchObject({ bom: { isCurrent: true }, routing: { isCurrent: true } });
+
+    const lines = await listBomLines(itemId);
+    const steps = await listRoutingSteps(itemId);
+    const bomInput = (notes: string) =>
+      bomSchema.parse({
+        lines: lines.map((line) => ({
+          componentItemId: line.componentItemId,
+          quantity: String(line.quantity),
+          lossRate: String(line.lossRate),
+          notes,
+        })),
+      });
+    await updateBom(planner, itemId, version, bomInput("版の試験"));
+    await updateRouting(
+      planner,
+      itemId,
+      version + 1,
+      routingSchema.parse({
+        steps: steps.map((step) => ({
+          processId: step.processId,
+          setupMinutes: String(step.setupMinutes),
+          runMinutes: String(step.runMinutes),
+          outsourceUnitPrice: String(step.outsourceUnitPrice),
+          outsourceDays: String(step.outsourceDays),
+          notes: "版の試験",
+        })),
+      }),
+    );
+    const row = await db.productionOrder.findUniqueOrThrow({
+      where: { id },
+      include: { bom: { include: { lines: true } }, routing: { include: { steps: true } } },
+    });
+    expect(row).toMatchObject({ bomId: planned.bomId, bom: { isCurrent: false }, routing: { isCurrent: false } });
+    expect(row.bom!.lines.map((line) => line.notes)).toEqual(lines.map((line) => line.notes));
+    expect(row.routing!.steps).toHaveLength(steps.length);
+
+    // 計画を作り直すと、いまの版になる
+    await production.updateProductionOrder(planner, await planTarget(id), planInput(itemId, "10"));
+    expect(
+      await db.productionOrder.findUniqueOrThrow({ where: { id }, include: { bom: true, routing: true } }),
+    ).toMatchObject({ bom: { isCurrent: true }, routing: { isCurrent: true } });
+    await production.cancelProductionOrder(planner, await planTarget(id), "試験の終了");
   });
 
   it("余った部材を戻すと、出庫したときの単価で原価から除く", async () => {
@@ -245,7 +324,10 @@ describe("製造から完成まで", () => {
     await production.abortProductionOrder(planner, await planTarget(orderId), "設計変更");
 
     expect((await orderOf(orderId)).status).toBe("CANCELLED");
-    expect(totalCost((await getActualCosts(db, [orderId])).get(orderId)!).gt(0)).toBe(true);
+    const spent = totalCost((await getActualCosts(db, [orderId])).get(orderId)!);
+    expect(spent.gt(0)).toBe(true);
+    const confirmed = await db.productionCost.findFirstOrThrow({ where: { productionOrderId: orderId } });
+    expect([confirmed.totalCost, confirmed.completedQuantity].map(String)).toEqual([String(spent), "0"]);
     const line = await db.salesOrderLine.findUniqueOrThrow({
       where: { id: lineId },
       include: { productionOrders: { where: { status: { not: "CANCELLED" } } } },

@@ -2,10 +2,10 @@ import type { Metadata } from "next";
 import { ActiveBadge } from "@/components/common/active-badge";
 import { DataList, PrimaryLink } from "@/components/common/data-list";
 import { Quantity } from "@/components/common/quantity";
+import { categoryFilterOptions, listMaterialCategories } from "@/features/categories/queries";
 import { canViewMaterialCost } from "@/features/items/access";
 import { listMaterials } from "@/features/materials/queries";
-import { MATERIAL_CATEGORY_LABELS, materialListSchema } from "@/features/materials/schema";
-import { filterOptionsOf } from "@/lib/fields";
+import { materialListSchema } from "@/features/materials/schema";
 import { requirePermission } from "@/server/auth/session";
 
 export const metadata: Metadata = { title: "材料" };
@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "材料" };
 export default async function MaterialsPage({ searchParams }: PageProps<"/materials">) {
   const { permissions } = await requirePermission("materials.view");
   const params = materialListSchema.parse(await searchParams);
-  const { total, rows } = await listMaterials(params);
+  const [{ total, rows }, categories] = await Promise.all([listMaterials(params), listMaterialCategories()]);
 
   return (
     <DataList
@@ -33,7 +33,7 @@ export default async function MaterialsPage({ searchParams }: PageProps<"/materi
           type: "select",
           name: "category",
           label: "区分",
-          options: filterOptionsOf(MATERIAL_CATEGORY_LABELS),
+          options: categoryFilterOptions(categories),
         },
         {
           type: "select",
@@ -53,7 +53,7 @@ export default async function MaterialsPage({ searchParams }: PageProps<"/materi
           sortKey: "name",
           value: (row) => <PrimaryLink href={`/materials/${row.itemId}`}>{row.item.name}</PrimaryLink>,
         },
-        { label: "区分", value: (row) => MATERIAL_CATEGORY_LABELS[row.category] },
+        { label: "区分", value: (row) => row.category.name },
         { label: "材質", value: (row) => row.grade || "–" },
         { label: "形状・寸法", value: (row) => row.dimensions || "–" },
         { label: "標準仕入先", value: (row) => row.defaultSupplier?.name ?? "–" },

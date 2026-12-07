@@ -2,10 +2,10 @@ import type { Metadata } from "next";
 import { ActiveBadge } from "@/components/common/active-badge";
 import { DataList, PrimaryLink } from "@/components/common/data-list";
 import { Quantity } from "@/components/common/quantity";
+import { categoryFilterOptions, listProductCategories } from "@/features/categories/queries";
 import { canViewSalesPrice } from "@/features/items/access";
 import { listProducts } from "@/features/products/queries";
-import { PRODUCT_CATEGORY_LABELS, productListSchema } from "@/features/products/schema";
-import { filterOptionsOf } from "@/lib/fields";
+import { productListSchema } from "@/features/products/schema";
 import { requirePermission } from "@/server/auth/session";
 
 export const metadata: Metadata = { title: "製品" };
@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "製品" };
 export default async function ProductsPage({ searchParams }: PageProps<"/products">) {
   const { permissions } = await requirePermission("products.view");
   const params = productListSchema.parse(await searchParams);
-  const { total, rows } = await listProducts(params);
+  const [{ total, rows }, categories] = await Promise.all([listProducts(params), listProductCategories()]);
 
   return (
     <DataList
@@ -33,7 +33,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
           type: "select",
           name: "category",
           label: "区分",
-          options: filterOptionsOf(PRODUCT_CATEGORY_LABELS),
+          options: categoryFilterOptions(categories),
         },
         {
           type: "select",
@@ -53,7 +53,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
           sortKey: "name",
           value: (row) => <PrimaryLink href={`/products/${row.itemId}`}>{row.item.name}</PrimaryLink>,
         },
-        { label: "区分", value: (row) => PRODUCT_CATEGORY_LABELS[row.category] },
+        { label: "区分", value: (row) => row.category.name },
         {
           label: "図番",
           value: (row) => (

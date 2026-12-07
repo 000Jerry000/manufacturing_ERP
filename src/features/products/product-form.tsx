@@ -16,22 +16,19 @@ import { UNIT_OPTIONS } from "@/features/items/schema";
 import { lookupCustomersAction } from "@/features/lookup/actions";
 import type { LookupOption } from "@/features/lookup/types";
 import { createProductAction, updateProductAction } from "@/features/products/actions";
-import {
-  PRODUCT_CATEGORY_LABELS,
-  type ProductFormValues,
-  createProductSchema,
-} from "@/features/products/schema";
-import { CODE_HINT, optionsOf } from "@/lib/fields";
+import { type ProductFormValues, createProductSchema } from "@/features/products/schema";
+import { CODE_HINT } from "@/lib/fields";
 import { applyActionErrors } from "@/lib/form-errors";
 
 type ProductFormProps = {
   /** 省略時は新規登録 */
   editing?: { id: string; version: number };
   customer?: LookupOption | null;
+  categories: { value: string; label: string }[];
   defaultValues: ProductFormValues;
 };
 
-export function ProductForm({ editing, customer, defaultValues }: ProductFormProps) {
+export function ProductForm({ editing, customer, categories, defaultValues }: ProductFormProps) {
   const router = useRouter();
   const form = useForm({
     resolver: zodResolver(createProductSchema, undefined, { raw: true }),
@@ -69,13 +66,7 @@ export function ProductForm({ editing, customer, defaultValues }: ProductFormPro
           hint={editing ? "登録後は変更できません" : CODE_HINT}
           disabled={Boolean(editing)}
         />
-        <SelectField
-          control={control}
-          name="category"
-          label="区分"
-          required
-          options={optionsOf(PRODUCT_CATEGORY_LABELS)}
-        />
+        <SelectField control={control} name="categoryId" label="区分" required options={categories} />
         <TextField control={control} name="name" label="品名" required className="sm:col-span-2" />
         <TextField control={control} name="drawingNumber" label="図番" />
         <TextField control={control} name="revision" label="改訂" placeholder="例: B" />

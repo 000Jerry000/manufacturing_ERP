@@ -94,7 +94,7 @@ export default async function PlanOrdersPage() {
                       在庫から出荷
                     </ActionButton>
                   )}
-                {line.item.product && line.item.product._count.routingSteps > 0 ? (
+                {line.item.product && line.item.product.routings.length > 0 ? (
                   <Button size="sm" asChild>
                     <Link href={`/production-plans/new?line=${line.id}`}>
                       <CalendarPlus />

@@ -105,8 +105,8 @@ export const SUPPLIERS: SupplierSeed[] = [
 
 type MaterialSeed = Pick<
   MaterialFormValues,
-  "code" | "name" | "category" | "grade" | "dimensions" | "unit" | "standardCost" | "orderLot" | "safetyStock" | "leadTimeDays"
-> & { supplier: string; isActive?: false };
+  "code" | "name" | "grade" | "dimensions" | "unit" | "standardCost" | "orderLot" | "safetyStock" | "leadTimeDays"
+> & { category: string; supplier: string; isActive?: false };
 
 export const MATERIALS: MaterialSeed[] = [
   { code: "M00001", name: "丸鋼 S45C φ20", category: "STEEL", grade: "S45C", dimensions: "φ20×4000", unit: "m", standardCost: "620", orderLot: "4", safetyStock: "20", leadTimeDays: "3", supplier: "S0001" },
@@ -157,8 +157,8 @@ type BomSeed = [component: string, quantity: string, lossRate: string];
 
 type ProductSeed = Pick<
   ProductFormValues,
-  "code" | "name" | "category" | "drawingNumber" | "revision" | "standardCost" | "standardPrice" | "leadTimeDays"
-> & { safetyStock?: string; customer?: string; bom: BomSeed[] };
+  "code" | "name" | "drawingNumber" | "revision" | "standardCost" | "standardPrice" | "leadTimeDays"
+> & { category: string; safetyStock?: string; customer?: string; bom: BomSeed[] };
 
 /** ほかの製品の部材になるものは、使う側より先に並べる */
 export const PRODUCTS: ProductSeed[] = [

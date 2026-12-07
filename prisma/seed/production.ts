@@ -47,7 +47,7 @@ async function seedRoutings() {
   const processId = idsByCode(await db.process.findMany());
   for (const [code, steps] of Object.entries(ROUTINGS)) {
     const product = await db.product.findFirst({
-      where: { item: { code }, routingSteps: { none: {} } },
+      where: { item: { code }, routings: { none: {} } },
       include: { item: true },
     });
     if (!product) continue;

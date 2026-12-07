@@ -15,6 +15,8 @@ import { Client } from "pg";
 
 /** ログイン中の記録など、引き継がないもの */
 const SKIPPED = ["_prisma_migrations", "sessions", "verifications", "rate_limits"];
+/** マイグレーションが登録する表。コピー先の内容は捨て、コピー元の内容に置き換える */
+const PRESET = ["permissions", "product_categories", "material_categories"];
 const BATCH_SIZE = 1000;
 
 const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
@@ -46,6 +48,7 @@ async function tablesInOrder(client: Client): Promise<string[]> {
 
 async function assertEmpty(target: Client) {
   for (const table of await tablesInOrder(target)) {
+    if (PRESET.includes(table)) continue;
     const { rowCount } = await target.query(`SELECT 1 FROM ${quote(table)} LIMIT 1`);
     if (rowCount) {
       throw new Error(`コピー先に既にデータがあるため、中止しました(${table})。空のデータベースを指定してください。`);
@@ -102,6 +105,7 @@ async function main() {
     // 途中で失敗したときに半端なデータを残さないよう、まとめて確定する
     await source.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     await target.query("BEGIN");
+    for (const table of PRESET) await target.query(`DELETE FROM ${quote(table)}`);
     let total = 0;
     for (const table of tables) total += await copyTable(source, target, table);
     await target.query("COMMIT");

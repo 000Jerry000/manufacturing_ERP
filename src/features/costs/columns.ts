@@ -25,5 +25,5 @@ export const COST_COLUMNS: readonly Column<CostListRow>[] = [
   ["実際原価", (row) => row.actualTotal.toString(), "number"],
   ["差異", (row) => row.actualTotal.sub(row.plannedTotal).toString(), "number"],
   ["単位あたり実際原価", (row) => row.unitCost?.toString() ?? "", "number"],
-  ["標準原価", (row) => row.item.standardCost.toString(), "number"],
+  ["標準原価", (row) => row.standardCost.toString(), "number"],
 ];

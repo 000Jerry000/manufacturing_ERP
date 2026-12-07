@@ -3,7 +3,7 @@ import type { InvoiceListParams, InvoiceStatus } from "@/features/invoices/schem
 import { UNBILLED_SALE } from "@/features/sales/queries";
 import type { Prisma } from "@/generated/prisma/client";
 import { businessToday, fromIsoDate, toIsoDate } from "@/lib/format";
-import { type Decimal, sum, summarizeTax, toDecimal } from "@/lib/money";
+import { type Decimal, type TaxSummary, sum, summarizeTax, toDecimal } from "@/lib/money";
 import { latestClosingDate, paymentDueDate } from "@/lib/payment-terms";
 import { db } from "@/server/db";
 import { dateRange, pageOf } from "@/server/list-query";
@@ -12,22 +12,13 @@ import { dateRange, pageOf } from "@/server/list-query";
 
 const listInclude = { customer: { select: { id: true, code: true, name: true } } } satisfies Prisma.InvoiceInclude;
 
-export const invoiceInclude = {
-  customer: true,
+const invoiceInclude = {
   createdBy: { select: { name: true } },
   cancelledBy: { select: { name: true } },
   taxes: { orderBy: { taxRate: "desc" } },
-  sales: {
-    orderBy: [{ sale: { salesDate: "asc" } }, { sale: { number: "asc" } }],
-    include: {
-      sale: {
-        include: {
-          lines: { orderBy: { lineNumber: "asc" } },
-          shipment: { select: { id: true, number: true } },
-          salesOrder: { select: { customerOrderNumber: true } },
-        },
-      },
-    },
+  lines: {
+    orderBy: { lineNumber: "asc" },
+    include: { saleLine: { select: { sale: { select: { id: true, number: true, shipmentId: true } } } } },
   },
   allocations: {
     orderBy: { id: "asc" },
@@ -37,6 +28,18 @@ export const invoiceInclude = {
 
 export type InvoiceRow = Prisma.InvoiceGetPayload<{ include: typeof listInclude }>;
 export type InvoiceDetail = Prisma.InvoiceGetPayload<{ include: typeof invoiceInclude }>;
+
+/** 発行したときに計算した、税率ごとの消費税 */
+export const invoiceTaxOf = (invoice: InvoiceDetail): TaxSummary => ({
+  subtotal: toDecimal(invoice.subtotal),
+  taxes: invoice.taxes.map((row) => ({
+    taxRate: row.taxRate,
+    taxableAmount: toDecimal(row.taxableAmount),
+    taxAmount: toDecimal(row.taxAmount),
+  })),
+  taxAmount: toDecimal(invoice.taxAmount),
+  totalAmount: toDecimal(invoice.totalAmount),
+});
 
 export function invoiceStatusOf(
   row: Pick<InvoiceRow, "cancelledAt" | "paidAmount" | "totalAmount" | "dueDate">,
