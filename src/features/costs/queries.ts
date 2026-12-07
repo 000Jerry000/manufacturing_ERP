@@ -19,13 +19,13 @@ type CostRow = {
 };
 
 /**
- * 製造指示ごとの実際原価。伝票を集計して求め、別の場所には保存しない。
+ * 製造指示ごとの実際原価を、伝票から集計する。
  *
  * - 材料費: 出庫した部材の金額(戻した分を引く)
  * - 労務費と経費: 作業実績の時間 × 登録時の時間単価
  * - 外注費: 外注工程の入荷金額(税抜)
  */
-export async function getActualCosts(
+export async function calculateActualCosts(
   tx: Prisma.TransactionClient,
   ids: string[],
 ): Promise<Map<string, CostBreakdown>> {
@@ -65,6 +65,30 @@ export async function getActualCosts(
   );
 }
 
+/** 実際原価。完成か中止で確定したものは確定した値を、製造中のものは現在までの集計を返す */
+export async function getActualCosts(
+  tx: Prisma.TransactionClient,
+  ids: string[],
+): Promise<Map<string, CostBreakdown>> {
+  const confirmed = await tx.productionCost.findMany({
+    where: { productionOrderId: { in: ids }, cancelledAt: null },
+  });
+  const costs = new Map(
+    confirmed.map((row) => [
+      row.productionOrderId,
+      {
+        material: toDecimal(row.materialCost),
+        labor: toDecimal(row.laborCost),
+        overhead: toDecimal(row.overheadCost),
+        outsourcing: toDecimal(row.outsourcingCost),
+      },
+    ]),
+  );
+  const open = ids.filter((id) => !costs.has(id));
+  if (open.length === 0) return costs;
+  return new Map([...costs, ...(await calculateActualCosts(tx, open))]);
+}
+
 type PlannedCosts = {
   plannedMaterialCost: Prisma.Decimal;
   plannedLaborCost: Prisma.Decimal;
@@ -83,11 +107,20 @@ export const plannedCostOf = (order: PlannedCosts): CostBreakdown => ({
 export const varianceRate = (planned: Decimal, actual: Decimal) =>
   planned.isZero() ? "–" : `${actual.sub(planned).mul(100).div(planned).toDecimalPlaces(1).toFixed(1)}%`;
 
+const confirmedCost = { where: { cancelledAt: null }, select: { standardCost: true } };
+
+/** 比べる標準原価。確定したあとでマスタを変えても、確定したときの値を使う */
+const standardCostOf = (order: {
+  item: { standardCost: Prisma.Decimal };
+  costs: { standardCost: Prisma.Decimal }[];
+}) => order.costs[0]?.standardCost ?? order.item.standardCost;
+
 const listInclude = {
   item: { select: { id: true, code: true, name: true, unit: true, standardCost: true } },
   salesOrderLine: {
     select: { unitPrice: true, salesOrder: { select: { id: true, number: true, customer: { select: { name: true } } } } },
   },
+  costs: confirmedCost,
 } satisfies Prisma.ProductionOrderInclude;
 
 /** 製造を始めたもの。中止した製造も、かかった原価が残るため含める */
@@ -137,6 +170,7 @@ async function withCosts(where: Prisma.ProductionOrderWhereInput, args: Prisma.P
       actual,
       plannedTotal: totalCost(planned),
       actualTotal: total,
+      standardCost: standardCostOf(row),
       /** 完成品 1 単位あたりの実際原価 */
       unitCost: row.completedQuantity.gt(0)
         ? total.div(toDecimal(row.completedQuantity)).toDecimalPlaces(0, Decimal.ROUND_HALF_UP)
@@ -170,6 +204,7 @@ export async function getCostDetail(id: string) {
     where: { id, startedAt: { not: null } },
     include: {
       ...productionOrderInclude,
+      costs: confirmedCost,
       salesOrderLine: {
         include: { salesOrder: { select: { id: true, number: true, customer: { select: { name: true } } } } },
       },
@@ -200,6 +235,7 @@ export async function getCostDetail(id: string) {
     actual,
     plannedTotal: totalCost(planned),
     actualTotal: totalCost(actual),
+    standardCost: standardCostOf(order),
     operations: order.operations.map((operation) => {
       const row = operations.find((item) => item.id === operation.id)!;
       return {

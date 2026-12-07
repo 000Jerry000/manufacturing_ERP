@@ -7,6 +7,7 @@ import { db } from "@/server/db";
 
 export const materialInclude = {
   item: true,
+  category: { select: { id: true, code: true, name: true } },
   defaultSupplier: { select: { id: true, code: true, name: true } },
 } satisfies Prisma.MaterialInclude;
 
@@ -24,7 +25,7 @@ function whereOf({ q, category, status }: MaterialListParams): Prisma.MaterialWh
         { defaultSupplier: { name: { contains: q, mode: "insensitive" } } },
       ],
     }),
-    ...(category !== "ALL" && { category }),
+    ...(category !== "ALL" && { category: { code: category } }),
     ...(status !== "all" && { item: { isActive: status === "active" } }),
   };
 }

@@ -1,4 +1,6 @@
 import { standardBreak, timeOn, toMinute } from "@/features/attendance/calc";
+import { approveLeave, requestLeave } from "@/features/attendance/leave-service";
+import { leaveRequestSchema } from "@/features/attendance/schema";
 import * as attendance from "@/features/attendance/service";
 import type { Employee, Prisma } from "@/generated/prisma/client";
 import { DEMO_ACCOUNTS } from "@/lib/demo-accounts";
@@ -13,6 +15,13 @@ const UNSUBMITTED = "E0005";
 const WAITING = ["E0016", "E0019"];
 
 type AttendanceData = Prisma.AttendanceRecordCreateManyInput & { workDate: Date; clockInAt: Date | null; clockOutAt: Date | null };
+
+/** 利用者のいない社員の分は、人事が代わりに申請する */
+function actorsFor(day: Day, employee: Employee) {
+  const account = DEMO_ACCOUNTS.find((row) => row.email === employee.email)?.email.split("@")[0];
+  const requester = account && account !== "admin" ? (account as Parameters<Day["as"]>[0]) : "hr";
+  return { requester: day.as(requester), approver: day.as(requester === "hr" ? "management" : "hr") };
+}
 
 /** 社員の休みと出退勤。休みの日に作業実績を付けないよう、最初に決めておく */
 export class Staff {
@@ -32,6 +41,15 @@ export class Staff {
     }
   }
 
+  /** 出退勤を入力し忘れた日。デモで入力できるように残しておく */
+  private isForgotten(code: string, date: string) {
+    const lastMonth = addMonths(this.world.today.slice(0, 7), -1);
+    return code === UNSUBMITTED && date === this.world.dates.filter((row) => row.startsWith(lastMonth)).at(9);
+  }
+
+  private hasAttendance = (employee: Employee, date: string) =>
+    fromIsoDate(date) >= employee.hireDate && !this.isForgotten(employee.code, date);
+
   private accountOf(code: string) {
     return this.world.employees.get(code)?.email ?? null;
   }
@@ -45,11 +63,9 @@ export class Staff {
    */
   async recordAttendance(now: Date) {
     const { dates, today, calendar } = this.world;
-    const lastMonth = addMonths(today.slice(0, 7), -1);
-    const forgotten = dates.filter((date) => date.startsWith(lastMonth)).at(9);
     const rows = this.members.flatMap((employee) =>
       dates
-        .filter((date) => fromIsoDate(date) >= employee.hireDate && !(employee.code === UNSUBMITTED && date === forgotten))
+        .filter((date) => this.hasAttendance(employee, date) && !this.isOff(employee.code, date))
         .map((date) => this.recordOf(employee, date)),
     );
     // 今日は、利用者のいない社員だけが出勤している。利用者は、デモで打刻を試せる
@@ -74,9 +90,6 @@ export class Staff {
 
   private recordOf(employee: Employee, date: string): AttendanceData {
     const key = { employeeId: employee.id, workDate: fromIsoDate(date), notes: "", breakMinutes: 0 };
-    if (this.isOff(employee.code, date)) {
-      return { ...key, type: "PAID_LEAVE" as const, clockInAt: null, clockOutAt: null, isManual: true };
-    }
     const at = (time: string, offset: number) => toMinute(new Date(timeOn(date, time).getTime() + offset * 60_000));
     const isPartTime = this.isPartTime(employee.code);
     const isLate = !isPartTime && this.random.chance(0.008);
@@ -98,6 +111,29 @@ export class Staff {
     };
   }
 
+  /** 有給休暇は、3 稼働日前までに申請し、その日のうちに承認する */
+  async requestLeaves(day: Day) {
+    const { dates } = this.world;
+    const today = dates.indexOf(day.date);
+    const targets = today === 0 ? dates.slice(0, 4) : dates.slice(today + 3, today + 4);
+    for (const employee of this.members) {
+      for (const date of targets.filter((row) => this.isOff(employee.code, row) && this.hasAttendance(employee, row))) {
+        const { requester, approver } = actorsFor(day, employee);
+        const { id } = await requestLeave(
+          requester,
+          leaveRequestSchema.parse({
+            employeeId: employee.id,
+            type: "PAID_LEAVE",
+            startDate: date,
+            endDate: date,
+            reason: "私用のため",
+          }),
+        );
+        await approveLeave(approver, { id, version: 1 });
+      }
+    }
+  }
+
   /** 月が変わって 2 日目に、前の月の勤怠を申請し、承認する */
   async closeMonth(day: Day) {
     const month = addMonths(day.date.slice(0, 7), -1);
@@ -111,12 +147,10 @@ export class Staff {
     });
     for (const { id, version, employee } of sheets) {
       if (isLast && employee.code === UNSUBMITTED) continue;
-      const account = DEMO_ACCOUNTS.find((row) => row.email === employee.email)?.email.split("@")[0];
-      // 利用者のいない社員の分は、人事が代わりに申請する
-      const requester = account && account !== "admin" ? (account as Parameters<Day["as"]>[0]) : "hr";
-      await attendance.requestAttendanceApproval(day.as(requester), { id, version });
+      const { requester, approver } = actorsFor(day, employee);
+      await attendance.requestAttendanceApproval(requester, { id, version });
       if (isLast && WAITING.includes(employee.code)) continue;
-      await attendance.approveAttendance(day.as(requester === "hr" ? "management" : "hr"), { id, version: version + 1 });
+      await attendance.approveAttendance(approver, { id, version: version + 1 });
     }
   }
 }

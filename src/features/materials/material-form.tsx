@@ -16,21 +16,18 @@ import { UNIT_OPTIONS } from "@/features/items/schema";
 import { lookupSuppliersAction } from "@/features/lookup/actions";
 import type { LookupOption } from "@/features/lookup/types";
 import { createMaterialAction, updateMaterialAction } from "@/features/materials/actions";
-import {
-  MATERIAL_CATEGORY_LABELS,
-  type MaterialFormValues,
-  createMaterialSchema,
-} from "@/features/materials/schema";
-import { CODE_HINT, optionsOf } from "@/lib/fields";
+import { type MaterialFormValues, createMaterialSchema } from "@/features/materials/schema";
+import { CODE_HINT } from "@/lib/fields";
 import { applyActionErrors } from "@/lib/form-errors";
 
 type MaterialFormProps = {
   /** 省略時は新規登録 */
   editing?: { id: string; version: number; supplier: LookupOption | null };
+  categories: { value: string; label: string }[];
   defaultValues: MaterialFormValues;
 };
 
-export function MaterialForm({ editing, defaultValues }: MaterialFormProps) {
+export function MaterialForm({ editing, categories, defaultValues }: MaterialFormProps) {
   const router = useRouter();
   const form = useForm({
     resolver: zodResolver(createMaterialSchema, undefined, { raw: true }),
@@ -68,13 +65,7 @@ export function MaterialForm({ editing, defaultValues }: MaterialFormProps) {
           hint={editing ? "登録後は変更できません" : CODE_HINT}
           disabled={Boolean(editing)}
         />
-        <SelectField
-          control={control}
-          name="category"
-          label="区分"
-          required
-          options={optionsOf(MATERIAL_CATEGORY_LABELS)}
-        />
+        <SelectField control={control} name="categoryId" label="区分" required options={categories} />
         <TextField control={control} name="name" label="品名" required className="sm:col-span-2" />
         <TextField control={control} name="grade" label="材質" placeholder="例: SUS304" />
         <TextField control={control} name="dimensions" label="形状・寸法" placeholder="例: 丸棒 φ20×4000" />

@@ -91,11 +91,17 @@ async function seedSuppliers() {
 
 async function seedMaterials() {
   const supplierId = idsByCode(await db.supplier.findMany());
+  const categoryId = idsByCode(await db.materialCategory.findMany());
   await forMissing(MATERIALS, await db.item.findMany(), async (row) => {
-    const { supplier, isActive = true, ...values } = row;
+    const { category, supplier, isActive = true, ...values } = row;
     const { id } = await createMaterial(
       SEED_CONTEXT,
-      createMaterialSchema.parse({ ...values, defaultSupplierId: supplierId(supplier), notes: "" }),
+      createMaterialSchema.parse({
+        ...values,
+        categoryId: categoryId(category),
+        defaultSupplierId: supplierId(supplier),
+        notes: "",
+      }),
     );
     if (!isActive) await materialLifecycle.setActive(SEED_CONTEXT, id, false);
   });
@@ -103,13 +109,15 @@ async function seedMaterials() {
 
 async function seedProducts() {
   const customerId = idsByCode(await db.customer.findMany());
+  const categoryId = idsByCode(await db.productCategory.findMany());
   await forMissing(PRODUCTS, await db.item.findMany(), async (row) => {
-    const { customer, bom, safetyStock = "0", ...values } = row;
+    const { category, customer, bom, safetyStock = "0", ...values } = row;
     const { id } = await createProduct(
       SEED_CONTEXT,
       createProductSchema.parse({
         ...values,
-        unit: row.category === "UNIT" ? "台" : "個",
+        categoryId: categoryId(category),
+        unit: category === "UNIT" ? "台" : "個",
         safetyStock,
         customerId: customer ? customerId(customer) : "",
         notes: "",

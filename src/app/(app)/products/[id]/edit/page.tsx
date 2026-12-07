@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/common/page-header";
+import { categoryOptions, listProductCategories } from "@/features/categories/queries";
 import type { UNITS } from "@/features/items/schema";
 import { ProductForm } from "@/features/products/product-form";
 import { getProduct } from "@/features/products/queries";
@@ -22,12 +23,13 @@ export default async function EditProductPage({ params }: PageProps<"/products/[
         ]}
       />
       <ProductForm
+        categories={categoryOptions(await listProductCategories(), product.categoryId)}
         editing={{ id: item.id, version: item.version }}
         customer={product.customer}
         defaultValues={{
           code: item.code,
           name: item.name,
-          category: product.category,
+          categoryId: product.categoryId,
           drawingNumber: product.drawingNumber,
           revision: product.revision,
           customerId: product.customerId ?? "",

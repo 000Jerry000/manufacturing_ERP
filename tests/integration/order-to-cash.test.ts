@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { getReceivableLedger, listBillingTargets, listReceivables } from "@/features/invoices/queries";
+import { InvoicePdf } from "@/features/invoices/pdf";
+import { getInvoice, getReceivableLedger, listBillingTargets, listReceivables } from "@/features/invoices/queries";
 import * as invoices from "@/features/invoices/service";
 import { allocatePaymentSchema, paymentSchema } from "@/features/payments/schema";
 import * as payments from "@/features/payments/service";
@@ -297,6 +298,50 @@ describe("請求", () => {
     const nextClosing = addCalendarDays(today, 40);
     const target = (await listBillingTargets(nextClosing)).find((row) => row.customerId === returned.id);
     expect(target).toMatchObject({ isNegative: true, totalAmount: sum([-1100]) });
+  });
+
+  it("請求したあとで得意先や自社の情報を変えても、請求書の内容は変わらない", async () => {
+    const customer = await newCustomer({ name: "株式会社旧社名", address: "東京都架空区 旧住所" });
+    const { sale, shipment } = await postedSale(customer.id, "333.33", "3");
+    const id = await bill(customer.id, closing);
+    const company = await db.companySetting.findUniqueOrThrow({ where: { id: 1 } });
+    const printed = async () => JSON.stringify(InvoicePdf({ invoice: (await getInvoice(id))! }).props);
+    const before = await printed();
+
+    await db.customer.update({ where: { id: customer.id }, data: { name: "株式会社新社名", address: "新住所" } });
+    await db.companySetting.update({
+      where: { id: 1 },
+      data: { name: "移転した会社", address: "移転先", bankAccountNumber: "9999999", invoiceRegistrationNumber: "T9999999999999" },
+    });
+    try {
+      const invoice = (await getInvoice(id))!;
+      expect(invoice).toMatchObject({
+        customerName: "株式会社旧社名",
+        customerAddress: "東京都架空区 旧住所",
+        issuerName: company.name,
+        issuerAddress: company.address,
+        issuerRegistrationNumber: company.invoiceRegistrationNumber,
+      });
+      expect(invoice.bankAccount).toContain(company.bankAccountNumber);
+      expect(invoice.lines).toMatchObject([
+        { lineNumber: 1, saleLineId: sale.lines[0]!.id, saleType: "SALE", shipmentNumber: shipment.number, taxRate: 10 },
+      ]);
+      expect(String(invoice.lines[0]!.amount)).toBe(String(invoice.subtotal));
+      expect(await printed()).toBe(before);
+    } finally {
+      await db.companySetting.update({ where: { id: 1 }, data: company });
+    }
+
+    const { id: lineId } = await db.invoiceLine.findFirstOrThrow({ where: { invoiceId: id } });
+    await expect(db.invoiceLine.update({ where: { id: lineId }, data: { amount: 1 } })).rejects.toThrow(
+      "登録済みの記録(invoice_lines)",
+    );
+    await expect(db.invoice.update({ where: { id }, data: { totalAmount: 1 } })).rejects.toThrow(
+      "登録済みの記録(invoices)",
+    );
+    await expect(db.invoice.update({ where: { id }, data: { customerName: "書き換え" } })).rejects.toThrow(
+      "登録済みの記録(invoices)",
+    );
   });
 
   it("請求した売上は取り消せず、請求を取り消すと作り直せる", async () => {

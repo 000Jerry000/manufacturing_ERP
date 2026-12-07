@@ -293,6 +293,7 @@ export async function removePurchaseOrder(context: ServiceContext, target: Targe
   await db.$transaction(async (tx) => {
     const row = await findForUpdate(tx, target);
     assertStatus(row.status, ["DRAFT"], "作成中の発注だけ削除できます。");
+    await tx.purchaseOrderLine.deleteMany({ where: { purchaseOrderId: row.id } });
     await tx.purchaseOrder.delete({ where: { id: row.id } });
     await writeAudit(tx, context, {
       action: "DELETE",

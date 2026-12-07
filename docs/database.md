@@ -8,6 +8,9 @@ PostgreSQL 17 で動作を確認しています。スキーマの定義は `pris
 - テーブル名と列名は snake_case、日時は `timestamptz` です。
 - ほかのデータから参照されている行は削除できません(外部キーの `RESTRICT`)。使わなくなったマスタは停止、利用者は利用停止、社員は退職処理で無効にします。
 - データベースのタイムゾーンは UTC です。マイグレーションで設定するため、接続先を変えるときに手で設定する必要はありません。理由は[アーキテクチャ](architecture.md#日付とキャッシュ)にあります。
+- 伝票を削除しても、明細や実績は一緒に消えません。連動して削除(`CASCADE`)するのは、利用者のセッション、製品の部品構成のように、親がなければ意味を持たないものだけです。
+- 登録日時(`created_at`)と更新日時(`updated_at`)を持ちます。追記だけの表(台帳、売上、請求の明細など)には、更新日時がありません。`products` と `materials` の日時は、1 対 1 の `items` にあります。
+- 確定した内容は、あとでマスタを変えても変わりません。請求には得意先・自社・振込先・明細を、製造指示には部品構成と工程の版を、完成した製造には実際原価と標準原価を残します。
 - 監査ログは対象の名称も保存するため、対象を削除したあとも内容を確認できます。
 - 業務データの更新と監査ログの記録は、同じトランザクションで行います。
 - アプリケーションの不具合があっても守るべき条件は、DB の制約でも保証します。
@@ -28,7 +31,10 @@ erDiagram
   shipments ||--o{ sales : "計上・返品・値引"
   sales ||--|{ sale_lines : "明細"
   sales ||--o{ invoice_sales : "請求に含める"
-  invoices ||--|{ invoice_sales : "内訳"
+  invoices ||--|{ invoice_sales : "含めた売上"
+  invoices ||--|{ invoice_lines : "発行時の明細"
+  invoices ||--|{ invoice_taxes : "税率ごとの消費税"
+  sale_lines ||--o{ invoice_lines : "元の売上"
   invoices ||--o{ payment_allocations : "消込"
   payments ||--o{ payment_allocations : "消込"
   invoices ||--o{ receivable_entries : "売掛金の増加"
@@ -40,6 +46,9 @@ erDiagram
 ```mermaid
 erDiagram
   sales_order_lines ||--o{ production_orders : "受注生産"
+  boms ||--o{ production_orders : "計画に使った版"
+  routings ||--o{ production_orders : "計画に使った版"
+  production_orders ||--o{ production_costs : "確定した原価"
   production_orders ||--o{ production_order_materials : "部材"
   production_orders ||--|{ production_order_operations : "工程"
   production_order_operations ||--o{ work_logs : "作業実績"
@@ -67,7 +76,8 @@ erDiagram
 | `verifications` | Better Auth が使う確認用トークン |
 | `rate_limits` | ログイン試行回数 |
 | `roles` | ロール(9 種類) |
-| `role_permissions` | ロールに付与した権限 |
+| `permissions` | 権限の一覧。`src/lib/permissions.ts` と同じ内容を、マイグレーションで登録する |
+| `role_permissions` | ロールに付与した権限。`permissions` にある権限だけを付与できる |
 | `user_roles` | 利用者とロールの対応(兼務可) |
 | `audit_logs` | 監査ログ |
 | `notifications` | 利用者ごとの通知 |
@@ -76,7 +86,7 @@ erDiagram
 ```
 users ─┬─< sessions
        ├─< accounts
-       ├─< user_roles >── roles ──< role_permissions
+       ├─< user_roles >── roles ──< role_permissions >── permissions
        ├─< notifications
        └─< audit_logs(操作者)
 ```
@@ -88,16 +98,18 @@ users ─┬─< sessions
 | `customers` | 得意先。締日と支払日、消費税の端数処理、売上計上基準(出荷・検収)、与信限度額 |
 | `suppliers` | 仕入先。材料仕入、部品仕入、外注加工の区分と支払条件 |
 | `items` | 品目。製品と材料に共通するコード、品名、単位、標準原価、安全在庫、日数 |
-| `products` | 製品だけの項目。図番、改訂、得意先、標準販売単価 |
-| `materials` | 材料だけの項目。材質、寸法、標準仕入先、発注単位 |
-| `bom_lines` | 部品構成。製品 1 単位あたりの部材の数量とロス率 |
+| `product_categories`、`material_categories` | 製品と材料の区分。最初の区分は、マイグレーションで登録する |
+| `products` | 製品だけの項目。区分、図番、改訂、得意先、標準販売単価 |
+| `materials` | 材料だけの項目。区分、材質、寸法、標準仕入先、発注単位 |
+| `boms` | 部品構成の版。変更するたびに新しい版を作り、使用中の版は製品ごとに 1 つ |
+| `bom_lines` | 版ごとの部材。製品 1 単位あたりの数量とロス率 |
 | `departments` | 部署 |
 | `employees` | 社員。`users.employee_id` でログインアカウントと 1 対 1 で対応する |
 | `number_sequences` | 採番の現在値 |
 
 ```
 customers ──< products ──1:1── items ──1:1── materials >── suppliers
-    │             └──< bom_lines >──┘
+    │             └──< boms ──< bom_lines >── items(部材)
     └── 営業担当 ──> employees >── departments
                         └──1:1── users
 ```
@@ -125,7 +137,8 @@ customers ─┬─< quotations ──< quotation_lines >── items
 |---|---|
 | `shipments`、`shipment_lines` | 出荷と明細。売上の計上基準を写し、検収日を持つ |
 | `sales`、`sale_lines` | 売上、返品、値引と、それぞれの取消。追記だけで、更新も削除もしない |
-| `invoices`、`invoice_taxes` | 請求と、税率ごとの対象額・消費税額。入金済の金額を持つ |
+| `invoices` | 請求。発行したときの得意先、自社、振込先の情報と、入金済の金額を持つ |
+| `invoice_lines`、`invoice_taxes` | 発行したときの明細と、税率ごとの対象額・消費税額。追記だけ |
 | `invoice_sales` | 請求に含めた売上。請求を取り消すと `is_active` を外し、売上を未請求に戻す |
 | `payments`、`payment_allocations` | 入金と、請求ごとに充てた金額 |
 | `receivable_entries` | 売掛金の台帳。請求で増え、入金と振込手数料で減る。追記だけ |
@@ -145,12 +158,14 @@ receivable_entries ── invoices または payments
 | テーブル | 内容 |
 |---|---|
 | `processes` | 工程マスタ。社内か外注か、時間単価、1 日の能力 |
-| `routing_steps` | 製品ごとの工程順序。段取り時間、加工時間、外注の単価と日数 |
+| `routings` | 工程順序の版。部品構成と同じく、変更するたびに新しい版を作る |
+| `routing_steps` | 版ごとの工程。段取り時間、加工時間、外注の単価と日数 |
 | `calendar_days` | 土日以外の休業日と、土日の出勤日 |
-| `production_orders` | 生産計画と製造指示。1 つのテーブルで、状態によって区別する |
+| `production_orders` | 生産計画と製造指示。1 つのテーブルで、状態によって区別する。計画に使った部品構成と工程の版も参照する(版を導入する前の計画では空) |
 | `production_order_materials` | 製造に使う部材と出庫済の数。計画時の部品構成を写す |
 | `production_order_operations` | 製造指示の工程。計画時の工程と単価を写し、良品数と不良数を持つ |
 | `work_logs` | 作業実績。計測中は `minutes` が空。時間単価と原価も残す |
+| `production_costs` | 完成か中止のときに確定した実際原価と、そのときの標準原価。完成を取り消すと無効にし、もう一度完成すると新しい行を加える |
 | `inspections` | 受入・工程内・最終の検査。種類に応じて、入荷明細、工程、製造指示のどれかを参照する |
 | `inspection_measurements`、`inspection_defects` | 測定の結果と、不合格の内訳 |
 
@@ -174,7 +189,7 @@ suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_rec
                                                                   └──< stock_movements >── warehouses
 ```
 
-`stock_balances` と `item_stocks` は、台帳の合計と常に一致します。結合テストでも一致を確認しています。
+`stock_balances` と `item_stocks` は、台帳の合計と常に一致します。トランザクションを確定するときに DB のトリガーが確認し、入出庫を記録せずに在庫数だけを変えた場合は、すべてを取り消します。
 
 ## テーブル(勤怠)
 
@@ -182,8 +197,42 @@ suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_rec
 |---|---|
 | `attendance_records` | 社員の 1 日分の勤怠。区分、出勤と退勤の時刻、休憩 |
 | `attendance_months` | 社員の 1 か月分の申請と承認。集計は、承認した時点の値を残す |
+| `leave_requests` | 休暇の申請。承認すると、期間中の稼働日に `attendance_records` を登録する |
 
 所定の勤務時間は `company_settings` にあります。
+
+## 要件の名称との対応
+
+要件にある 44 の項目は、次のテーブルで実現しています。
+
+| 要件 | テーブル |
+|---|---|
+| Users、Roles、Permissions | `users`、`roles`、`permissions`(付与は `user_roles` と `role_permissions`) |
+| Employees、Departments | `employees`、`departments` |
+| Customers、Suppliers | `customers`、`suppliers` |
+| Products、ProductCategories | `products` と `items`、`product_categories` |
+| Materials、MaterialCategories | `materials` と `items`、`material_categories` |
+| BillsOfMaterials、BOMItems | `boms`、`bom_lines` |
+| Routings、RoutingProcesses | `routings`、`routing_steps` |
+| Quotations、QuotationItems | `quotations`、`quotation_lines` |
+| SalesOrders、SalesOrderItems | `sales_orders`、`sales_order_lines` |
+| ProductionOrders、ProductionProcesses | `production_orders`、`production_order_operations` |
+| WorkRecords | `work_logs` |
+| PurchaseOrders、PurchaseOrderItems | `purchase_orders`、`purchase_order_lines` |
+| GoodsReceipts、GoodsReceiptItems | `goods_receipts`、`goods_receipt_lines` |
+| Inventory | `stock_balances`(倉庫ごと)と `item_stocks`(合計と評価単価) |
+| InventoryTransactions | `stock_movements` |
+| Stocktakes、StocktakeItems | `stocktakes`、`stocktake_lines` |
+| Shipments、ShipmentItems | `shipments`、`shipment_lines` |
+| Invoices、InvoiceItems | `invoices`、`invoice_lines` |
+| Payments、PaymentAllocations | `payments`、`payment_allocations` |
+| AttendanceRecords、LeaveRequests | `attendance_records`、`leave_requests` |
+| QualityInspections、QualityInspectionItems | `inspections`、`inspection_measurements` と `inspection_defects` |
+| ProductionCosts | `production_costs` |
+| Notifications、AuditLogs | `notifications`、`audit_logs` |
+| SystemSettings | `company_settings` |
+
+論理削除は、状態を表す列で行います。マスタは `is_active`、社員は `retirement_date`、伝票は状態か `cancelled_at` です。
 
 ## Prisma スキーマ外の制約
 
@@ -196,6 +245,7 @@ suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_rec
 | `audit_logs` | 更新と削除をトリガーで拒否する |
 | `customers`、`suppliers` | 締日と支払日は 1〜28 か 31、登録番号は「T + 13 桁」、与信限度額は 0 以上 |
 | `items`、`products`、`materials` | 単価、原価、在庫数、日数は 0 以上、発注単位は 0 より大きい。`products` は製品、`materials` は材料の品目だけ |
+| `boms`、`routings` | 使用中の版は製品ごとに 1 つ(部分一意索引)。製造指示が参照する版は削除できない |
 | `bom_lines` | 数量は 0 より大きい、ロス率は 0 以上 100 未満、自分自身を部材にできない |
 | `employees` | 退職日は入社日以降 |
 | `quotations` | 有効期限は見積日以降 |
@@ -209,14 +259,17 @@ suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_rec
 | `goods_receipt_lines` | 受け入れた数は、納品数から返品数を引いた数と等しい |
 | `shipments`、`shipment_lines` | 検収日は検収基準の出荷だけ。数量は 0 より大きい |
 | `sales`、`sale_lines` | 売上は 0 以上、返品と値引は 0 以下(取消は反対)。返品と値引には元の売上が必要。更新と削除をトリガーで拒否する |
-| `invoices` | 入金済の金額は 0 以上で、請求額を超えない。取消以外の請求は、得意先と締日ごとに 1 件まで(部分一意索引) |
+| `invoices` | 入金済の金額は 0 以上で、請求額を超えない。取消以外の請求は、得意先と締日ごとに 1 件まで(部分一意索引)。入金済の金額と取消の情報のほかは変更できず、削除もできない(トリガー) |
+| `invoice_lines`、`invoice_taxes` | 更新と削除をトリガーで拒否する |
+| `production_costs` | 合計は費目の合計と等しい。有効な行は製造指示ごとに 1 件まで(部分一意索引)。取消は 1 回だけで、金額の変更と削除はトリガーで拒否する |
 | `invoice_sales` | 1 つの売上を、有効な 2 つの請求に含めない(部分一意索引) |
 | `payments`、`payment_allocations` | 入金額と消込額は 0 より大きい。消込の合計は、入金額と振込手数料の合計を超えない |
 | `receivable_entries` | 種類に応じて請求か入金を参照する。更新と削除をトリガーで拒否する |
-| `stock_balances`、`item_stocks` | 在庫数は 0 以上 |
+| `stock_balances`、`item_stocks` | 在庫数は 0 以上。確定するときに、`stock_movements` の合計と一致することを確認する(遅延制約トリガー) |
 | `stock_movements` | 数量は 0 以外。更新と削除をトリガーで拒否する |
 | `stocktakes`、`stocktake_lines` | 進行中の棚卸は倉庫ごとに 1 件まで(部分一意索引)。帳簿の数と実棚数は 0 以上 |
 | `attendance_records` | 休暇と欠勤には時刻がなく、出勤には出勤時刻が必要。退勤は出勤以降で 24 時間以内。休憩は 0〜480 分 |
 | `attendance_months` | 月は、その月の初日で保存する |
+| `leave_requests` | 終了日は開始日以降、日数は 0 より大きい。半日の休暇は 1 日だけで 0.5 日 |
 
 監査ログのトリガーは、アプリケーションからの誤操作や改ざんを防ぐものです。DB の管理者権限を持つ利用者による操作までは防げません。

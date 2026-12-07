@@ -44,13 +44,19 @@ export type PdfColumn<Row> = {
   value: (row: Row) => string;
 };
 
+/** 発行元として印刷する項目 */
+type Issuer = Pick<
+  CompanySettingInput,
+  "name" | "postalCode" | "address" | "phone" | "fax" | "invoiceRegistrationNumber"
+>;
+
 type BusinessDocumentProps<Row> = {
   title: string;
   number: string;
   date: Date;
   /** 宛先。会社名には「御中」、担当者がいれば「様」を付ける */
   to: { name: string; postalCode?: string; address?: string; department?: string; contactName?: string };
-  company: CompanySettingInput;
+  company: Issuer;
   /** 登録番号を載せる書類(請求書・納品書など) */
   showRegistrationNumber?: boolean;
   staffName?: string;

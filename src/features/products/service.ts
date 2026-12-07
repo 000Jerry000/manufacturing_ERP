@@ -1,22 +1,25 @@
 import "server-only";
+import { assertSelectableCategory } from "@/features/categories/service";
 import { PRODUCT_COLUMNS } from "@/features/products/columns";
-import { type BomLineRow, bomLineInclude, productInclude } from "@/features/products/queries";
+import { type BomLineRow, getCurrentBom, productInclude } from "@/features/products/queries";
 import type { BomInput, CreateProductInput, ProductInput } from "@/features/products/schema";
 import { Prisma } from "@/generated/prisma/client";
 import { type Description, describe, diffDescriptions } from "@/lib/audit";
+import { toDecimal } from "@/lib/money";
 import { writeAudit } from "@/server/audit";
 import { BusinessError, type ServiceContext } from "@/server/context";
 import { db } from "@/server/db";
+import { withRemovedLabels } from "@/server/documents";
 import { lockRow } from "@/server/locks";
 import { rethrowDuplicateCode } from "@/server/masters";
 import { nextMasterCode } from "@/server/numbering";
 
 function splitInput(input: ProductInput) {
-  const { category, drawingNumber, revision, customerId, standardPrice, ...common } = input;
+  const { categoryId, drawingNumber, revision, customerId, standardPrice, ...common } = input;
   const { name, unit, standardCost, safetyStock, leadTimeDays, notes } = common;
   return {
     item: { name, unit, standardCost, safetyStock, leadTimeDays, notes },
-    product: { category, drawingNumber, revision, customerId, standardPrice },
+    product: { categoryId, drawingNumber, revision, customerId, standardPrice },
   };
 }
 
@@ -31,6 +34,7 @@ export async function createProduct(context: ServiceContext, input: CreateProduc
           digits: 5,
           isTaken: async (value) => (await tx.item.count({ where: { code: value } })) > 0,
         }));
+      assertSelectableCategory(await tx.productCategory.findUnique({ where: { id: input.categoryId } }));
       const data = splitInput(input);
       const item = await tx.item.create({ data: { ...data.item, type: "PRODUCT", code } });
       const row = await tx.product.create({
@@ -62,6 +66,10 @@ export async function updateProduct(
       where: { itemId: id },
       include: productInclude,
     });
+    assertSelectableCategory(
+      await tx.productCategory.findUnique({ where: { id: input.categoryId } }),
+      before.categoryId,
+    );
     const data = splitInput(input);
     await tx.item.update({ where: { id }, data: { ...data.item, version: { increment: 1 } } });
     const after = await tx.product.update({
@@ -112,7 +120,9 @@ async function assertNoCycle(
       SELECT unnest(${componentIds}::uuid[])
       UNION
       SELECT line.component_item_id
-      FROM bom_lines line JOIN descendants ON line.product_id = descendants.id
+      FROM descendants
+      JOIN boms ON boms.product_id = descendants.id AND boms.is_current
+      JOIN bom_lines line ON line.bom_id = boms.id
     )
     SELECT 1 FROM descendants WHERE id = ${productId}::uuid LIMIT 1`;
   if (found.length > 0) {
@@ -122,7 +132,18 @@ async function assertNoCycle(
   }
 }
 
-/** 製品の部品構成を、渡された内容に置き換える */
+/** 並び順を含めて、構成の内容が同じかどうか */
+const bomKey = (lines: { componentItemId: string; quantity: unknown; lossRate: unknown; notes: string }[]) =>
+  JSON.stringify(
+    lines.map((line) => [
+      line.componentItemId,
+      toDecimal(String(line.quantity)).toString(),
+      toDecimal(String(line.lossRate)).toString(),
+      line.notes,
+    ]),
+  );
+
+/** 製品の部品構成の、新しい版を作る。前の版は、その構成で計画した製造指示のために残す */
 export async function updateBom(
   context: ServiceContext,
   productId: string,
@@ -133,15 +154,15 @@ export async function updateBom(
     // 別々の製品を同時に変更して循環ができることを防ぐため、構成の変更は 1 件ずつ処理する
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('bom_lines'))`;
     await lockRow(tx, "items", productId, version);
-    const product = await tx.product.findUnique({
-      where: { itemId: productId },
-      include: { item: true, bomLines: { include: bomLineInclude } },
-    });
+    const product = await tx.product.findUnique({ where: { itemId: productId }, include: { item: true } });
     if (!product) throw new BusinessError("対象の製品が見つかりません。");
+    const current = await getCurrentBom(tx, productId);
+    const before = current?.lines ?? [];
+    if (bomKey(before) === bomKey(lines)) return;
 
     const componentIds = lines.map((line) => line.componentItemId);
     const components = await tx.item.findMany({ where: { id: { in: componentIds } } });
-    const alreadyUsed = new Set(product.bomLines.map((line) => line.componentItemId));
+    const alreadyUsed = new Set(before.map((line) => line.componentItemId));
     lines.forEach((line, index) => {
       const component = components.find((item) => item.id === line.componentItemId);
       const message = !component
@@ -157,31 +178,29 @@ export async function updateBom(
     });
     await assertNoCycle(tx, productId, componentIds);
 
-    await tx.bomLine.deleteMany({ where: { productId } });
-    await tx.bomLine.createMany({
-      data: lines.map((line, index) => ({ ...line, productId, lineNumber: index + 1 })),
+    if (current) await tx.bom.update({ where: { id: current.id }, data: { isCurrent: false } });
+    const { _max: latest } = await tx.bom.aggregate({ where: { productId }, _max: { revision: true } });
+    const revision = (latest.revision ?? 0) + 1;
+    await tx.bom.create({
+      data: {
+        productId,
+        revision,
+        createdById: context.actor?.id,
+        createdAt: context.now,
+        lines: { create: lines.map((line, index) => ({ ...line, lineNumber: index + 1 })) },
+      },
     });
     await tx.item.update({ where: { id: productId }, data: { version: { increment: 1 } } });
 
-    const after = await tx.bomLine.findMany({ where: { productId }, include: bomLineInclude });
-    const beforeText = describeBom(product.bomLines);
-    const afterText = describeBom(after);
-    const changes = {
-      ...diffDescriptions(beforeText, afterText),
-      ...Object.fromEntries(
-        Object.entries(beforeText)
-          .filter(([label]) => !(label in afterText))
-          .map(([label, value]) => [label, { before: value, after: "" }]),
-      ),
-    };
-    if (Object.keys(changes).length === 0) return;
+    const beforeText = describeBom(before);
+    const afterText = describeBom((await getCurrentBom(tx, productId))!.lines);
     await writeAudit(tx, context, {
       action: "UPDATE",
       entityType: "product",
       entityId: productId,
       entityLabel: `${product.item.code} ${product.item.name}`,
-      summary: `製品「${product.item.code} ${product.item.name}」の部品構成を変更しました(${lines.length}点)`,
-      changes,
+      summary: `製品「${product.item.code} ${product.item.name}」の部品構成を変更しました(第${revision}版、${lines.length}点)`,
+      changes: diffDescriptions(beforeText, withRemovedLabels(beforeText, afterText)),
     });
   });
 }

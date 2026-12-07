@@ -18,10 +18,8 @@ export const metadata: Metadata = { title: "製造原価の詳細" };
 
 export default async function CostDetailPage({ params }: PageProps<"/costs/[id]">) {
   const { permissions } = await requirePermission("costs.view");
-  const { order, planned, actual, plannedTotal, actualTotal, operations, materials } = await findByRouteId(
-    params,
-    getCostDetail,
-  );
+  const { order, planned, actual, plannedTotal, actualTotal, standardCost, operations, materials } =
+    await findByRouteId(params, getCostDetail);
   const { item, salesOrderLine, completedQuantity } = order;
   const isCompleted = order.status === "COMPLETED";
   const unitCost = completedQuantity.gt(0) ? roundYen(actualTotal.div(toDecimal(completedQuantity))) : null;
@@ -90,7 +88,7 @@ export default async function CostDetailPage({ params }: PageProps<"/costs/[id]"
             ],
             ["製造数 / 完成数", `${formatDecimal(order.quantity)} / ${formatDecimal(completedQuantity)}${item.unit}`],
             ["単位あたり実際原価", unitCost && `${formatYen(unitCost)}/${item.unit}`],
-            ["標準原価", `${formatYen(item.standardCost)}/${item.unit}`],
+            ["標準原価", `${formatYen(standardCost)}/${item.unit}`],
             [
               "受注",
               salesOrderLine ? (

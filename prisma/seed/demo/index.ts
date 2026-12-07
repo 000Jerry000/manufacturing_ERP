@@ -37,6 +37,7 @@ export async function seedDemoHistory({ opening, today, now }: { opening: string
 
   for (const date of world.dates) {
     const day = new Day(world, date);
+    await staff.requestLeaves(day);
     await purchasing.run(day);
     await sales.run(day);
     await factory.run(day);

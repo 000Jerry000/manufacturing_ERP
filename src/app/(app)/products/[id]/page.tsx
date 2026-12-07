@@ -7,14 +7,11 @@ import { StockCard } from "@/features/inventory/stock-card";
 import { canViewProductCost, canViewSalesPrice } from "@/features/items/access";
 import { removeProductAction, setProductActiveAction } from "@/features/products/actions";
 import { BomCard } from "@/features/products/bom-card";
-import { getProduct, listBomLines, listWhereUsed } from "@/features/products/queries";
+import { getProduct, listBomLines, listRoutingSteps, listWhereUsed } from "@/features/products/queries";
 import { RoutingCard } from "@/features/products/routing-card";
-import { listRoutingSteps } from "@/features/products/routing-service";
-import { PRODUCT_CATEGORY_LABELS } from "@/features/products/schema";
 import { formatDateTime, formatDecimal } from "@/lib/format";
 import { findByRouteId } from "@/lib/route-params";
 import { requirePermission } from "@/server/auth/session";
-import { db } from "@/server/db";
 
 export const metadata: Metadata = { title: "製品の詳細" };
 
@@ -24,7 +21,7 @@ export default async function ProductDetailPage({ params }: PageProps<"/products
   const [lines, usedIn, steps] = await Promise.all([
     listBomLines(item.id),
     listWhereUsed(item.id),
-    listRoutingSteps(db, item.id),
+    listRoutingSteps(item.id),
   ]);
   const showPrice = canViewSalesPrice(permissions);
   const showCost = canViewProductCost(permissions);
@@ -61,7 +58,7 @@ export default async function ProductDetailPage({ params }: PageProps<"/products
             aside={<ActiveBadge isActive={item.isActive} activeLabel="使用中" inactiveLabel="使用停止" />}
             items={[
               ["製品コード", item.code],
-              ["区分", PRODUCT_CATEGORY_LABELS[product.category]],
+              ["区分", product.category.name],
               [
                 "得意先",
                 product.customer && (

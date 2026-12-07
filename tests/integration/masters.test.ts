@@ -1,4 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
+import { createCategorySchema } from "@/features/categories/schema";
+import { productCategories } from "@/features/categories/service";
 import { createCustomerSchema, updateCustomerSchema } from "@/features/customers/schema";
 import { createCustomer, customerLifecycle, updateCustomer } from "@/features/customers/service";
 import { listDepartments, saveDepartments } from "@/features/departments/service";
@@ -13,12 +15,16 @@ import { materialLifecycle, productLifecycle } from "@/features/items/lifecycle"
 import { createMaterialSchema } from "@/features/materials/schema";
 import { createMaterial } from "@/features/materials/service";
 import { createProductSchema } from "@/features/products/schema";
-import { createProduct, updateBom } from "@/features/products/service";
+import { listWhereUsed } from "@/features/products/queries";
+import { createProduct, updateBom, updateProduct } from "@/features/products/service";
 import { createUser, setUserActive, updateUser } from "@/features/users/service";
 import { type Actor, SYSTEM_CONTEXT, type ServiceContext } from "@/server/context";
 import { db } from "@/server/db";
 
 afterAll(() => db.$disconnect());
+
+const steel = await db.materialCategory.findUniqueOrThrow({ where: { code: "STEEL" } });
+const precisionPart = await db.productCategory.findUniqueOrThrow({ where: { code: "PRECISION_PART" } });
 
 const customerValues = {
   code: "",
@@ -55,7 +61,7 @@ const newMaterial = (code = "") =>
     createMaterialSchema.parse({
       code,
       name: "試験材料",
-      category: "STEEL",
+      categoryId: steel.id,
       grade: "S45C",
       dimensions: "",
       unit: "kg",
@@ -68,24 +74,22 @@ const newMaterial = (code = "") =>
     }),
   );
 
-const newProduct = () =>
-  createProduct(
-    SYSTEM_CONTEXT,
-    createProductSchema.parse({
-      code: "",
-      name: "試験製品",
-      category: "PRECISION_PART",
-      drawingNumber: "",
-      revision: "",
-      customerId: "",
-      unit: "個",
-      standardPrice: "0",
-      standardCost: "0",
-      safetyStock: "0",
-      leadTimeDays: "1",
-      notes: "",
-    }),
-  );
+const productInput = (categoryId = precisionPart.id) =>
+  createProductSchema.parse({
+    code: "",
+    name: "試験製品",
+    categoryId,
+    drawingNumber: "",
+    revision: "",
+    customerId: "",
+    unit: "個",
+    standardPrice: "0",
+    standardCost: "0",
+    safetyStock: "0",
+    leadTimeDays: "1",
+    notes: "",
+  });
+const newProduct = () => createProduct(SYSTEM_CONTEXT, productInput());
 
 const versionOf = async (id: string) => (await db.item.findUniqueOrThrow({ where: { id } })).version;
 
@@ -206,18 +210,33 @@ describe("製品と材料", () => {
 
   it("DB の制約で、材料の品目に製品の情報を付けられない", async () => {
     const { id } = await newMaterial();
-    await expect(db.product.create({ data: { itemId: id, category: "JIG" } })).rejects.toThrow();
+    await expect(db.product.create({ data: { itemId: id, categoryId: precisionPart.id } })).rejects.toThrow();
     await expect(
-      db.product.create({ data: { itemId: id, itemType: "MATERIAL", category: "JIG" } }),
+      db.product.create({ data: { itemId: id, itemType: "MATERIAL", categoryId: precisionPart.id } }),
     ).rejects.toThrow();
   });
 
-  it("部品構成を置き換え、追加・変更・削除を監査ログに残す", async () => {
+  it("部品構成を変えると新しい版になり、前の版と、追加・変更・削除の記録を残す", async () => {
     const [product, first, second] = await Promise.all([newProduct(), newMaterial(), newMaterial()]);
     await setBom(product.id, [first.id]);
     await setBom(product.id, [second.id], "2.5");
-    const lines = await db.bomLine.findMany({ where: { productId: product.id } });
-    expect(lines.map((line) => [line.componentItemId, line.quantity.toString()])).toEqual([[second.id, "2.5"]]);
+    const version = await versionOf(product.id);
+    await setBom(product.id, [second.id], "2.50");
+    expect(await versionOf(product.id), "内容が同じなら、新しい版を作らない").toBe(version);
+
+    const boms = await db.bom.findMany({
+      where: { productId: product.id },
+      include: { lines: true },
+      orderBy: { revision: "asc" },
+    });
+    expect(
+      boms.map((bom) => [bom.revision, bom.isCurrent, bom.lines.map((line) => [line.componentItemId, String(line.quantity)])]),
+    ).toEqual([
+      [1, false, [[first.id, "1"]]],
+      [2, true, [[second.id, "2.5"]]],
+    ]);
+    expect(await listWhereUsed(first.id), "使用中でない版は、使用先に含めない").toEqual([]);
+    expect((await listWhereUsed(second.id)).map((row) => row.product.itemId)).toEqual([product.id]);
 
     const log = await db.auditLog.findFirstOrThrow({
       where: { entityId: product.id, action: "UPDATE" },
@@ -235,6 +254,9 @@ describe("製品と材料", () => {
     await setBom(b.id, [c.id]);
     await expect(setBom(c.id, [a.id])).rejects.toThrow("この製品自身が含まれてしまう");
     await expect(setBom(a.id, [a.id])).rejects.toThrow("この製品自身が含まれてしまう");
+    // 前の版の構成は、循環に数えない
+    await setBom(b.id, []);
+    await setBom(c.id, [a.id]);
   });
 
   it("別々の製品を同時に変更しても、循環はできない", async () => {
@@ -259,6 +281,39 @@ describe("製品と材料", () => {
     await expect(materialLifecycle.remove(SYSTEM_CONTEXT, material.id)).rejects.toThrow("削除できません");
     await productLifecycle.remove(SYSTEM_CONTEXT, product.id);
     await materialLifecycle.remove(SYSTEM_CONTEXT, material.id);
+  });
+});
+
+describe("品目の区分", () => {
+  const newCategory = (code: string, name: string) =>
+    productCategories.create(SYSTEM_CONTEXT, createCategorySchema.parse({ code, name, sortOrder: "900" }));
+
+  it("コードと名前は重複できず、使っている区分は削除できない", async () => {
+    const { id } = await newCategory("test-1", "試験区分");
+    expect(await db.productCategory.findUniqueOrThrow({ where: { id } })).toMatchObject({ code: "TEST-1", version: 1 });
+    // 一覧の絞り込みで「すべて」を表す値とは区別する
+    expect(createCategorySchema.safeParse({ code: "all", name: "すべて", sortOrder: "1" }).success).toBe(false);
+    await expect(newCategory("TEST-1", "別の名前")).rejects.toMatchObject({ fieldErrors: { code: expect.any(String) } });
+    await expect(newCategory("TEST-2", "試験区分")).rejects.toMatchObject({ fieldErrors: { name: expect.any(String) } });
+
+    await productCategories.update(SYSTEM_CONTEXT, id, 1, { name: "試験区分(改)", sortOrder: 910 });
+    await expect(
+      productCategories.update(SYSTEM_CONTEXT, id, 1, { name: "古い画面", sortOrder: 910 }),
+    ).rejects.toThrow("ほかの利用者");
+    const product = await createProduct(SYSTEM_CONTEXT, productInput(id));
+    await expect(productCategories.remove(SYSTEM_CONTEXT, id)).rejects.toThrow("使用停止");
+    await productLifecycle.remove(SYSTEM_CONTEXT, product.id);
+    await productCategories.remove(SYSTEM_CONTEXT, id);
+    expect(await db.auditLog.count({ where: { entityId: id, entityType: "productCategory" } })).toBe(3);
+  });
+
+  it("使用停止の区分は新しく選べないが、付けてある製品は編集できる", async () => {
+    const { id } = await newCategory("TEST-3", "停止する区分");
+    const product = await createProduct(SYSTEM_CONTEXT, productInput(id));
+    await productCategories.setActive(SYSTEM_CONTEXT, id, false);
+    await expect(createProduct(SYSTEM_CONTEXT, productInput(id))).rejects.toThrow("使用中の区分");
+    await updateProduct(SYSTEM_CONTEXT, product.id, 1, { ...productInput(id), name: "改名した製品" });
+    await expect(createProduct(SYSTEM_CONTEXT, productInput(steel.id)), "材料の区分").rejects.toThrow("使用中の区分");
   });
 });
 

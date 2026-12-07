@@ -29,6 +29,8 @@ export const listParams = {
       .catch(() => businessToday().slice(0, 7))
       .default(() => businessToday().slice(0, 7)),
   ),
+  /** 区分などのコード。「ALL」は絞り込みなし */
+  code: z.preprocess(first, z.string().regex(/^[A-Z0-9._-]{1,30}$/).catch("ALL").default("ALL")),
   /** 関連データの ID。「ALL」は絞り込みなし */
   id: z.preprocess(first, z.uuid().or(z.literal("ALL")).catch("ALL").default("ALL")),
   direction: (fallback: "asc" | "desc") =>

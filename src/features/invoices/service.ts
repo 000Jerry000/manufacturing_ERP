@@ -3,7 +3,7 @@ import { postReceivables, reverseReceivables } from "@/features/invoices/ledger"
 import { OPEN_INVOICE } from "@/features/invoices/queries";
 import type { CreateInvoicesInput } from "@/features/invoices/schema";
 import { UNBILLED_SALE } from "@/features/sales/queries";
-import type { Prisma } from "@/generated/prisma/client";
+import type { CompanySetting, Prisma } from "@/generated/prisma/client";
 import { businessToday, formatDate, formatYen, fromIsoDate } from "@/lib/format";
 import { sum, summarizeTax } from "@/lib/money";
 import { latestClosingDate, paymentDueDate } from "@/lib/payment-terms";
@@ -31,6 +31,18 @@ export async function createInvoices(context: ServiceContext, input: CreateInvoi
   );
 }
 
+/** 請求書に印刷する振込先。登録していなければ空欄 */
+const bankAccountOf = (company: CompanySetting) =>
+  company.bankName &&
+  [
+    company.bankName,
+    company.bankBranch,
+    company.bankAccountType,
+    company.bankAccountNumber,
+    company.bankAccountHolder,
+  ].join(" ");
+
+/** 得意先、自社、明細の内容は請求に写して残し、あとでマスタを変えても発行した請求書が変わらないようにする */
 async function createInvoice(
   tx: Prisma.TransactionClient,
   context: ServiceContext,
@@ -56,7 +68,8 @@ async function createInvoice(
   }
   const sales = await tx.sale.findMany({
     where: { ...UNBILLED_SALE, customerId: customer.id, salesDate: { lte: fromIsoDate(closingDate) } },
-    include: { lines: true },
+    include: { lines: { orderBy: { lineNumber: "asc" } }, shipment: { select: { number: true } } },
+    orderBy: [{ salesDate: "asc" }, { number: "asc" }],
   });
   if (sales.length === 0) {
     throw new BusinessError(`${customer.name}には、請求していない売上がありません。画面を再読み込みしてください。`);
@@ -70,6 +83,8 @@ async function createInvoice(
   }
   const open = await tx.invoice.findMany({ where: { ...OPEN_INVOICE, customerId: customer.id } });
 
+  const company = await tx.companySetting.findUniqueOrThrow({ where: { id: 1 } });
+
   const row = await tx.invoice.create({
     data: {
       number: await nextDocumentNumber(tx, "IV", issueDate),
@@ -77,6 +92,16 @@ async function createInvoice(
       closingDate: fromIsoDate(closingDate),
       issueDate: fromIsoDate(issueDate),
       dueDate: fromIsoDate(paymentDueDate(closingDate, customer)),
+      customerName: customer.name,
+      customerPostalCode: customer.postalCode,
+      customerAddress: customer.address,
+      issuerName: company.name,
+      issuerPostalCode: company.postalCode,
+      issuerAddress: company.address,
+      issuerPhone: company.phone,
+      issuerFax: company.fax,
+      issuerRegistrationNumber: company.invoiceRegistrationNumber,
+      bankAccount: bankAccountOf(company),
       taxRounding: customer.taxRounding,
       subtotal: tax.subtotal.toString(),
       taxAmount: tax.taxAmount.toString(),
@@ -85,6 +110,24 @@ async function createInvoice(
       notes: input.notes,
       createdById: context.actor?.id ?? null,
       createdAt: context.now,
+      lines: {
+        create: sales
+          .flatMap((sale) => sale.lines.map((line) => ({ sale, line })))
+          .map(({ sale, line }, index) => ({
+            lineNumber: index + 1,
+            saleLineId: line.id,
+            saleType: sale.type,
+            salesDate: sale.salesDate,
+            shipmentNumber: sale.shipment.number,
+            name: line.name,
+            specification: line.specification,
+            quantity: line.quantity,
+            unit: line.unit,
+            unitPrice: line.unitPrice,
+            amount: line.amount,
+            taxRate: line.taxRate,
+          })),
+      },
       taxes: {
         create: tax.taxes.map((item) => ({
           taxRate: item.taxRate,

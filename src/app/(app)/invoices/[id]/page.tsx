@@ -13,11 +13,11 @@ import { Quantity } from "@/components/common/quantity";
 import { Button } from "@/components/ui/button";
 import { cancelInvoiceAction } from "@/features/invoices/actions";
 import { InvoiceStatusBadge } from "@/features/invoices/invoice-status";
-import { getInvoice } from "@/features/invoices/queries";
+import { getInvoice, invoiceTaxOf } from "@/features/invoices/queries";
 import { PAYMENT_METHOD_LABELS } from "@/features/payments/schema";
 import { SALE_TYPE_LABELS } from "@/features/sales/schema";
 import { formatDate, formatDateTime, formatDecimal, formatYen } from "@/lib/format";
-import { summarizeTax, taxRateLabel } from "@/lib/money";
+import { taxRateLabel } from "@/lib/money";
 import { findByRouteId } from "@/lib/route-params";
 import { requirePermission } from "@/server/auth/session";
 
@@ -26,17 +26,16 @@ export const metadata: Metadata = { title: "請求の詳細" };
 export default async function InvoiceDetailPage({ params }: PageProps<"/invoices/[id]">) {
   const { permissions } = await requirePermission("invoices.view");
   const invoice = await findByRouteId(params, getInvoice);
-  const { customer } = invoice;
   const outstanding = invoice.totalAmount.sub(invoice.paidAmount);
   const isOpen = !invoice.cancelledAt && outstanding.gt(0);
-  const lines = invoice.sales.flatMap(({ sale }) => sale.lines.map((line) => ({ ...line, sale })));
+  const { lines } = invoice;
   const allocations = invoice.allocations.filter((row) => !row.payment.cancelledAt);
 
   return (
     <>
       <PageHeader
         title={invoice.number}
-        description={`${customer.name} ${formatDate(invoice.closingDate)}締め`}
+        description={`${invoice.customerName} ${formatDate(invoice.closingDate)}締め`}
         badge={<InvoiceStatusBadge invoice={invoice} />}
         trail={[{ label: "請求・入金" }, { label: "請求", href: "/invoices" }]}
         actions={
@@ -88,7 +87,7 @@ export default async function InvoiceDetailPage({ params }: PageProps<"/invoices
                 href={`/customers/${invoice.customerId}`}
                 allowed={permissions.has("customers.view")}
               >
-                {customer.name}
+                {invoice.customerName}
               </RelatedLink>,
             ],
             ["締日", formatDate(invoice.closingDate)],
@@ -117,12 +116,12 @@ export default async function InvoiceDetailPage({ params }: PageProps<"/invoices
         rows={lines}
         rowKey={(line) => line.id}
         empty="明細はありません。"
-        footer={<DocumentTotals tax={summarizeTax(lines, invoice.taxRounding)} colSpan={8} />}
+        footer={<DocumentTotals tax={invoiceTaxOf(invoice)} colSpan={8} />}
         columns={[
-          { label: "計上日", value: ({ sale }) => formatDate(sale.salesDate) },
+          { label: "計上日", value: (line) => formatDate(line.salesDate) },
           {
             label: "売上番号",
-            value: ({ sale }) => (
+            value: ({ saleLine: { sale } }) => (
               <RelatedLink href={`/sales/${sale.id}`} allowed={permissions.has("sales.view")}>
                 {sale.number}
               </RelatedLink>
@@ -130,15 +129,15 @@ export default async function InvoiceDetailPage({ params }: PageProps<"/invoices
           },
           {
             label: "出荷番号",
-            value: ({ sale }) => (
-              <RelatedLink href={`/shipments/${sale.shipment.id}`} allowed={permissions.has("shipments.view")}>
-                {sale.shipment.number}
+            value: ({ saleLine: { sale }, shipmentNumber }) => (
+              <RelatedLink href={`/shipments/${sale.shipmentId}`} allowed={permissions.has("shipments.view")}>
+                {shipmentNumber}
               </RelatedLink>
             ),
           },
           {
             label: "品名",
-            value: ({ sale, name }) => (sale.type === "RETURN" ? `${SALE_TYPE_LABELS.RETURN}: ${name}` : name),
+            value: ({ saleType, name }) => (saleType === "RETURN" ? `${SALE_TYPE_LABELS.RETURN}: ${name}` : name),
           },
           { label: "数量", align: "right", value: (line) => <Quantity value={line.quantity} unit={line.unit} /> },
           { label: "単価", align: "right", value: (line) => formatDecimal(line.unitPrice) },

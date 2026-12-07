@@ -129,6 +129,7 @@ export async function removeQuotation(context: ServiceContext, { id, version }: 
     await lockRow(tx, "quotations", id, version);
     const row = await tx.quotation.findUniqueOrThrow({ where: { id } });
     assertStatus(row.status, ["DRAFT"], "作成中の見積だけ削除できます。");
+    await tx.quotationLine.deleteMany({ where: { quotationId: id } });
     await tx.quotation.delete({ where: { id } });
     await writeAudit(tx, context, {
       action: "DELETE",

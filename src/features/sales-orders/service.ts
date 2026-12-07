@@ -196,6 +196,7 @@ export async function removeSalesOrder(context: ServiceContext, { id, version }:
     await lockRow(tx, "sales_orders", id, version);
     const row = await tx.salesOrder.findUniqueOrThrow({ where: { id } });
     assertStatus(row.status, ["DRAFT"], "未確定の受注だけ削除できます。確定後は取消にしてください。");
+    await tx.salesOrderLine.deleteMany({ where: { salesOrderId: id } });
     await tx.salesOrder.delete({ where: { id } });
     await writeAudit(tx, context, {
       action: "DELETE",

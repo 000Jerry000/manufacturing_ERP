@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/common/page-header";
+import { categoryOptions, listMaterialCategories } from "@/features/categories/queries";
 import type { UNITS } from "@/features/items/schema";
 import { MaterialForm } from "@/features/materials/material-form";
 import { getMaterial } from "@/features/materials/queries";
@@ -22,11 +23,12 @@ export default async function EditMaterialPage({ params }: PageProps<"/materials
         ]}
       />
       <MaterialForm
+        categories={categoryOptions(await listMaterialCategories(), material.categoryId)}
         editing={{ id: item.id, version: item.version, supplier: material.defaultSupplier }}
         defaultValues={{
           code: item.code,
           name: item.name,
-          category: material.category,
+          categoryId: material.categoryId,
           grade: material.grade,
           dimensions: material.dimensions,
           unit: item.unit as (typeof UNITS)[number],

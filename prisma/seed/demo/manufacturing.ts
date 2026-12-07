@@ -164,14 +164,16 @@ export class Factory {
       include: { materials: true, operations: { orderBy: { sequence: "asc" }, include: { process: true } } },
       orderBy: [{ dueDate: "asc" }, { number: "asc" }],
     });
-    const routings = await db.routingStep.findMany({ where: { productId: { in: orders.map((row) => row.itemId) } } });
+    const steps = await db.routingStep.findMany({
+      where: { routingId: { in: orders.flatMap((row) => row.routingId ?? []) } },
+    });
 
     for (const order of orders) {
       if (order.materials.some((line) => line.issuedQuantity.lt(line.requiredQuantity))) continue;
       const index = order.operations.findIndex((row) => row.status !== "COMPLETED");
       const operation = order.operations[index];
       if (!operation || operation.isOutsourced) continue;
-      const step = routings.find((row) => row.productId === order.itemId && row.sequence === operation.sequence)!;
+      const step = steps.find((row) => row.routingId === order.routingId && row.sequence === operation.sequence)!;
       const input = index > 0 ? order.operations[index - 1]!.goodQuantity : order.quantity;
       let remaining = input.sub(operation.goodQuantity).sub(operation.defectQuantity).toNumber();
       let needsSetup = operation.status === "PENDING" && step.setupMinutes.gt(0);

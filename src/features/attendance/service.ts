@@ -30,7 +30,7 @@ const ownEmployeeId = async (tx: Tx, context: ServiceContext) =>
     : null;
 
 /** 変更できるのは、本人と、勤怠を管理する人だけ */
-async function assertCanChange(tx: Tx, context: ServiceContext, employeeId: string) {
+export async function assertCanChange(tx: Tx, context: ServiceContext, employeeId: string) {
   if (!context.actor || context.actor.permissions.has("attendance.edit")) return;
   if ((await ownEmployeeId(tx, context)) !== employeeId) {
     throw new BusinessError("ほかの社員の勤怠は変更できません。");
@@ -48,7 +48,7 @@ async function loadOwnEmployee(tx: Tx, context: ServiceContext) {
 }
 
 /** その日を含む月をロックする。初めて記録する月なら、ここで作る */
-async function lockOpenMonth(tx: Tx, employeeId: string, isoDate: string) {
+export async function lockOpenMonth(tx: Tx, employeeId: string, isoDate: string) {
   const month = fromIsoDate(`${isoDate.slice(0, 7)}-01`);
   await tx.attendanceMonth.createMany({ data: [{ employeeId, month }], skipDuplicates: true });
   const where = { employeeId_month: { employeeId, month } };
@@ -110,7 +110,7 @@ export async function clockOut(context: ServiceContext) {
   });
 }
 
-function assertEmployed(employee: { hireDate: Date; retirementDate: Date | null }, isoDate: string) {
+export function assertEmployed(employee: { hireDate: Date; retirementDate: Date | null }, isoDate: string) {
   const date = fromIsoDate(isoDate);
   if (date < employee.hireDate || (employee.retirementDate && date > employee.retirementDate)) {
     throw new BusinessError("在籍していない日の勤怠は登録できません。");
@@ -163,6 +163,7 @@ export async function saveAttendance(context: ServiceContext, input: AttendanceI
 
     const key = { employeeId: employee.id, workDate: fromIsoDate(input.workDate) };
     const before = await tx.attendanceRecord.findUnique({ where: { employeeId_workDate: key } });
+    if (before?.type !== input.type) assertNoLeaveRequest(before);
     const data = {
       type: input.type,
       ...times,
@@ -187,6 +188,13 @@ export async function saveAttendance(context: ServiceContext, input: AttendanceI
   });
 }
 
+/** 休暇の申請と食い違わないよう、申請から登録した日は、申請を取り消して直す */
+function assertNoLeaveRequest(record: { leaveRequestId: string | null } | null) {
+  if (record?.leaveRequestId) {
+    throw new BusinessError("休暇の申請から登録した日のため、変更できません。先に休暇の申請を取り消してください。");
+  }
+}
+
 /** 誤って打刻した日などの記録を消す */
 export async function removeAttendance(context: ServiceContext, input: { employeeId: string; workDate: string }) {
   await db.$transaction(async (tx) => {
@@ -197,6 +205,7 @@ export async function removeAttendance(context: ServiceContext, input: { employe
       include: { employee: true },
     });
     if (!before) return;
+    assertNoLeaveRequest(before);
     await tx.attendanceRecord.delete({ where: { id: before.id } });
     const empty = Object.fromEntries(recordColumns.map(([label]) => [label, ""]));
     await auditDay(tx, context, {

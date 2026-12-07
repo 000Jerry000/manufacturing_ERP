@@ -183,7 +183,7 @@ export const lookupPlannableProductsAction = authorizedAction({
     const rows = await db.product.findMany({
       where: {
         item: { isActive: true },
-        routingSteps: { some: {} },
+        routings: { some: { isCurrent: true, steps: { some: {} } } },
         ...(query && {
           OR: [
             { item: { code: { contains: halfWidth, mode: "insensitive" } } },

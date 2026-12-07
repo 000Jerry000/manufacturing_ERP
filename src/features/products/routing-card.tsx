@@ -5,7 +5,7 @@ import { StatusBadge } from "@/components/common/status-badge";
 import { Button } from "@/components/ui/button";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { operationCost } from "@/features/production/cost";
-import type { RoutingStepRow } from "@/features/products/routing-service";
+import type { RoutingStepRow } from "@/features/products/queries";
 import { formatDecimal, formatYen } from "@/lib/format";
 import { sum } from "@/lib/money";
 

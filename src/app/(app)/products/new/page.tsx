@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/common/page-header";
+import { categoryOptions, listProductCategories } from "@/features/categories/queries";
 import { ProductForm } from "@/features/products/product-form";
 import { requirePermission } from "@/server/auth/session";
 
@@ -7,6 +8,7 @@ export const metadata: Metadata = { title: "製品の登録" };
 
 export default async function NewProductPage() {
   await requirePermission("products.edit");
+  const categories = categoryOptions(await listProductCategories());
   return (
     <>
       <PageHeader
@@ -15,10 +17,11 @@ export default async function NewProductPage() {
         trail={[{ label: "マスタ管理" }, { label: "製品", href: "/products" }]}
       />
       <ProductForm
+        categories={categories}
         defaultValues={{
           code: "",
           name: "",
-          category: "PRECISION_PART",
+          categoryId: categories[0]?.value ?? "",
           drawingNumber: "",
           revision: "",
           customerId: "",

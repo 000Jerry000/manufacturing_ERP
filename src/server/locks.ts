@@ -8,6 +8,8 @@ export type LockableTable =
   | "suppliers"
   | "employees"
   | "items"
+  | "product_categories"
+  | "material_categories"
   | "quotations"
   | "sales_orders"
   | "processes"
@@ -21,6 +23,7 @@ export type LockableTable =
   | "payments"
   | "stocktakes"
   | "attendance_months"
+  | "leave_requests"
   | "warehouses";
 
 /**

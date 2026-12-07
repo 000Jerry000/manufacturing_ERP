@@ -1,5 +1,4 @@
 import type { MaterialRow } from "@/features/materials/queries";
-import { MATERIAL_CATEGORY_LABELS } from "@/features/materials/schema";
 import type { Column } from "@/lib/audit";
 
 const COST_COLUMN: Column<MaterialRow> = ["標準仕入単価", (row) => row.item.standardCost.toString(), "number"];
@@ -7,7 +6,7 @@ const COST_COLUMN: Column<MaterialRow> = ["標準仕入単価", (row) => row.ite
 export const MATERIAL_COLUMNS: readonly Column<MaterialRow>[] = [
   ["材料コード", (row) => row.item.code],
   ["品名", (row) => row.item.name],
-  ["区分", (row) => MATERIAL_CATEGORY_LABELS[row.category]],
+  ["区分", (row) => row.category.name],
   ["材質", (row) => row.grade],
   ["形状・寸法", (row) => row.dimensions],
   ["単位", (row) => row.item.unit],

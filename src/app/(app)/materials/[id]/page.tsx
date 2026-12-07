@@ -7,7 +7,6 @@ import { StockCard } from "@/features/inventory/stock-card";
 import { canViewMaterialCost } from "@/features/items/access";
 import { removeMaterialAction, setMaterialActiveAction } from "@/features/materials/actions";
 import { getMaterial } from "@/features/materials/queries";
-import { MATERIAL_CATEGORY_LABELS } from "@/features/materials/schema";
 import { listWhereUsed } from "@/features/products/queries";
 import { formatDateTime, formatDecimal } from "@/lib/format";
 import { findByRouteId } from "@/lib/route-params";
@@ -47,7 +46,7 @@ export default async function MaterialDetailPage({ params }: PageProps<"/materia
           aside={<ActiveBadge isActive={item.isActive} activeLabel="使用中" inactiveLabel="使用停止" />}
           items={[
             ["材料コード", item.code],
-            ["区分", MATERIAL_CATEGORY_LABELS[material.category]],
+            ["区分", material.category.name],
             ["材質", material.grade],
             ["形状・寸法", material.dimensions],
             ["単位", item.unit],
