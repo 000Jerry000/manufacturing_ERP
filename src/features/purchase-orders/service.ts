@@ -125,6 +125,7 @@ async function createIn(tx: Prisma.TransactionClient, context: ServiceContext, i
     data: {
       ...header,
       number: await nextDocumentNumber(tx, "PO", input.orderDate),
+      createdAt: context.now,
       createdById: context.actor?.id,
       lines: { create: lines },
     },
@@ -230,7 +231,9 @@ export async function orderOperation(context: ServiceContext, operationId: strin
     const quantity =
       previous?.status === "COMPLETED" ? previous.goodQuantity : operation.productionOrder.quantity;
     const today = businessToday(nowOf(context));
-    const dueDate = toIsoDate(operation.plannedEnd);
+    // 予定より遅れて発注するときは、外注の日数を考えて届く見込みの日を納期にする
+    const earliest = (await loadCalendar(tx)).shift(today, operation.plannedDays);
+    const plannedEnd = toIsoDate(operation.plannedEnd);
     const company = await tx.companySetting.findUniqueOrThrow({ where: { id: 1 } });
     const values = {
       type: "SUBCONTRACT",
@@ -248,7 +251,7 @@ export async function orderOperation(context: ServiceContext, operationId: strin
           quantity: quantity.toString(),
           unit: item.unit,
           unitPrice: operation.outsourceUnitPrice.toString(),
-          dueDate: dueDate > today ? dueDate : today,
+          dueDate: plannedEnd > earliest ? plannedEnd : earliest,
         },
       ],
     } as PurchaseOrderFormValues;

@@ -3,7 +3,9 @@ export const DEMO_PASSWORD = "Test-Password-123";
 
 const LOCAL_SERVER = "postgresql://erp:erp_local_dev@127.0.0.1:5433";
 
-export function testEnvironment(database: "erp_test" | "erp_e2e", baseUrl = "http://localhost:3000") {
+export type TestDatabase = "erp_test" | "erp_e2e" | "erp_demo";
+
+export function testEnvironment(database: TestDatabase, baseUrl = "http://localhost:3000") {
   return {
     DATABASE_URL: `${process.env.TEST_DATABASE_SERVER ?? LOCAL_SERVER}/${database}`,
     DIRECT_DATABASE_URL: "",

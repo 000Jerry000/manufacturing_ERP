@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { DataTable } from "@/components/common/data-table";
 import { PrimaryLink } from "@/components/common/data-list";
+import { DueDate } from "@/components/common/due-date";
 import { ExportButtons } from "@/components/common/export-buttons";
 import { FilterSelect } from "@/components/common/filter-select";
 import { FilterBar, FilterField, listHref } from "@/components/common/list-controls";
@@ -14,7 +15,7 @@ import { BOARD_STATE, boardSchema, getProcessBoard } from "@/features/process-bo
 import { PriorityBadge } from "@/features/production/production-status";
 import { getRunningWork } from "@/features/work-logs/queries";
 import { CompleteOperationButton, CurrentWork, StartWorkButton } from "@/features/work-logs/work-actions";
-import { formatDate, formatDecimal } from "@/lib/format";
+import { formatDecimal } from "@/lib/format";
 import { toDecimal } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { requirePermission } from "@/server/auth/session";
@@ -128,7 +129,7 @@ export default async function ProcessesPage({ searchParams }: PageProps<"/proces
             },
             {
               label: "製品",
-              className: "max-w-64 truncate",
+              className: "max-w-48 truncate",
               value: ({ order }) => order.item.name,
             },
             {
@@ -149,27 +150,23 @@ export default async function ProcessesPage({ searchParams }: PageProps<"/proces
             },
             {
               label: "完了予定",
-              value: ({ operation, isLate }) => (
-                <span className={cn(isLate && "font-bold text-destructive")}>
-                  {formatDate(operation.plannedEnd)}
-                  {isLate && " 遅れ"}
-                </span>
-              ),
+              value: ({ operation, isLate }) => <DueDate date={operation.plannedEnd} isLate={isLate} />,
             },
             {
               label: "進み具合",
-              value: ({ order, operation }) => (
-                <ProgressBar
-                  value={toDecimal(operation.goodQuantity).add(toDecimal(operation.defectQuantity))}
-                  max={order.quantity}
-                  label={`${operation.process.name}の進み具合`}
-                />
+              value: ({ order, operation, remaining }) => (
+                <>
+                  <ProgressBar
+                    value={toDecimal(operation.goodQuantity).add(toDecimal(operation.defectQuantity))}
+                    max={order.quantity}
+                    label={`${operation.process.name}の進み具合`}
+                  />
+                  <span className="block text-xs text-muted-foreground">
+                    手元の未処理 {formatDecimal(remaining)}
+                    {order.item.unit}
+                  </span>
+                </>
               ),
-            },
-            {
-              label: "手元の未処理",
-              align: "right",
-              value: ({ order, remaining }) => `${formatDecimal(remaining)}${order.item.unit}`,
             },
             {
               label: "時間(実績/予定)",

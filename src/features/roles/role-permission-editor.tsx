@@ -30,10 +30,25 @@ type RoleRow = {
 
 const ACTIONS = Object.keys(ACTION_LABELS) as PermissionAction[];
 
-/** 左のメニューと同じ並びで表示する */
-const MODULE_GROUPS = NAV_GROUPS.map((group) => ({
-  label: group.label,
-  modules: group.items.map((item) => item.permission.split(".")[0] as ModuleKey),
+const NAV_ITEMS = NAV_GROUPS.flatMap((group) =>
+  group.items.map(({ label, permission }) => ({
+    group: group.label,
+    label,
+    module: permission.split(".")[0] as ModuleKey,
+  })),
+);
+
+/** 左のメニューと同じ並びで表示する。同じ権限で開く画面が複数あるときは、最初の画面の行にまとめる */
+const MODULE_GROUPS = NAV_GROUPS.map(({ label }) => ({
+  label,
+  modules: NAV_ITEMS.filter(
+    (item, index) => item.group === label && NAV_ITEMS.findIndex(({ module }) => module === item.module) === index,
+  ).map(({ module }) => ({
+    module,
+    otherScreens: NAV_ITEMS.filter((item) => item.module === module)
+      .slice(1)
+      .map((item) => item.label),
+  })),
 }));
 
 export function RolePermissionEditor({ roles, canEdit }: { roles: RoleRow[]; canEdit: boolean }) {
@@ -139,7 +154,7 @@ function PermissionMatrix({ role, canEdit }: { role: RoleRow; canEdit: boolean }
         </TableHeader>
         <TableBody>
           {MODULE_GROUPS.flatMap((group) =>
-            group.modules.map((module, index) => {
+            group.modules.map(({ module, otherScreens }, index) => {
               const definition = moduleDefinition(module);
               return (
                 <TableRow key={module}>
@@ -151,7 +166,12 @@ function PermissionMatrix({ role, canEdit }: { role: RoleRow; canEdit: boolean }
                       {group.label}
                     </TableCell>
                   )}
-                  <TableCell>{definition.label}</TableCell>
+                  <TableCell>
+                    {definition.label}
+                    {otherScreens.length > 0 && (
+                      <span className="ml-2 text-xs text-muted-foreground">{otherScreens.join("、")}を含む</span>
+                    )}
+                  </TableCell>
                   {ACTIONS.map((action) => {
                     const permission = `${module}.${action}` as Permission;
                     if (!definition.actions.includes(action)) {

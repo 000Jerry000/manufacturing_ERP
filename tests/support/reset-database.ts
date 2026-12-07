@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { Client } from "pg";
-import { testEnvironment } from "./test-env";
+import { type TestDatabase, testEnvironment } from "./test-env";
 
-/** スキーマを作り直し、マイグレーションと初期データを適用する */
-export async function resetDatabase(database: "erp_test" | "erp_e2e") {
+/** スキーマを作り直し、マイグレーションと初期データを適用する。取引の履歴は、必要なときだけ登録する */
+export async function resetDatabase(database: TestDatabase, { withHistory = false } = {}) {
   const env = testEnvironment(database);
   const client = new Client({ connectionString: env.DATABASE_URL });
   try {
@@ -16,5 +16,5 @@ export async function resetDatabase(database: "erp_test" | "erp_e2e") {
 
   const options = { env: { ...process.env, ...env }, stdio: "pipe" } as const;
   execFileSync("npx", ["prisma", "migrate", "deploy"], options);
-  execFileSync("npx", ["prisma", "db", "seed"], options);
+  execFileSync("npx", ["prisma", "db", "seed", ...(withHistory ? [] : ["--", "--masters-only"])], options);
 }

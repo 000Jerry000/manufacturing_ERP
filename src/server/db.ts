@@ -8,6 +8,8 @@ const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 function createClient() {
   return new PrismaClient({
     adapter: new PrismaPg({ connectionString: env.DATABASE_URL }),
+    // 締め処理や棚卸の承認は、1 つのトランザクションで多くの行を更新するため、既定の 5 秒より長くする
+    transactionOptions: { maxWait: 10_000, timeout: 30_000 },
   });
 }
 

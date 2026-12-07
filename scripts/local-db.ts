@@ -22,7 +22,7 @@ const LOG_FILE = path.join(LOCAL_DIR, "postgres.log");
 const PORT = 5433;
 const USER = "erp";
 const PASSWORD = "erp_local_dev";
-const DATABASES = ["erp_dev", "erp_test", "erp_e2e"];
+const DATABASES = ["erp_dev", "erp_test", "erp_e2e", "erp_demo"];
 
 type Binaries = { pg_ctl: string; initdb: string; postgres: string };
 

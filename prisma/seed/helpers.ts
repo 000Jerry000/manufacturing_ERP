@@ -1,3 +1,15 @@
+import { businessToday, startOfBusinessDay } from "@/lib/format";
+import { SYSTEM_CONTEXT, type ServiceContext } from "@/server/context";
+
+/** 運用開始日。取引の履歴は、この日の在庫から始まる(6 か月前の月初) */
+export function openingDate(today = businessToday()): string {
+  const [year, month] = today.split("-").map(Number) as [number, number];
+  return new Date(Date.UTC(year, month - 1 - 6, 1)).toISOString().slice(0, 10);
+}
+
+/** マスタは、運用開始日に登録したことにする */
+export const SEED_CONTEXT: ServiceContext = { ...SYSTEM_CONTEXT, now: startOfBusinessDay(openingDate()) };
+
 /** 登録済みのコードを除き、未登録のものだけを処理する */
 export async function forMissing<Row extends { code: string }>(
   rows: Row[],

@@ -10,6 +10,7 @@
     "postinstall": "prisma generate",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
+    "test:demo": "vitest run --config vitest.demo.config.ts",
     "test:e2e": "playwright test",
     "db:start": "tsx scripts/local-db.ts start",
     "db:stop": "tsx scripts/local-db.ts stop",
@@ -17,7 +18,10 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
-    "db:seed": "prisma db seed"
+    "db:seed": "prisma db seed",
+    "db:seed:masters": "prisma db seed -- --masters-only",
+    "db:reset": "prisma migrate reset && prisma db seed",
+    "db:copy": "tsx scripts/copy-database.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.12",

@@ -105,7 +105,7 @@ export function movementTableColumns(
     },
     {
       label: "内容",
-      className: "max-w-80 truncate",
+      className: "max-w-48 truncate",
       value: (row) => <MovementSource row={row} permissions={permissions} />,
     },
     { label: "登録者", value: (row) => row.createdBy?.name ?? "–" },

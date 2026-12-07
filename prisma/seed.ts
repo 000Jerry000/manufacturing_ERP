@@ -1,15 +1,18 @@
 /**
  * 初期データの登録。何度実行しても既存データは上書きしない。
  *
- *   npm run db:seed
+ *   npm run db:seed          マスタと、運用開始から昨日までの取引
+ *   npm run db:seed:masters  マスタだけ
  */
 import "dotenv/config";
 import { createUser, updateUser } from "@/features/users/service";
 import { DEMO_ACCOUNTS } from "@/lib/demo-accounts";
+import { businessToday } from "@/lib/format";
 import { newPasswordSchema } from "@/lib/password-policy";
 import { ROLE_CODES, ROLE_DEFAULTS, withRequiredViews } from "@/lib/permissions";
-import { SYSTEM_CONTEXT } from "@/server/context";
 import { db } from "@/server/db";
+import { seedDemoHistory } from "./seed/demo";
+import { SEED_CONTEXT, openingDate } from "./seed/helpers";
 import { seedMasters } from "./seed/masters";
 import { seedProduction } from "./seed/production";
 
@@ -74,13 +77,13 @@ async function seedUsers() {
     });
     if (!existing) {
       await createUser(
-        SYSTEM_CONTEXT,
+        SEED_CONTEXT,
         { ...account, roleCodes: [...account.roleCodes], employeeId: employee?.id ?? null },
         { password: password.data },
       );
     } else if (employee && !existing.employeeId) {
       // 社員マスタができる前に登録した利用者には、社員だけをひも付ける
-      await updateUser(SYSTEM_CONTEXT, existing.id, {
+      await updateUser(SEED_CONTEXT, existing.id, {
         name: existing.name,
         nameKana: existing.nameKana,
         email: existing.email,
@@ -91,22 +94,44 @@ async function seedUsers() {
   }
 }
 
+async function report(title: string, counts: Record<string, Promise<number>>) {
+  const parts = await Promise.all(Object.entries(counts).map(async ([label, count]) => `${label} ${await count} 件`));
+  console.log(`${title}(${parts.join("、")})`);
+}
+
 async function main() {
   await seedRoles();
   await seedCompany();
   await seedMasters();
   await seedProduction();
   await seedUsers();
-  const counts = {
-    利用者: await db.user.count(),
-    社員: await db.employee.count(),
-    得意先: await db.customer.count(),
-    仕入先: await db.supplier.count(),
-    製品: await db.product.count(),
-    材料: await db.material.count(),
-  };
-  const summary = Object.entries(counts).map(([label, count]) => `${label} ${count} 件`);
-  console.log(`初期データを登録しました(${summary.join("、")})`);
+  await report("マスタを登録しました", {
+    利用者: db.user.count(),
+    社員: db.employee.count(),
+    得意先: db.customer.count(),
+    仕入先: db.supplier.count(),
+    製品: db.product.count(),
+    材料: db.material.count(),
+  });
+  if (process.argv.includes("--masters-only")) return;
+
+  console.log("取引の履歴を登録しています。数分かかります。");
+  const now = new Date();
+  if (!(await seedDemoHistory({ opening: openingDate(), today: businessToday(now), now }))) {
+    console.log(
+      "取引か勤怠の記録が既にあるため、取引の履歴は登録しませんでした。すべて消して作り直すには npm run db:reset を実行してください。",
+    );
+    return;
+  }
+  await report("取引の履歴を登録しました", {
+    見積: db.quotation.count(),
+    受注: db.salesOrder.count(),
+    製造指示: db.productionOrder.count(),
+    発注: db.purchaseOrder.count(),
+    入出庫: db.stockMovement.count(),
+    請求: db.invoice.count(),
+    入金: db.payment.count(),
+  });
 }
 
 main()

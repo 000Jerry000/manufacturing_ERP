@@ -27,6 +27,7 @@ export async function notifyApprovers(
   const approvers = await usersWithPermission(tx, permission);
   await notify(
     tx,
+    context,
     approvers.filter((id) => id !== context.actor?.id),
     target,
   );
@@ -39,7 +40,7 @@ export async function notifyRequester(
   requesterId: string | null,
   target: ApprovalTarget,
 ) {
-  if (requesterId && requesterId !== context.actor?.id) await notify(tx, [requesterId], target);
+  if (requesterId && requesterId !== context.actor?.id) await notify(tx, context, [requesterId], target);
 }
 
 /** 申請した本人による承認を防ぐ(少人数でも運用できるよう、システム管理者は除く) */

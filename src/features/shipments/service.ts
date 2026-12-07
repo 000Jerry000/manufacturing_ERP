@@ -132,7 +132,7 @@ export async function createShipment(context: ServiceContext, input: ShipmentInp
       ),
     });
     if (order.createdById && order.createdById !== context.actor?.id) {
-      await notify(tx, [order.createdById], {
+      await notify(tx, context, [order.createdById], {
         title: isCompleted ? "受注した製品をすべて出荷しました" : "受注した製品を一部出荷しました",
         body: `${order.number} ${order.subject}(${order.customer.name})`,
         href: `/shipments/${shipment.id}`,

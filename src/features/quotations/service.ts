@@ -76,6 +76,7 @@ export async function createQuotation(context: ServiceContext, input: QuotationI
       data: {
         ...header,
         number: await nextDocumentNumber(tx, "Q", input.issueDate),
+        createdAt: context.now,
         createdById: context.actor?.id,
         lines: { create: lines },
       },

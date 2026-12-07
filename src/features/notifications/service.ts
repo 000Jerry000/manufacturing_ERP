@@ -1,12 +1,18 @@
 import "server-only";
-import type { DbClient } from "@/server/db";
-import { db } from "@/server/db";
+import { type ServiceContext, nowOf } from "@/server/context";
+import { type DbClient, db } from "@/server/db";
 
 type NotificationContent = { title: string; body?: string; href?: string };
 
-export async function notify(client: DbClient, userIds: string[], content: NotificationContent) {
+export async function notify(
+  client: DbClient,
+  context: ServiceContext,
+  userIds: string[],
+  content: NotificationContent,
+) {
   if (userIds.length === 0) return;
-  await client.notification.createMany({ data: userIds.map((userId) => ({ userId, ...content })) });
+  const createdAt = nowOf(context);
+  await client.notification.createMany({ data: userIds.map((userId) => ({ userId, createdAt, ...content })) });
 }
 
 const RECENT_LIMIT = 20;

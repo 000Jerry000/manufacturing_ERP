@@ -50,7 +50,7 @@ export default async function SalesOrdersPage({ searchParams }: PageProps<"/sale
         },
         { label: "受注日", sortKey: "orderDate", value: (row) => formatDate(row.orderDate) },
         { label: "得意先", value: (row) => row.customer.name },
-        { label: "件名", value: (row) => row.subject, className: "max-w-72 truncate" },
+        { label: "件名", value: (row) => row.subject, className: "max-w-60 truncate" },
         showPrice && {
           label: "金額(税抜)",
           sortKey: "subtotal",
