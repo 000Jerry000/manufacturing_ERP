@@ -124,6 +124,10 @@ export const integer = (label: string, max: number) =>
 
 export const requiredDate = (label: string) => z.iso.date(`${label}を入力してください`);
 
+export const optionalDate = z
+  .union([z.literal(""), z.iso.date("日付の形式で入力してください")])
+  .transform((value) => value || null);
+
 /** 未選択("")を null にする参照先の ID */
 export const optionalId = z
   .union([z.literal(""), z.uuid()])
@@ -137,11 +141,30 @@ export const versionedInput = <T extends z.ZodType>(values: T) =>
 
 export const idInput = z.object({ id: z.uuid() });
 
+/** 伝票の状態を変える操作。画面を開いたあとに更新されていないかを確認する */
+export const versionedId = idInput.extend({ version: z.number().int().positive() });
+
+export const reasonInput = versionedId.extend({
+  reason: z.string().trim().min(1, "理由を入力してください").max(500, "500文字以内で入力してください"),
+});
+
 export const setActiveInput = idInput.extend({ isActive: z.boolean() });
 
 /** 表示名の定義({ 値: 表示名 })から、選択肢と Zod の列挙を作る */
 export const optionsOf = <K extends string>(labels: Record<K, string>) =>
   (Object.entries(labels) as [K, string][]).map(([value, label]) => ({ value, label }));
+
+/** 一覧の絞り込み用。先頭に「すべて」を加える */
+export const filterOptionsOf = <K extends string>(labels: Record<K, string>) => [
+  { value: "ALL", label: "すべて" },
+  ...optionsOf(labels),
+];
+
+/** 状態の定義({ 値: { label } })から、絞り込みの選択肢を作る */
+export const statusFilterOptions = (statuses: Record<string, { label: string }>) => [
+  { value: "ALL", label: "すべて" },
+  ...Object.entries(statuses).map(([value, { label }]) => ({ value, label })),
+];
 
 export const enumOf = <K extends string>(labels: Record<K, string>, label: string) =>
   z.enum(Object.keys(labels) as [K, ...K[]], `${label}を選択してください`);

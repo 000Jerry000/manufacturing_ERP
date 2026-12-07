@@ -18,6 +18,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import type { LookupOption } from "@/features/lookup/types";
 import type { ActionResult } from "@/lib/action-result";
+import { cn } from "@/lib/utils";
 
 /** React Hook Form とつないだ入力項目。項目名・エラー表示・読み上げの関連づけをまとめて行う */
 type FieldProps<T extends FieldValues, C, O> = {
@@ -111,15 +112,17 @@ export function SelectField<T extends FieldValues, C, O>({
   );
 }
 
-type LookupFieldProps<T extends FieldValues, C, O> = FieldProps<T, C, O> & {
+type LookupFieldProps<T extends FieldValues, C, O, L extends LookupOption> = FieldProps<T, C, O> & {
   /** 編集時に、登録済みの選択内容を表示するために渡す */
-  initialOption?: LookupOption | null;
-  load: (query: string) => Promise<ActionResult<LookupOption[]>>;
-  onSelect?: (option: LookupOption | null) => void;
+  initialOption?: L | null;
+  load: (query: string) => Promise<ActionResult<L[]>>;
+  onSelect?: (option: L | null) => void;
+  /** 元の伝票から引き継ぐなど、変更できない場合 */
+  readOnly?: boolean;
 };
 
 /** 値として ID を持ち、画面にはコードと名称を表示する */
-export function LookupField<T extends FieldValues, C, O>({
+export function LookupField<T extends FieldValues, C, O, L extends LookupOption = LookupOption>({
   control,
   name,
   label,
@@ -129,10 +132,18 @@ export function LookupField<T extends FieldValues, C, O>({
   initialOption = null,
   load,
   onSelect,
-}: LookupFieldProps<T, C, O>) {
+  readOnly = false,
+}: LookupFieldProps<T, C, O, L>) {
   const { field, fieldState } = useController({ control, name });
   const [selected, setSelected] = useState(initialOption);
   const error = fieldState.error?.message;
+  if (readOnly) {
+    return (
+      <FormField id={name} label={label} hint={hint} error={error} className={className}>
+        <Input {...fieldAria(name, error, hint)} value={selected ? `${selected.code} ${selected.name}` : ""} readOnly />
+      </FormField>
+    );
+  }
   return (
     <FormField id={name} label={label} required={required} hint={hint} error={error} className={className}>
       <LookupSelect
@@ -154,17 +165,21 @@ export function LookupField<T extends FieldValues, C, O>({
 export function FormSection({
   title,
   description,
+  columns = 2,
   children,
 }: {
   title: string;
   description?: string;
+  columns?: 2 | 3;
   children: ReactNode;
 }) {
   return (
     <section className="border-b p-6">
       <h2 className="font-bold">{title}</h2>
       {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
-      <div className="mt-4 grid gap-5 sm:grid-cols-2">{children}</div>
+      <div className={cn("mt-4 grid gap-5 sm:grid-cols-2", columns === 3 && "lg:grid-cols-3")}>
+        {children}
+      </div>
     </section>
   );
 }

@@ -7,7 +7,7 @@ import { diffChanges } from "@/lib/audit";
 import { writeAudit } from "@/server/audit";
 import { BusinessError, type ServiceContext } from "@/server/context";
 import { db, isUniqueViolation } from "@/server/db";
-import { lockMaster } from "@/server/masters";
+import { lockRow } from "@/server/locks";
 import { notify } from "@/features/notifications/service";
 
 const CHANGE_LABELS = {
@@ -29,7 +29,7 @@ async function findLinkableEmployee(
 ) {
   if (!employeeId) return null;
   // 確認している間に退職処理が行われないよう、社員の行をロックする
-  await lockMaster(tx, "employees", employeeId);
+  await lockRow(tx, "employees", employeeId);
   const employee = await tx.employee.findUniqueOrThrow({ where: { id: employeeId } });
   if (employee.retirementDate && employee.id !== currentEmployeeId) {
     const message = "在籍中の社員を選択してください。";

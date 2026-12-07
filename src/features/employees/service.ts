@@ -8,7 +8,8 @@ import { formatDate, fromIsoDate } from "@/lib/format";
 import { writeAudit } from "@/server/audit";
 import { BusinessError, type ServiceContext } from "@/server/context";
 import { db, isForeignKeyViolation } from "@/server/db";
-import { lockMaster, rethrowDuplicateCode } from "@/server/masters";
+import { lockRow } from "@/server/locks";
+import { rethrowDuplicateCode } from "@/server/masters";
 import { nextMasterCode } from "@/server/numbering";
 
 export async function createEmployee(context: ServiceContext, input: CreateEmployeeInput) {
@@ -46,7 +47,7 @@ export async function updateEmployee(
   input: EmployeeInput,
 ) {
   await db.$transaction(async (tx) => {
-    await lockMaster(tx, "employees", id, version);
+    await lockRow(tx, "employees", id, version);
     const before = await tx.employee.findUniqueOrThrow({ where: { id }, include: employeeInclude });
     const hireDate = fromIsoDate(input.hireDate);
     if (before.retirementDate && hireDate > before.retirementDate) {
@@ -81,7 +82,7 @@ export async function updateEmployee(
 export async function retireEmployee(context: ServiceContext, id: string, retirementDate: string) {
   await db.$transaction(async (tx) => {
     await lockAdministrators(tx);
-    await lockMaster(tx, "employees", id);
+    await lockRow(tx, "employees", id);
     const employee = await tx.employee.findUniqueOrThrow({
       where: { id },
       include: { user: { include: { roles: { include: { role: true } } } } },
@@ -122,7 +123,7 @@ export async function retireEmployee(context: ServiceContext, id: string, retire
 /** 退職処理の取り消し。ログインアカウントは自動では再開しない */
 export async function reinstateEmployee(context: ServiceContext, id: string) {
   await db.$transaction(async (tx) => {
-    await lockMaster(tx, "employees", id);
+    await lockRow(tx, "employees", id);
     const employee = await tx.employee.findUniqueOrThrow({ where: { id } });
     if (!employee.retirementDate) return;
     await tx.employee.update({
@@ -143,7 +144,7 @@ export async function reinstateEmployee(context: ServiceContext, id: string) {
 export async function removeEmployee(context: ServiceContext, id: string) {
   try {
     await db.$transaction(async (tx) => {
-      await lockMaster(tx, "employees", id);
+      await lockRow(tx, "employees", id);
       const employee = await tx.employee.delete({ where: { id } });
       await writeAudit(tx, context, {
         action: "DELETE",

@@ -1,4 +1,5 @@
 import "server-only";
+import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import type { z } from "zod";
 import type { ActionResult } from "@/lib/action-result";
@@ -78,12 +79,35 @@ export function authorizedAction<Schema extends z.ZodType, Result>(
   };
 }
 
-/** CSV 出力などの Route Handler 用。権限を確認してから処理を実行する */
+/**
+ * 業務データを更新するアクション。
+ * 1 件の更新が在庫・進捗・残高など複数の画面に影響するため、成功したら全画面を最新にする。
+ */
+export function authorizedMutation<Schema extends z.ZodType, Result>(
+  options: ActionOptions<Schema, Result>,
+) {
+  return authorizedAction({
+    ...options,
+    handler: async (context, input) => {
+      const result = await options.handler(context, input);
+      revalidatePath("/", "layout");
+      return result;
+    },
+  });
+}
+
+type RouteContext = { params: Promise<Record<string, string>> };
+
+/** CSV や PDF を出力する Route Handler 用。権限を確認してから処理を実行する */
 export function authorizedRoute(
   permission: Permission,
-  handler: (context: ServiceContext & { actor: CurrentUser }, request: Request) => Promise<Response>,
+  handler: (
+    context: ServiceContext & { actor: CurrentUser },
+    request: Request,
+    params: Record<string, string>,
+  ) => Promise<Response>,
 ) {
-  return async (request: Request): Promise<Response> => {
+  return async (request: Request, route?: RouteContext): Promise<Response> => {
     const user = await getCurrentUser();
     if (!user || user.mustChangePassword) {
       return new Response("ログインが必要です", { status: 401 });
@@ -91,6 +115,12 @@ export function authorizedRoute(
     if (!user.permissions.has(permission)) {
       return new Response("この操作を行う権限がありません", { status: 403 });
     }
-    return handler({ actor: user, ...(await getRequestOrigin()) }, request);
+    try {
+      const params = (await route?.params) ?? {};
+      return await handler({ actor: user, ...(await getRequestOrigin()) }, request, params);
+    } catch (error) {
+      if (error instanceof BusinessError) return new Response(error.message, { status: 422 });
+      throw error;
+    }
   };
 }

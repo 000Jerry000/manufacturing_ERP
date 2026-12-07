@@ -60,6 +60,19 @@ customers ──< products ──1:1── items ──1:1── materials >─�
 
 支払条件の日は 1〜28、または末日を表す 31 で保存します。
 
+## テーブル(販売)
+
+| テーブル | 内容 |
+|---|---|
+| `quotations`、`quotation_lines` | 見積と明細。明細の品目は、新規品の場合は空。登録時の標準原価も残す |
+| `sales_orders`、`sales_order_lines` | 受注と明細。納期と出荷済数は明細ごとに持つ |
+
+```
+customers ─┬─< quotations ──< quotation_lines >── items
+           └─< sales_orders ──< sales_order_lines >── items
+                    └── quotations(見積から登録した場合)
+```
+
 ## Prisma スキーマ外の制約
 
 次の制約は Prisma のスキーマでは表現できないため、マイグレーションの SQL に直接記述しています。
@@ -73,5 +86,8 @@ customers ──< products ──1:1── items ──1:1── materials >─�
 | `items`、`products`、`materials` | 単価、原価、在庫数、日数は 0 以上、発注単位は 0 より大きい。`products` は製品、`materials` は材料の品目だけ |
 | `bom_lines` | 数量は 0 より大きい、ロス率は 0 以上 100 未満、自分自身を部材にできない |
 | `employees` | 退職日は入社日以降 |
+| `quotations` | 有効期限は見積日以降 |
+| `quotation_lines`、`sales_order_lines` | 数量は 0 より大きい、単価は 0 以上、税率は 0・8・10 のいずれか |
+| `sales_order_lines` | 出荷済数は 0 以上で、受注数を超えない |
 
 監査ログのトリガーは、アプリケーションからの誤操作や改ざんを防ぐものです。DB の管理者権限を持つ利用者による操作までは防げません。

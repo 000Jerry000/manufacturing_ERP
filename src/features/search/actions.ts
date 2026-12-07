@@ -45,8 +45,59 @@ async function findItems(type: ItemType, query: string, extra: Prisma.ItemWhereI
   });
 }
 
+/** 伝票は、番号か件名・相手先の一部で探せるようにする */
+const documentFilter = (query: string) => [
+  { number: { contains: query.normalize("NFKC"), mode: "insensitive" as const } },
+  { subject: { contains: query, mode: "insensitive" as const } },
+  { customer: { name: { contains: query, mode: "insensitive" as const } } },
+];
+
+const toDocumentResults = (
+  path: string,
+  rows: { id: string; number: string; subject: string; customer: { name: string } }[],
+): SearchResult[] =>
+  rows.map((row) => ({
+    id: row.id,
+    title: `${row.number} ${row.subject}`,
+    description: row.customer.name,
+    href: `${path}/${row.id}`,
+  }));
+
 /** モジュールを追加したら、ここに検索対象を追記する */
 const SOURCES: SearchSource[] = [
+  {
+    label: "見積",
+    permission: "quotations.view",
+    find: async (query) =>
+      toDocumentResults(
+        "/quotations",
+        await db.quotation.findMany({
+          where: { OR: documentFilter(query) },
+          orderBy: { number: "desc" },
+          take,
+          include: { customer: true },
+        }),
+      ),
+  },
+  {
+    label: "受注",
+    permission: "salesOrders.view",
+    find: async (query) =>
+      toDocumentResults(
+        "/sales-orders",
+        await db.salesOrder.findMany({
+          where: {
+            OR: [
+              ...documentFilter(query),
+              { customerOrderNumber: { contains: query.normalize("NFKC"), mode: "insensitive" } },
+            ],
+          },
+          orderBy: { number: "desc" },
+          take,
+          include: { customer: true },
+        }),
+      ),
+  },
   {
     label: "得意先",
     permission: "customers.view",

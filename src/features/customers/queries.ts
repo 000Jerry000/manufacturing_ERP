@@ -64,3 +64,25 @@ export async function listCustomerProducts(customerId: string) {
     },
   });
 }
+
+const RECENT = 5;
+
+const recentSelect = { id: true, number: true, subject: true, status: true } as const;
+
+export async function listRecentQuotations(customerId: string) {
+  return db.quotation.findMany({
+    where: { customerId },
+    orderBy: [{ issueDate: "desc" }, { number: "desc" }],
+    take: RECENT,
+    select: recentSelect,
+  });
+}
+
+export async function listRecentSalesOrders(customerId: string) {
+  return db.salesOrder.findMany({
+    where: { customerId },
+    orderBy: [{ orderDate: "desc" }, { number: "desc" }],
+    take: RECENT,
+    select: recentSelect,
+  });
+}

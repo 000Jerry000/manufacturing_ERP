@@ -7,6 +7,7 @@ import { useState } from "react";
 import { type Control, useController, useFieldArray, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { EntityForm } from "@/components/common/form-controls";
+import { CellError } from "@/components/common/lines-editor";
 import { LookupSelect } from "@/components/common/lookup-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -196,14 +197,5 @@ function BomLineFields({
         </div>
       </TableCell>
     </TableRow>
-  );
-}
-
-function CellError({ message }: { message?: string }) {
-  if (!message) return null;
-  return (
-    <p role="alert" className="mt-1 text-xs whitespace-normal text-destructive">
-      {message}
-    </p>
   );
 }

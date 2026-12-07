@@ -39,6 +39,13 @@ model User {
   auditLogs     AuditLog[]
   notifications Notification[]
 
+  createdQuotations    Quotation[]  @relation("QuotationCreatedBy")
+  requestedQuotations  Quotation[]  @relation("QuotationRequestedBy")
+  approvedQuotations   Quotation[]  @relation("QuotationApprovedBy")
+  createdSalesOrders   SalesOrder[] @relation("SalesOrderCreatedBy")
+  requestedSalesOrders SalesOrder[] @relation("SalesOrderRequestedBy")
+  approvedSalesOrders  SalesOrder[] @relation("SalesOrderApprovedBy")
+
   @@index([isActive, nameKana])
   @@map("users")
 }
@@ -303,9 +310,11 @@ model Employee {
   createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  department Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
-  user       User?
-  customers  Customer[]
+  department  Department   @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  user        User?
+  customers   Customer[]
+  quotations  Quotation[]
+  salesOrders SalesOrder[]
 
   @@index([departmentId])
   @@index([nameKana])
@@ -356,8 +365,10 @@ model Customer {
   createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  salesRep Employee? @relation(fields: [salesRepId], references: [id], onDelete: Restrict)
-  products Product[]
+  salesRep    Employee?    @relation(fields: [salesRepId], references: [id], onDelete: Restrict)
+  products    Product[]
+  quotations  Quotation[]
+  salesOrders SalesOrder[]
 
   @@index([nameKana])
   @@index([salesRepId])
@@ -426,9 +437,11 @@ model Item {
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  product  Product?
-  material Material?
-  usedIn   BomLine[]
+  product         Product?
+  material        Material?
+  usedIn          BomLine[]
+  quotationLines  QuotationLine[]
+  salesOrderLines SalesOrderLine[]
 
   /// Product / Material 側で種類の一致を保証する複合外部キーの参照先
   @@unique([id, type])
@@ -515,4 +528,189 @@ model BomLine {
   @@unique([productId, componentItemId])
   @@index([componentItemId])
   @@map("bom_lines")
+}
+
+// ============================================================
+// 伝票共通の方針
+// - number は「種類 + 年月 - 連番」(Q2612-0001)。登録後は変更しない
+// - 金額は税抜の円単位で保持し、消費税は伝票ごと・税率ごとに 1 回だけ端数処理する
+// - 名称・単価などは登録時の値を伝票側に残し、マスタを変更しても過去の伝票は変わらない
+// - 確定した伝票は編集・削除せず、状態の変更か取り消しで対応する
+// ============================================================
+
+// ---- 見積 --------------------------------------------------
+
+enum QuotationStatus {
+  /// 作成中
+  DRAFT
+  /// 承認待ち
+  PENDING
+  /// 承認済(未提出)
+  APPROVED
+  /// 提出済
+  SUBMITTED
+  /// 受注
+  ORDERED
+  /// 失注
+  LOST
+}
+
+model Quotation {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  number          String          @unique @db.VarChar(20)
+  customerId      String          @map("customer_id") @db.Uuid
+  salesRepId      String?         @map("sales_rep_id") @db.Uuid
+  subject         String          @db.VarChar(100)
+  /// 引合を受けた日
+  inquiryDate     DateTime?       @map("inquiry_date") @db.Date
+  /// 引合の内容(社内用)
+  inquiryNotes    String          @default("") @map("inquiry_notes") @db.VarChar(1000)
+  issueDate       DateTime        @map("issue_date") @db.Date
+  validUntil      DateTime        @map("valid_until") @db.Date
+  deliveryTerms   String          @default("") @map("delivery_terms") @db.VarChar(100)
+  deliveryPlace   String          @default("") @map("delivery_place") @db.VarChar(200)
+  paymentTerms    String          @default("") @map("payment_terms") @db.VarChar(100)
+  /// 登録時の得意先の設定
+  taxRounding     TaxRounding     @map("tax_rounding")
+  subtotal        Decimal         @db.Decimal(14, 0)
+  taxAmount       Decimal         @map("tax_amount") @db.Decimal(14, 0)
+  totalAmount     Decimal         @map("total_amount") @db.Decimal(14, 0)
+  /// 見積書に印刷する備考
+  notes           String          @default("") @db.VarChar(1000)
+  /// 印刷しない社内用のメモ
+  internalNotes   String          @default("") @map("internal_notes") @db.VarChar(1000)
+  status          QuotationStatus @default(DRAFT)
+  submittedOn     DateTime?       @map("submitted_on") @db.Date
+  lostReason      String          @default("") @map("lost_reason") @db.VarChar(500)
+  requestedById   String?         @map("requested_by_id") @db.Uuid
+  approvedById    String?         @map("approved_by_id") @db.Uuid
+  approvedAt      DateTime?       @map("approved_at") @db.Timestamptz(3)
+  rejectionReason String          @default("") @map("rejection_reason") @db.VarChar(500)
+  createdById     String?         @map("created_by_id") @db.Uuid
+  version         Int             @default(1)
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  customer    Customer        @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  salesRep    Employee?       @relation(fields: [salesRepId], references: [id], onDelete: Restrict)
+  createdBy   User?           @relation("QuotationCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  requestedBy User?           @relation("QuotationRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
+  approvedBy  User?           @relation("QuotationApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
+  lines       QuotationLine[]
+  salesOrders SalesOrder[]
+
+  @@index([customerId, issueDate(sort: Desc)])
+  @@index([status, issueDate(sort: Desc)])
+  @@map("quotations")
+}
+
+model QuotationLine {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  quotationId   String   @map("quotation_id") @db.Uuid
+  lineNumber    Int      @map("line_number")
+  /// 製品マスタに登録する前の新規品は NULL(受注時に製品を割り当てる)
+  itemId        String?  @map("item_id") @db.Uuid
+  name          String   @db.VarChar(100)
+  specification String   @default("") @db.VarChar(100)
+  quantity      Decimal  @db.Decimal(14, 3)
+  unit          String   @db.VarChar(10)
+  unitPrice     Decimal  @map("unit_price") @db.Decimal(14, 2)
+  amount        Decimal  @db.Decimal(14, 0)
+  taxRate       Int      @map("tax_rate")
+  /// 登録時の標準原価。粗利の確認に使う
+  standardCost  Decimal? @map("standard_cost") @db.Decimal(14, 2)
+  notes         String   @default("") @db.VarChar(200)
+
+  quotation Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  item      Item?     @relation(fields: [itemId], references: [id], onDelete: Restrict)
+
+  @@unique([quotationId, lineNumber])
+  @@index([itemId])
+  @@map("quotation_lines")
+}
+
+// ---- 受注 --------------------------------------------------
+
+enum SalesOrderStatus {
+  /// 未確定
+  DRAFT
+  /// 与信限度額を超えたため承認待ち
+  PENDING
+  /// 確定(生産・出荷の対象)
+  CONFIRMED
+  /// 全数出荷済
+  COMPLETED
+  /// 取消
+  CANCELLED
+}
+
+model SalesOrder {
+  id                  String           @id @default(uuid(7)) @db.Uuid
+  number              String           @unique @db.VarChar(20)
+  customerId          String           @map("customer_id") @db.Uuid
+  quotationId         String?          @map("quotation_id") @db.Uuid
+  /// 得意先の注文番号
+  customerOrderNumber String           @default("") @map("customer_order_number") @db.VarChar(50)
+  salesRepId          String?          @map("sales_rep_id") @db.Uuid
+  subject             String           @db.VarChar(100)
+  orderDate           DateTime         @map("order_date") @db.Date
+  /// 納入先
+  deliveryPlace       String           @default("") @map("delivery_place") @db.VarChar(200)
+  taxRounding         TaxRounding      @map("tax_rounding")
+  subtotal            Decimal          @db.Decimal(14, 0)
+  taxAmount           Decimal          @map("tax_amount") @db.Decimal(14, 0)
+  totalAmount         Decimal          @map("total_amount") @db.Decimal(14, 0)
+  notes               String           @default("") @db.VarChar(1000)
+  internalNotes       String           @default("") @map("internal_notes") @db.VarChar(1000)
+  status              SalesOrderStatus @default(DRAFT)
+  confirmedAt         DateTime?        @map("confirmed_at") @db.Timestamptz(3)
+  requestedById       String?          @map("requested_by_id") @db.Uuid
+  approvedById        String?          @map("approved_by_id") @db.Uuid
+  approvedAt          DateTime?        @map("approved_at") @db.Timestamptz(3)
+  rejectionReason     String           @default("") @map("rejection_reason") @db.VarChar(500)
+  cancelReason        String           @default("") @map("cancel_reason") @db.VarChar(500)
+  createdById         String?          @map("created_by_id") @db.Uuid
+  version             Int              @default(1)
+  createdAt           DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  customer    Customer         @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  quotation   Quotation?       @relation(fields: [quotationId], references: [id], onDelete: Restrict)
+  salesRep    Employee?        @relation(fields: [salesRepId], references: [id], onDelete: Restrict)
+  createdBy   User?            @relation("SalesOrderCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  requestedBy User?            @relation("SalesOrderRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
+  approvedBy  User?            @relation("SalesOrderApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
+  lines       SalesOrderLine[]
+
+  @@index([customerId, orderDate(sort: Desc)])
+  @@index([status, orderDate(sort: Desc)])
+  @@index([quotationId])
+  @@map("sales_orders")
+}
+
+model SalesOrderLine {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  salesOrderId    String   @map("sales_order_id") @db.Uuid
+  lineNumber      Int      @map("line_number")
+  itemId          String   @map("item_id") @db.Uuid
+  name            String   @db.VarChar(100)
+  specification   String   @default("") @db.VarChar(100)
+  quantity        Decimal  @db.Decimal(14, 3)
+  unit            String   @db.VarChar(10)
+  unitPrice       Decimal  @map("unit_price") @db.Decimal(14, 2)
+  amount          Decimal  @db.Decimal(14, 0)
+  taxRate         Int      @map("tax_rate")
+  /// 納期。分納の場合は納期ごとに行を分ける
+  dueDate         DateTime @map("due_date") @db.Date
+  /// 出荷済数。出荷の確定・取消と同じトランザクションで更新する
+  shippedQuantity Decimal  @default(0) @map("shipped_quantity") @db.Decimal(14, 3)
+  notes           String   @default("") @db.VarChar(200)
+
+  salesOrder SalesOrder @relation(fields: [salesOrderId], references: [id], onDelete: Cascade)
+  item       Item       @relation(fields: [itemId], references: [id], onDelete: Restrict)
+
+  @@unique([salesOrderId, lineNumber])
+  @@index([itemId])
+  @@index([dueDate])
+  @@map("sales_order_lines")
 }

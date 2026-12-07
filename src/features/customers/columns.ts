@@ -18,7 +18,7 @@ export const CUSTOMER_COLUMNS: readonly Column<CustomerRow>[] = [
   ["支払条件", formatPaymentTerms],
   ["消費税の端数処理", (row) => TAX_ROUNDING_LABELS[row.taxRounding]],
   ["売上計上基準", (row) => SALES_RECOGNITION_LABELS[row.salesRecognition]],
-  ["与信限度額", (row) => row.creditLimit?.toString() ?? ""],
+  ["与信限度額", (row) => row.creditLimit?.toString() ?? "", "number"],
   ["備考", (row) => row.notes],
   ["状態", (row) => (row.isActive ? "取引中" : "取引停止")],
 ];

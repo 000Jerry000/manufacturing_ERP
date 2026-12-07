@@ -4,21 +4,33 @@ import { DetailCard, RelatedCard, RelatedLink } from "@/components/common/detail
 import { MasterActions } from "@/components/common/master-actions";
 import { PageHeader } from "@/components/common/page-header";
 import { removeCustomerAction, setCustomerActiveAction } from "@/features/customers/actions";
-import { getCustomer, listCustomerProducts } from "@/features/customers/queries";
+import {
+  getCustomer,
+  listCustomerProducts,
+  listRecentQuotations,
+  listRecentSalesOrders,
+} from "@/features/customers/queries";
 import { SALES_RECOGNITION_LABELS, TAX_ROUNDING_LABELS } from "@/features/customers/schema";
+import { QuotationStatusBadge } from "@/features/quotations/quotation-status";
+import { getCreditStatus } from "@/features/sales-orders/credit";
+import { SalesOrderStatusBadge } from "@/features/sales-orders/sales-order-status";
 import { formatDateTime, formatYen } from "@/lib/format";
 import { formatPaymentTerms } from "@/lib/payment-terms";
 import { findByRouteId } from "@/lib/route-params";
 import { requirePermission } from "@/server/auth/session";
+import { db } from "@/server/db";
 
 export const metadata: Metadata = { title: "得意先の詳細" };
 
 export default async function CustomerDetailPage({ params }: PageProps<"/customers/[id]">) {
   const user = await requirePermission("customers.view");
   const customer = await findByRouteId(params, getCustomer);
-  const products = user.permissions.has("products.view")
-    ? await listCustomerProducts(customer.id)
-    : null;
+  const [products, quotations, orders, credit] = await Promise.all([
+    user.permissions.has("products.view") ? listCustomerProducts(customer.id) : null,
+    user.permissions.has("quotations.view") ? listRecentQuotations(customer.id) : null,
+    user.permissions.has("salesOrders.view") ? listRecentSalesOrders(customer.id) : null,
+    getCreditStatus(db, customer.id),
+  ]);
 
   return (
     <>
@@ -76,9 +88,52 @@ export default async function CustomerDetailPage({ params }: PageProps<"/custome
               ["支払条件", formatPaymentTerms(customer)],
               ["消費税の端数処理", TAX_ROUNDING_LABELS[customer.taxRounding]],
               ["売上計上基準", SALES_RECOGNITION_LABELS[customer.salesRecognition]],
-              ["与信限度額", customer.creditLimit ? formatYen(customer.creditLimit) : "限度額なし"],
+              ["与信限度額", credit.limit ? formatYen(credit.limit) : "限度額なし"],
+              ["与信の使用額", `${formatYen(credit.used)}(確定した受注のうち未出荷分、税込)`],
             ]}
           />
+          {quotations && (
+            <RelatedCard
+              title="最近の見積"
+              emptyText="この得意先への見積はありません。"
+              aside={
+                user.permissions.has("quotations.edit") &&
+                customer.isActive && (
+                  <RelatedLink href={`/quotations/new?customer=${customer.id}`} allowed>
+                    見積を作成
+                  </RelatedLink>
+                )
+              }
+              rows={quotations.map((row) => ({
+                id: row.id,
+                href: `/quotations/${row.id}`,
+                code: row.number,
+                name: row.subject,
+                note: <QuotationStatusBadge status={row.status} />,
+              }))}
+            />
+          )}
+          {orders && (
+            <RelatedCard
+              title="最近の受注"
+              emptyText="この得意先からの受注はありません。"
+              aside={
+                user.permissions.has("salesOrders.edit") &&
+                customer.isActive && (
+                  <RelatedLink href={`/sales-orders/new?customer=${customer.id}`} allowed>
+                    受注を登録
+                  </RelatedLink>
+                )
+              }
+              rows={orders.map((row) => ({
+                id: row.id,
+                href: `/sales-orders/${row.id}`,
+                code: row.number,
+                name: row.subject,
+                note: <SalesOrderStatusBadge status={row.status} />,
+              }))}
+            />
+          )}
           {products && (
             <RelatedCard
               title={`この得意先向けの製品(${products.length}件)`}

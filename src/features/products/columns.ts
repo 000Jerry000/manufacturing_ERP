@@ -4,8 +4,8 @@ import { PRODUCT_CATEGORY_LABELS } from "@/features/products/schema";
 import type { Column } from "@/lib/audit";
 import type { Permission } from "@/lib/permissions";
 
-const PRICE_COLUMN: Column<ProductRow> = ["標準販売単価", (row) => row.standardPrice.toString()];
-const COST_COLUMN: Column<ProductRow> = ["標準原価", (row) => row.item.standardCost.toString()];
+const PRICE_COLUMN: Column<ProductRow> = ["標準販売単価", (row) => row.standardPrice.toString(), "number"];
+const COST_COLUMN: Column<ProductRow> = ["標準原価", (row) => row.item.standardCost.toString(), "number"];
 
 export const PRODUCT_COLUMNS: readonly Column<ProductRow>[] = [
   ["製品コード", (row) => row.item.code],
@@ -18,7 +18,7 @@ export const PRODUCT_COLUMNS: readonly Column<ProductRow>[] = [
   PRICE_COLUMN,
   COST_COLUMN,
   ["製造日数", (row) => String(row.item.leadTimeDays)],
-  ["安全在庫", (row) => row.item.safetyStock.toString()],
+  ["安全在庫", (row) => row.item.safetyStock.toString(), "number"],
   ["備考", (row) => row.item.notes],
   ["状態", (row) => (row.item.isActive ? "使用中" : "使用停止")],
 ];

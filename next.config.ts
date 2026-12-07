@@ -5,6 +5,10 @@ const nextConfig: NextConfig = {
   // キャッシュ前提の Cache Components は使わず、常にリクエスト時に描画する。
   cacheComponents: false,
   poweredByHeader: false,
+  // PDF に埋め込む日本語フォントを、サーバーレス環境の実行ファイルにも含める
+  outputFileTracingIncludes: {
+    "/**/pdf": ["./assets/fonts/*.ttf"],
+  },
   experimental: {
     authInterrupts: true,
   },

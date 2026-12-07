@@ -1,0 +1,35 @@
+import "server-only";
+import { Prisma } from "@/generated/prisma/client";
+import { BusinessError } from "@/server/context";
+
+/** version 列を持つテーブル */
+export type LockableTable =
+  | "customers"
+  | "suppliers"
+  | "employees"
+  | "items"
+  | "quotations"
+  | "sales_orders";
+
+/**
+ * 更新対象の行をロックする。
+ * version を渡すと、編集を始めたあとに別の利用者が更新していないかも確認する。
+ */
+export async function lockRow(
+  tx: Prisma.TransactionClient,
+  table: LockableTable,
+  id: string,
+  version?: number,
+) {
+  const rows = await tx.$queryRaw<{ version: number }[]>`
+    SELECT version FROM ${Prisma.raw(`"${table}"`)} WHERE id = ${id}::uuid FOR UPDATE`;
+  const row = rows[0];
+  if (!row) {
+    throw new BusinessError("対象のデータが見つかりません。削除された可能性があります。");
+  }
+  if (version !== undefined && row.version !== version) {
+    throw new BusinessError(
+      "ほかの利用者がこのデータを更新しました。画面を再読み込みして内容を確認してください。",
+    );
+  }
+}
