@@ -1,15 +1,18 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { companySettingSchema } from "@/features/settings/schema";
-import { updateCompanySetting } from "@/features/settings/service";
-import { authorizedAction } from "@/server/authorized";
+import { updateCompanySetting, updateSystemSetting } from "@/features/settings/service";
+import { systemSettingSchema } from "@/features/settings/system-schema";
+import { authorizedMutation } from "@/server/authorized";
 
-export const updateCompanySettingAction = authorizedAction({
+export const updateCompanySettingAction = authorizedMutation({
   permission: "settings.edit",
   schema: companySettingSchema,
-  handler: async (context, input) => {
-    await updateCompanySetting(context, input);
-    revalidatePath("/", "layout");
-  },
+  handler: updateCompanySetting,
+});
+
+export const updateSystemSettingAction = authorizedMutation({
+  permission: "settings.edit",
+  schema: systemSettingSchema,
+  handler: updateSystemSetting,
 });

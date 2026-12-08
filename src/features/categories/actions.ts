@@ -16,7 +16,7 @@ export const createProductCategoryAction = authorizedMutation({
 export const updateProductCategoryAction = authorizedMutation({
   permission: "products.edit",
   schema: updateCategorySchema,
-  handler: (context, { id, version, values }) => productCategories.update(context, id, version, values),
+  handler: (context, { id, version, ...values }) => productCategories.update(context, id, version, values),
 });
 
 export const setProductCategoryActiveAction = authorizedMutation({
@@ -40,7 +40,7 @@ export const createMaterialCategoryAction = authorizedMutation({
 export const updateMaterialCategoryAction = authorizedMutation({
   permission: "materials.edit",
   schema: updateCategorySchema,
-  handler: (context, { id, version, values }) => materialCategories.update(context, id, version, values),
+  handler: (context, { id, version, ...values }) => materialCategories.update(context, id, version, values),
 });
 
 export const setMaterialCategoryActiveAction = authorizedMutation({
@@ -57,9 +57,6 @@ export const removeMaterialCategoryAction = authorizedMutation({
 
 // 不良の分類は、検査を担当する人が扱う
 
-/** 画面のダイアログからは、変更する項目だけが届く */
-const defectFields = updateCategorySchema.shape;
-
 export const createDefectCategoryAction = authorizedMutation({
   permission: "inspections.edit",
   schema: createCategorySchema,
@@ -68,7 +65,7 @@ export const createDefectCategoryAction = authorizedMutation({
 
 export const updateDefectCategoryAction = authorizedMutation({
   permission: "inspections.edit",
-  schema: defectFields.values.extend({ id: defectFields.id, version: defectFields.version }),
+  schema: updateCategorySchema,
   handler: (context, { id, version, ...values }) => defectCategories.update(context, id, version, values),
 });
 

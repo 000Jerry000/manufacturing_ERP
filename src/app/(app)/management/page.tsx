@@ -6,9 +6,10 @@ import { type Stat, StatTiles } from "@/components/common/stat-tiles";
 import { orderSummary, receivableSummary } from "@/features/dashboard/queries";
 import { countOpenDefects } from "@/features/defect-reports/queries";
 import { monthTick, percentText, yen } from "@/features/reports/display";
-import { type ManagementMonth, OVERTIME_LIMIT_MINUTES, managementByMonth } from "@/features/reports/operations";
+import { type ManagementMonth, managementByMonth } from "@/features/reports/operations";
 import { defectRateOf, percentOf } from "@/features/reports/queries";
-import { ReportPage, ReportTable, loadReportContext } from "@/features/reports/report-page";
+import { AnalysisPage, ReportTable, loadAnalysisContext } from "@/features/reports/report-page";
+import { getSystemSetting } from "@/features/settings/service";
 import { efficiencyOf, hoursText } from "@/features/work-logs/summary";
 import { businessToday, formatCount } from "@/lib/format";
 import { hrefIf } from "@/lib/permissions";
@@ -39,9 +40,10 @@ const Section = ({ title, children }: { title: string; children: ReactNode }) =>
 );
 
 export default async function ManagementPage({ searchParams }: PageProps<"/management">) {
-  const context = await loadReportContext("management", await searchParams);
+  const context = await loadAnalysisContext("management", await searchParams);
   const { permissions, range } = context;
-  const [months, orders, receivables, defects] = await Promise.all([
+  const [{ overtimeLimitHours }, months, orders, receivables, defects] = await Promise.all([
+    getSystemSetting(),
     managementByMonth(range),
     orderSummary(),
     receivableSummary(),
@@ -63,32 +65,32 @@ export default async function ManagementPage({ searchParams }: PageProps<"/manag
       note:
         previous &&
         `前の月 ${yen(previous.sales.amount)}${salesChange ? `(${salesChange.startsWith("-") ? "" : "+"}${salesChange}%)` : ""}`,
-      href: "/reports",
+      href: "/analysis/sales",
     },
     showCost && {
       label: "粗利率",
       value: percentText(marginOf(last)),
       note: pointsFrom(marginOf(last), previous && marginOf(previous)) || `粗利 ${yen(last.sales.amount.sub(last.sales.cost))}`,
-      href: "/reports",
+      href: "/analysis/sales",
     },
     {
       label: "受注残高(現在)",
       value: yen(orders.backlog),
       note: `受注中 ${formatCount(orders.open)}件、うち納期遅れ ${formatCount(orders.late)}件`,
-      href: "/reports/orders",
+      href: "/analysis/orders",
     },
     {
       label: "期日を過ぎた売掛金(現在)",
       value: yen(receivables.overdue.amount),
       note: `未回収 ${yen(receivables.open.amount)}のうち ${formatCount(receivables.overdue.count)}件`,
-      href: "/reports/receivables",
+      href: "/analysis/receivables",
       alert: receivables.overdue.count > 0,
     },
     {
       label: "納期遵守率",
       value: percentText(onTimeOf(last)),
       note: pointsFrom(onTimeOf(last), previous && onTimeOf(previous)) || `完成 ${formatCount(last.production.completed)}件`,
-      href: "/reports/production",
+      href: "/analysis/production",
     },
     {
       label: "不良率",
@@ -106,7 +108,7 @@ export default async function ManagementPage({ searchParams }: PageProps<"/manag
     {
       label: "1人あたりの残業",
       value: last.averageOvertime ? `${last.averageOvertime}時間` : "–",
-      note: `月${OVERTIME_LIMIT_MINUTES / 60}時間を超えた人 ${formatCount(last.attendance.overLimit)}名`,
+      note: `月${overtimeLimitHours}時間を超えた人 ${formatCount(last.attendance.overLimit)}名`,
       href: hrefIf(permissions, "attendance.view", "/analysis/attendance"),
       alert: last.attendance.overLimit > 0,
     },
@@ -126,8 +128,8 @@ export default async function ManagementPage({ searchParams }: PageProps<"/manag
   ];
 
   return (
-    <ReportPage
-      report="management"
+    <AnalysisPage
+      analysis="management"
       context={context}
       title="経営ダッシュボード"
       description="販売、生産、品質、原価、労務の主な指標です。数字を選ぶと、元になった分析を開けます。"
@@ -213,6 +215,6 @@ export default async function ManagementPage({ searchParams }: PageProps<"/manag
         </div>
       </Section>
       <ReportTable table="management-by-month" rows={months} context={context} />
-    </ReportPage>
+    </AnalysisPage>
   );
 }

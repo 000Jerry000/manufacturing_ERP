@@ -32,12 +32,13 @@ model User {
   createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  employee      Employee?      @relation(fields: [employeeId], references: [id], onDelete: Restrict)
-  sessions      Session[]
-  accounts      Account[]
-  roles         UserRole[]
-  auditLogs     AuditLog[]
-  notifications Notification[]
+  employee                Employee?                @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  sessions                Session[]
+  accounts                Account[]
+  roles                   UserRole[]
+  auditLogs               AuditLog[]
+  notifications           Notification[]
+  notificationPreferences NotificationPreference[]
 
   createdQuotations          Quotation[]            @relation("QuotationCreatedBy")
   requestedQuotations        Quotation[]            @relation("QuotationRequestedBy")
@@ -66,6 +67,7 @@ model User {
   shipmentsCreated           Shipment[]             @relation("ShipmentCreatedBy")
   shipmentsCancelled         Shipment[]             @relation("ShipmentCancelledBy")
   sales                      Sale[]
+  priorSales                 PriorSale[]
   invoicesCreated            Invoice[]              @relation("InvoiceCreatedBy")
   invoicesCancelled          Invoice[]              @relation("InvoiceCancelledBy")
   paymentsCreated            Payment[]              @relation("PaymentCreatedBy")
@@ -166,24 +168,16 @@ model RateLimit {
 // ロール・権限
 // ============================================================
 
-enum RoleCode {
-  ADMIN
-  MANAGEMENT
-  SALES
-  PRODUCTION_MANAGER
-  PRODUCTION_WORKER
-  PURCHASING
-  ACCOUNTING
-  WAREHOUSE
-  HR
-}
-
 model Role {
   id          String   @id @default(uuid(7)) @db.Uuid
-  code        RoleCode @unique
+  /// 英大文字・数字・下線。登録後は変更できない。ADMIN は常に全権限を持つ
+  code        String   @unique @db.VarChar(30)
   name        String   @unique @db.VarChar(50)
   description String   @default("") @db.VarChar(200)
   sortOrder   Int      @map("sort_order")
+  /// はじめから用意したロール。名前と権限は変えられるが、削除はできない
+  isSystem    Boolean  @default(false) @map("is_system")
+  version     Int      @default(1)
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -282,20 +276,59 @@ model AuditLog {
   @@map("audit_logs")
 }
 
+enum NotificationCategory {
+  APPROVAL_REQUEST
+  APPROVAL_RESULT
+  ASSIGNMENT
+  SALES
+  PRODUCTION
+  PURCHASING
+  QUALITY
+  ACCOUNT
+}
+
 model Notification {
-  id        String    @id @default(uuid(7)) @db.Uuid
-  userId    String    @map("user_id") @db.Uuid
-  title     String    @db.VarChar(100)
-  body      String    @default("") @db.VarChar(500)
-  href      String?   @db.VarChar(200)
-  readAt    DateTime? @map("read_at") @db.Timestamptz(3)
-  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id        String               @id @default(uuid(7)) @db.Uuid
+  userId    String               @map("user_id") @db.Uuid
+  category  NotificationCategory
+  title     String               @db.VarChar(100)
+  body      String               @default("") @db.VarChar(500)
+  href      String?              @db.VarChar(200)
+  readAt    DateTime?            @map("read_at") @db.Timestamptz(3)
+  createdAt DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt(sort: Desc)])
   @@map("notifications")
+}
+
+/// 通知の種類ごとの、会社全体の決まり。すべての種類の行を、マイグレーションで登録する
+model NotificationPolicy {
+  category   NotificationCategory @id
+  /// false = だれにも通知しない
+  isEnabled  Boolean              @default(true) @map("is_enabled")
+  /// true = 利用者が、自分の設定で止めることはできない
+  isRequired Boolean              @default(false) @map("is_required")
+  createdAt  DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("notification_policies")
+}
+
+/// 利用者が自分で選んだ、受け取るかどうか。行がない種類は受け取る
+model NotificationPreference {
+  userId    String               @map("user_id") @db.Uuid
+  category  NotificationCategory
+  isEnabled Boolean              @map("is_enabled")
+  createdAt DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, category])
+  @@map("notification_preferences")
 }
 
 /// 自社情報。常に id = 1 の 1 行だけを持つ(CHECK 制約あり)
@@ -328,6 +361,16 @@ model CompanySetting {
   /// 仕入先の評価に使う、納期遵守率の目標と不良率の上限(%)
   supplierOnTimeTarget      Decimal  @default(95) @map("supplier_on_time_target") @db.Decimal(5, 2)
   supplierDefectLimit       Decimal  @default(2) @map("supplier_defect_limit") @db.Decimal(5, 2)
+  /// 1 か月の残業がこの時間を超えた人を、注意が必要な人として示す
+  overtimeLimitHours        Int      @default(45) @map("overtime_limit_hours")
+  /// 能率(%)がこれを下回る工程と社員を、注意が必要なものとして示す
+  efficiencyAlertRate       Int      @default(80) @map("efficiency_alert_rate")
+  /// この日数のあいだ出庫がない在庫を、滞留とみなす
+  slowMovingDays            Int      @default(90) @map("slow_moving_days")
+  /// 発注点の目安を計算するときに、使った数を調べる日数
+  reorderUsageDays          Int      @default(90) @map("reorder_usage_days")
+  /// 見積の有効期限の初期値(発行日からの日数)
+  quotationValidDays        Int      @default(30) @map("quotation_valid_days")
   createdAt                 DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                 DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -2349,6 +2392,25 @@ model SaleLine {
   @@index([itemId])
   @@index([shipmentLineId])
   @@map("sale_lines")
+}
+
+/// このシステムに登録していない、使い始める前の月ごとの売上。前年との比較だけに使う
+model PriorSale {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  /// 月の初日
+  month       DateTime @unique @db.Date
+  /// 税抜の金額
+  amount      Decimal  @db.Decimal(14, 0)
+  cost        Decimal  @db.Decimal(14, 0)
+  notes       String   @default("") @db.VarChar(200)
+  version     Int      @default(1)
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  createdBy User? @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@map("prior_sales")
 }
 
 enum BillingType {

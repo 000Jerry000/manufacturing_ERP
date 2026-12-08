@@ -87,7 +87,7 @@ test("権限・自社情報の変更、検索、CSV出力、ログアウト", as
 
   // 監査ログで変更前後を確認できる
   await page.goto("/audit-logs?entity=companySetting");
-  await page.getByRole("button", { name: "変更内容" }).first().click();
+  await page.getByRole("button", { name: "詳細" }).first().click();
   await expect(page.getByRole("dialog").getByRole("cell", { name: "999-0000" })).toBeVisible();
   await page.keyboard.press("Escape");
 

@@ -31,7 +31,7 @@ export function DepartmentsForm({ departments }: DepartmentsFormProps) {
     const result = await saveDepartmentsAction(values);
     if (!result.ok) return applyActionErrors(form, result);
     toast.success("部署を変更しました");
-    router.push("/employees");
+    router.push("/departments");
   });
 
   return (
@@ -39,7 +39,7 @@ export function DepartmentsForm({ departments }: DepartmentsFormProps) {
       onSubmit={onSubmit}
       isSubmitting={form.formState.isSubmitting}
       submitLabel="変更を保存"
-      cancelHref="/employees"
+      cancelHref="/departments"
       className="max-w-2xl"
     >
       <ul className="divide-y">

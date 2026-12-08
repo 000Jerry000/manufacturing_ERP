@@ -7,7 +7,7 @@ import { notify } from "@/features/notifications/service";
 import { OFFERED_QUOTATION_STATUSES, QUOTATION_STATUS } from "@/features/quotations/schema";
 import type { Prisma } from "@/generated/prisma/client";
 import type { SalesOrderStatus } from "@/generated/prisma/enums";
-import { describe, diffDescriptions } from "@/lib/audit";
+import { describe, diffDescriptions, removedDescription } from "@/lib/audit";
 import { formatDate, formatYen, fromIsoDate, toIsoDate } from "@/lib/format";
 import { summarizeTax } from "@/lib/money";
 import {
@@ -199,7 +199,7 @@ export async function updateSalesOrder(
 export async function removeSalesOrder(context: ServiceContext, { id, version }: Target) {
   await db.$transaction(async (tx) => {
     await lockRow(tx, "sales_orders", id, version);
-    const row = await tx.salesOrder.findUniqueOrThrow({ where: { id } });
+    const row = await tx.salesOrder.findUniqueOrThrow({ where: { id }, include: salesOrderInclude });
     assertStatus(row.status, ["DRAFT"], "未確定の受注だけ削除できます。確定後は取消にしてください。");
     await tx.salesOrderLine.deleteMany({ where: { salesOrderId: id } });
     await tx.salesOrder.delete({ where: { id } });
@@ -209,6 +209,7 @@ export async function removeSalesOrder(context: ServiceContext, { id, version }:
       entityId: id,
       entityLabel: labelOf(row),
       summary: `受注「${labelOf(row)}」を削除しました`,
+      changes: removedDescription(describeOrder(row)),
     });
     await releaseQuotation(tx, context, row);
   });
@@ -257,7 +258,12 @@ async function notifyPlanners(tx: Prisma.TransactionClient, context: ServiceCont
     tx,
     context,
     planners.filter((id) => id !== context.actor?.id),
-    { title: "受注が確定しました", body: `${labelOf(row)}(${row.customer.name})`, href: hrefOf(row.id) },
+    {
+      category: "SALES",
+      title: "受注が確定しました",
+      body: `${labelOf(row)}(${row.customer.name})`,
+      href: hrefOf(row.id),
+    },
   );
 }
 

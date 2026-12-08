@@ -28,7 +28,7 @@ export const routingCalculationColumns = (showCost: boolean): readonly Column<Ro
   ["開始", (row) => row.plannedStart.replaceAll("-", "/")],
   ["終了", (row) => row.plannedEnd.replaceAll("-", "/")],
   ...(showCost
-    ? ([["加工費", (row) => row.cost.toString(), "number"]] as const satisfies readonly Column<RoutingCalculationRow>[])
+    ? ([["加工費", (row) => row.cost.toString(), "yen"]] as const satisfies readonly Column<RoutingCalculationRow>[])
     : []),
   ["作業の注意点", (row) => row.notes],
 ];

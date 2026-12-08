@@ -10,6 +10,6 @@ export const saveDepartmentsAction = authorizedAction({
   schema: departmentsSchema,
   handler: async (context, input) => {
     await saveDepartments(context, input);
-    revalidatePath("/employees", "layout");
+    revalidatePath("/", "layout");
   },
 });

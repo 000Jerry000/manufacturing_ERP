@@ -17,7 +17,6 @@ import type { LookupOption } from "@/features/lookup/types";
 import { createUserAction, updateUserAction } from "@/features/users/actions";
 import { type UserFormValues, userInputSchema } from "@/features/users/schema";
 import { TemporaryPasswordDialog } from "@/features/users/temporary-password-dialog";
-import type { RoleCode } from "@/generated/prisma/enums";
 import { applyActionErrors } from "@/lib/form-errors";
 
 type UserFormProps = {
@@ -25,7 +24,7 @@ type UserFormProps = {
   userId?: string;
   defaultValues: UserFormValues;
   employee: LookupOption | null;
-  roles: { code: RoleCode; name: string; description: string }[];
+  roles: { code: string; name: string; description: string }[];
 };
 
 export function UserForm({ userId, defaultValues, employee, roles }: UserFormProps) {

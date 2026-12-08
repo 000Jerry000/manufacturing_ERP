@@ -10,6 +10,7 @@ import {
   taxRateLabel,
   toDecimal,
 } from "@/lib/money";
+import { PdfFooter } from "@/server/pdf/footer";
 import { PDF_FONT } from "@/server/pdf/render";
 
 const NAVY = "#1c3a66";
@@ -40,7 +41,6 @@ const styles = StyleSheet.create({
   signatures: { flexDirection: "row", alignSelf: "flex-end", marginTop: 16, borderLeftWidth: 0.5, borderColor: LINE },
   signature: { width: 96, height: 72, borderWidth: 0.5, borderLeftWidth: 0, borderColor: LINE },
   signatureLabel: { textAlign: "center", backgroundColor: "#e6ebf2", paddingVertical: 2 },
-  footer: { position: "absolute", bottom: 22, left: 36, right: 36, flexDirection: "row", justifyContent: "space-between", fontSize: 7.5, color: "#566274" },
   watermark: { position: "absolute", top: 360, left: 0, right: 0, textAlign: "center", fontSize: 64, color: "#c9ced6", opacity: 0.45, transform: "rotate(-24deg)" },
 });
 
@@ -212,12 +212,7 @@ export function BusinessPage<Row>(props: BusinessDocumentProps<Row>) {
         </View>
       )}
 
-      <View style={styles.footer} fixed>
-        <Text>
-          {company.name} {props.title} {props.number}
-        </Text>
-        <Text render={({ pageNumber, totalPages }) => `${pageNumber} / ${totalPages}`} />
-      </View>
+      <PdfFooter label={`${company.name} ${props.title} ${props.number}`} side={36} bottom={22} orientation={props.orientation} />
     </Page>
   );
 }

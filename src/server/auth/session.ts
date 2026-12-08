@@ -2,8 +2,7 @@ import "server-only";
 import { headers } from "next/headers";
 import { forbidden, redirect } from "next/navigation";
 import { cache } from "react";
-import type { RoleCode } from "@/generated/prisma/enums";
-import { ALL_PERMISSIONS, type Permission } from "@/lib/permissions";
+import { type Permission, resolvePermissions } from "@/lib/permissions";
 import { auth } from "@/server/auth/auth";
 import type { Actor, ServiceContext } from "@/server/context";
 import { db } from "@/server/db";
@@ -16,22 +15,6 @@ export type CurrentUser = Actor & {
   roleNames: string[];
   mustChangePassword: boolean;
 };
-
-const KNOWN_PERMISSIONS = new Set<string>(ALL_PERMISSIONS);
-
-export function resolvePermissions(
-  roles: { code: RoleCode; permissions: { permission: string }[] }[],
-): { isAdmin: boolean; permissions: ReadonlySet<Permission> } {
-  if (roles.some((role) => role.code === "ADMIN")) {
-    return { isAdmin: true, permissions: new Set(ALL_PERMISSIONS) };
-  }
-  const granted = roles.flatMap((role) => role.permissions.map((row) => row.permission));
-  return {
-    isAdmin: false,
-    // 廃止済みの権限が DB に残っていても無視する
-    permissions: new Set(granted.filter((p): p is Permission => KNOWN_PERMISSIONS.has(p))),
-  };
-}
 
 /**
  * ログイン中の利用者を返す。未ログイン・利用停止中なら null。

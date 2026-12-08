@@ -1,14 +1,16 @@
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/common/page-header";
-import { PeriodFilter, loadReportContext } from "@/features/reports/report-page";
+import { PeriodFilter, loadAnalysisContext } from "@/features/reports/report-page";
 import { SalesReport } from "@/features/reports/sales-report";
 import { SalesNav } from "@/features/sales/sales-nav";
+import { requirePermission } from "@/server/auth/session";
 
 export const metadata: Metadata = { title: "売上の集計" };
 
 /** 経営分析を見る権限がない営業も、担当する得意先や製品の売上を確認できるようにする */
 export default async function SalesSummaryPage({ searchParams }: PageProps<"/sales/summary">) {
-  const context = await loadReportContext("sales", await searchParams, "sales.view");
+  await requirePermission("sales.view");
+  const context = await loadAnalysisContext("sales", await searchParams);
   return (
     <>
       <PageHeader

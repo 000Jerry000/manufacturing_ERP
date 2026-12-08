@@ -81,7 +81,10 @@ async function findUserForUpdate(tx: Prisma.TransactionClient, id: string) {
 }
 
 async function findRoles(tx: Prisma.TransactionClient, codes: UserInput["roleCodes"]) {
-  return tx.role.findMany({ where: { code: { in: codes } }, orderBy: { sortOrder: "asc" } });
+  const roles = await tx.role.findMany({ where: { code: { in: codes } }, orderBy: [{ sortOrder: "asc" }, { code: "asc" }] });
+  if (roles.length === codes.length) return roles;
+  const message = "選択したロールが見つかりません。画面を再読み込みしてください。";
+  throw new BusinessError(message, { roleCodes: message });
 }
 
 async function assertEmployeeNotLinked(
@@ -225,6 +228,7 @@ export async function updateUser(context: ServiceContext, userId: string, input:
       if (rolesChanged && context.actor?.id !== userId) {
         await notify(tx, context, [userId], {
           title: "ロールが変更されました",
+          category: "ACCOUNT",
           body: `現在のロール: ${roles.map((role) => role.name).join("、")}`,
         });
       }

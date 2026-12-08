@@ -1,97 +1,107 @@
 import "server-only";
-import writeXlsxFile, { type Cell } from "write-excel-file/node";
+import { getCompanySetting } from "@/features/settings/service";
 import type { AuditEntityType, Column } from "@/lib/audit";
 import { toCsv } from "@/lib/csv";
-import { businessToday } from "@/lib/format";
+import { businessToday, formatCount, formatDateTime } from "@/lib/format";
+import { searchParamsOf } from "@/lib/list-params";
 import { writeAudit } from "@/server/audit";
-import type { ServiceContext } from "@/server/context";
+import { BusinessError, type ServiceContext } from "@/server/context";
 import { db } from "@/server/db";
+import { listConditions } from "@/server/export/conditions";
+import { type ExportDocument, prepareTable } from "@/server/export/document";
+import { toExcel } from "@/server/export/excel";
+import { fileResponse } from "@/server/export/file-response";
+import { TablePdf } from "@/server/export/table-pdf";
+import { pdfResponse } from "@/server/pdf/render";
+
+const FORMATS = { csv: "CSV", xlsx: "Excel", pdf: "PDF" } as const;
+type ExportFormat = keyof typeof FORMATS;
+
+/** PDF は 1 行ずつ組版するため、行数を制限する。超える場合は CSV か Excel を使ってもらう */
+export const PDF_ROW_LIMIT = 1_000;
+
+const EXCEL_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+export function exportFormatOf(request: Request): ExportFormat {
+  const value = new URL(request.url).searchParams.get("format");
+  return value === "xlsx" || value === "pdf" ? value : "csv";
+}
 
 type ExportOptions<Row> = {
   entityType: AuditEntityType;
   /** ファイル名と監査ログに使う名称(得意先一覧など) */
   title: string;
   columns: readonly Column<Row>[];
-  rows: Row[];
+  rows: readonly Row[];
+  /** 合計の行。表だけを読み込む用途の CSV には含めない */
+  total?: readonly string[] | null;
+  /** 集計した期間など。省略すると、一覧の URL の検索条件から作る */
+  conditions?: readonly string[];
 };
 
-export function fileResponse(
-  fileName: string,
-  contentType: string,
-  body: BodyInit,
-  disposition: "attachment" | "inline" = "attachment",
-): Response {
-  return new Response(body, {
-    headers: {
-      "Content-Type": contentType,
-      "Content-Disposition": `${disposition}; filename*=UTF-8''${encodeURIComponent(fileName)}`,
-      "Cache-Control": "no-store",
-    },
-  });
-}
-
 /**
- * 一覧を CSV または Excel(?format=xlsx)で出力し、誰が何件出力したかを監査ログに残す。
+ * 一覧を CSV、Excel(?format=xlsx)、PDF(?format=pdf)で出力し、誰が何件出力したかを監査ログに残す。
  * 絞り込み条件は一覧画面と同じ URL パラメーターで受け取る。
  */
 export async function exportTable<Row>(
   context: ServiceContext,
   request: Request,
-  { entityType, title, columns, rows }: ExportOptions<Row>,
+  { entityType, title, columns, rows, total, conditions }: ExportOptions<Row>,
 ): Promise<Response> {
-  const isExcel = new URL(request.url).searchParams.get("format") === "xlsx";
-  await writeAudit(db, context, {
-    action: "EXPORT",
-    entityType,
-    summary: `${title}を${isExcel ? "Excel" : "CSV"}出力しました(${rows.length}件)`,
-  });
-
-  const labels = columns.map(([label]) => label);
-  const fileName = `${title}_${businessToday()}`;
-  if (!isExcel) {
-    return fileResponse(
-      `${fileName}.csv`,
-      "text/csv; charset=utf-8",
-      toCsv(
-        labels,
-        rows.map((row) => columns.map(([, value]) => value(row))),
-      ),
-    );
+  const format = exportFormatOf(request);
+  if (format !== "csv") {
+    return exportDocument(context, format, entityType, {
+      title: title.replaceAll("_", " "),
+      conditions: conditions ?? listConditions(searchParamsOf(request) as Record<string, string>),
+      tables: [prepareTable({ title, columns, rows, total })],
+    });
   }
-
-  const header: Cell[] = labels.map((value) => ({
-    value,
-    fontWeight: "bold",
-    backgroundColor: "#E6EBF2",
-  }));
-  const body: Cell[][] = rows.map((row) =>
-    columns.map(([, value, type]): Cell => {
-      const text = value(row);
-      if (type === "number" && text !== "") {
-        return { type: Number, value: Number(text), format: "#,##0.####" };
-      }
-      return { type: String, value: text };
-    }),
-  );
-  const buffer = await writeXlsxFile([header, ...body], {
-    sheet: title.slice(0, 31),
-    stickyRowsCount: 1,
-    columns: labels.map((label, index) => ({ width: columnWidth(label, body, index) })),
-  }).toBuffer();
+  await auditExport(context, entityType, title, format, rows.length);
   return fileResponse(
-    `${fileName}.xlsx`,
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    new Uint8Array(buffer),
+    `${title}_${businessToday()}.csv`,
+    "text/csv; charset=utf-8",
+    toCsv(
+      columns.map(([label]) => label),
+      rows.map((row) => columns.map(([, value]) => value(row))),
+    ),
   );
 }
 
-/** 全角文字は 2 文字分として、内容に合わせた列幅を求める */
-function columnWidth(label: string, rows: Cell[][], index: number): number {
-  const widthOf = (text: string) =>
-    Array.from(text).reduce((total, char) => total + (/[ -~。-゚]/.test(char) ? 1 : 2), 0);
-  const values = rows.slice(0, 200).map((row) => {
-    const cell = row[index];
-    return cell && typeof cell === "object" && "value" in cell ? String(cell.value ?? "") : "";
+/** 複数の表と主な数字をまとめた帳票を、Excel か PDF で出力する */
+export async function exportDocument(
+  context: ServiceContext,
+  format: Exclude<ExportFormat, "csv">,
+  entityType: AuditEntityType,
+  document: ExportDocument,
+): Promise<Response> {
+  const count = document.tables.reduce((total, table) => total + table.rows.length, 0);
+  if (format === "pdf" && count > PDF_ROW_LIMIT) {
+    throw new BusinessError(
+      `PDFに出力できるのは${formatCount(PDF_ROW_LIMIT)}行までです(今回は${formatCount(count)}行)。検索条件で絞り込むか、CSVかExcelで出力してください。`,
+    );
+  }
+  const company = await getCompanySetting();
+  const issuedAt = formatDateTime(new Date());
+  const fileName = `${document.title.replaceAll(" ", "_")}_${businessToday()}`;
+  const response =
+    format === "pdf"
+      ? await pdfResponse(fileName, TablePdf({ document, company, issuedAt }))
+      : fileResponse(`${fileName}.xlsx`, EXCEL_TYPE, await toExcel(document, { companyName: company.name, issuedAt }));
+  await auditExport(context, entityType, document.title, format, count);
+  return response;
+}
+
+function auditExport(
+  context: ServiceContext,
+  entityType: AuditEntityType,
+  title: string,
+  format: ExportFormat,
+  count: number,
+) {
+  return writeAudit(db, context, {
+    action: "EXPORT",
+    entityType,
+    entityLabel: title,
+    summary: `${title}を${FORMATS[format]}出力しました(${formatCount(count)}件)`,
   });
-  return Math.min(50, Math.max(...[label, ...values].map(widthOf)) + 2);
 }

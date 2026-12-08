@@ -81,7 +81,7 @@ export async function getProduct(id: string) {
   return db.product.findUnique({ where: { itemId: id }, include: productInclude });
 }
 
-const bomInclude = {
+export const bomInclude = {
   lines: { orderBy: { lineNumber: "asc" }, include: bomLineInclude },
 } satisfies Prisma.BomInclude;
 

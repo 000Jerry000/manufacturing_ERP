@@ -3,13 +3,27 @@ import { businessToday } from "@/lib/format";
 import { listParams } from "@/lib/list-params";
 import { addMonths, monthLabel } from "@/lib/work-calendar";
 
-export const PERIODS = ["RECENT_12", "RECENT_6", "THIS_YEAR", "LAST_YEAR"] as const;
+export const PERIODS = ["RECENT_12", "RECENT_6", "THIS_YEAR", "LAST_YEAR", "CUSTOM"] as const;
 export type Period = (typeof PERIODS)[number];
 
-export const periodParams = z.object({ period: listParams.choice(PERIODS, "RECENT_12") });
+const monthParam = z.preprocess(
+  (value) => (Array.isArray(value) ? value[0] : value),
+  z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/).catch("").default(""),
+);
+
+/** from と to は、期間を月で指定したとき(CUSTOM)だけ使う */
+export const periodParams = z.object({
+  period: listParams.choice(PERIODS, "RECENT_12"),
+  from: monthParam,
+  to: monthParam,
+});
+export type PeriodParams = z.output<typeof periodParams>;
 
 /** 集計する月の範囲(両端を含む)。進行中の月と期は、今日までの分になる */
 export type MonthRange = { from: string; to: string };
+
+/** 一度に集計できる月数 */
+export const MAX_MONTHS = 36;
 
 /** その月を含む会計年度の、最初の月 */
 export function fiscalYearStart(month: string, startMonth: number): string {
@@ -23,7 +37,19 @@ export function yearRange(year: number, startMonth: number): MonthRange {
   return { from, to: addMonths(from, 11) };
 }
 
-export function rangeOf(period: Period, fiscalYearStartMonth: number, today = businessToday()): MonthRange {
+/** 指定した月の範囲。先の月は含めず、長すぎるときは新しいほうを残す。前後が逆なら入れ替える */
+function customRange({ from, to }: Pick<PeriodParams, "from" | "to">, current: string): MonthRange {
+  const [first, last] = [from || to || current, to || current].toSorted() as [string, string];
+  const end = last > current ? current : last;
+  const limit = addMonths(end, 1 - MAX_MONTHS);
+  return { from: first > end ? end : first < limit ? limit : first, to: end };
+}
+
+export function rangeOf(
+  { period, from = "", to = "" }: Pick<PeriodParams, "period"> & Partial<PeriodParams>,
+  fiscalYearStartMonth: number,
+  today = businessToday(),
+): MonthRange {
   const month = today.slice(0, 7);
   const start = fiscalYearStart(month, fiscalYearStartMonth);
   switch (period) {
@@ -35,8 +61,14 @@ export function rangeOf(period: Period, fiscalYearStartMonth: number, today = bu
       return { from: start, to: month };
     case "LAST_YEAR":
       return { from: addMonths(start, -12), to: addMonths(start, -1) };
+    case "CUSTOM":
+      return customRange({ from, to }, month);
   }
 }
+
+/** 同じ期間を指定する URL パラメーター */
+export const periodQuery = ({ period, range }: { period: Period; range: MonthRange }) =>
+  new URLSearchParams(period === "CUSTOM" ? { period, ...range } : { period }).toString();
 
 export function monthsBetween({ from, to }: MonthRange): string[] {
   const months: string[] = [];
@@ -52,11 +84,19 @@ const PERIOD_LABELS: Record<Period, string> = {
   RECENT_6: "直近6か月",
   THIS_YEAR: "今期",
   LAST_YEAR: "前期",
+  CUSTOM: "月を指定",
 };
+
+/** 期間として選べる月。新しい順 */
+export const monthOptions = (today = businessToday()) =>
+  Array.from({ length: MAX_MONTHS }, (_, index) => addMonths(today.slice(0, 7), -index)).map((value) => ({
+    value,
+    label: monthLabel(value),
+  }));
 
 export const periodOptions = (fiscalYearStartMonth: number, today = businessToday()) =>
   PERIODS.map((value) => {
-    const range = rangeOf(value, fiscalYearStartMonth, today);
+    const range = rangeOf({ period: value }, fiscalYearStartMonth, today);
     const isYear = value === "THIS_YEAR" || value === "LAST_YEAR";
     return { value, label: isYear ? `${PERIOD_LABELS[value]}(${rangeLabel(range)})` : PERIOD_LABELS[value] };
   });

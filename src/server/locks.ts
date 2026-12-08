@@ -4,6 +4,7 @@ import { BusinessError } from "@/server/context";
 
 /** version 列を持つテーブル */
 export type LockableTable =
+  | "roles"
   | "customers"
   | "suppliers"
   | "employees"
@@ -24,6 +25,7 @@ export type LockableTable =
   | "defect_categories"
   | "defect_reports"
   | "shipments"
+  | "prior_sales"
   | "invoices"
   | "payments"
   | "stocktakes"

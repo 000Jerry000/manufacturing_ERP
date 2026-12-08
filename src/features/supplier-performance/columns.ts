@@ -2,7 +2,7 @@ import type { SupplierPerformance } from "@/features/supplier-performance/querie
 import { SUPPLIER_CATEGORY_LABELS } from "@/features/suppliers/schema";
 import type { Column } from "@/lib/audit";
 
-const AMOUNT_COLUMN: Column<SupplierPerformance> = ["仕入高(税抜)", (row) => row.amount.toString(), "number"];
+const AMOUNT_COLUMN: Column<SupplierPerformance> = ["仕入高(税抜)", (row) => row.amount.toString(), "yen"];
 
 export const supplierPerformanceColumns = (showPrice: boolean): readonly Column<SupplierPerformance>[] => [
   ["仕入先コード", (row) => row.code],

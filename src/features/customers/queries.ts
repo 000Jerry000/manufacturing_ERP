@@ -119,8 +119,8 @@ export async function getCustomerSales(customerId: string, fiscalYearStartMonth:
   };
   const [thisMonth, thisYear, lastYear] = await Promise.all([
     amountOf({ from: month, to: month }),
-    amountOf(rangeOf("THIS_YEAR", fiscalYearStartMonth, today)),
-    amountOf(rangeOf("LAST_YEAR", fiscalYearStartMonth, today)),
+    amountOf(rangeOf({ period: "THIS_YEAR" }, fiscalYearStartMonth, today)),
+    amountOf(rangeOf({ period: "LAST_YEAR" }, fiscalYearStartMonth, today)),
   ]);
   return { thisMonth, thisYear, lastYear };
 }

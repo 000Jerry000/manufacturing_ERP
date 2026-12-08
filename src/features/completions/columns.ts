@@ -5,7 +5,7 @@ import type { Column } from "@/lib/audit";
 import { formatDate, formatDateTime } from "@/lib/format";
 
 const COST_COLUMNS: readonly Column<CompletionRow>[] = [
-  ["実際原価", (row) => row.costs[0]?.totalCost.toString() ?? "", "number"],
+  ["実際原価", (row) => row.costs[0]?.totalCost.toString() ?? "", "yen"],
 ];
 
 export const completionColumns = (showCost: boolean): readonly Column<CompletionRow>[] => [

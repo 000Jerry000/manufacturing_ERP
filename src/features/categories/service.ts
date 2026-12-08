@@ -87,6 +87,7 @@ function defineCategory(options: CategoryOptions) {
       noun,
       statusLabels: { active: "使用中", inactive: "使用停止" },
       find: (tx, id) => options.find(tx, { id }),
+      describe: (row) => describe(CATEGORY_COLUMNS, row),
       setActive: (tx, id, isActive) => options.update(tx, id, { isActive, version: { increment: 1 } }),
       remove: options.remove,
     }),

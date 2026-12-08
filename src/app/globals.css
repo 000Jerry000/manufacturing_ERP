@@ -18,6 +18,7 @@
   --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar: var(--sidebar);
+  --color-chart-4: var(--chart-4);
   --color-chart-3: var(--chart-3);
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
@@ -71,6 +72,7 @@
   --chart-1: #2f6fb7;
   --chart-2: #e0762f;
   --chart-3: #0f9d82;
+  --chart-4: #8b4fb0;
   --radius: 0.375rem;
   --sidebar: #14294a;
   --sidebar-foreground: #d3deec;

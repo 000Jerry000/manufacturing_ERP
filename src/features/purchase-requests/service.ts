@@ -15,7 +15,7 @@ import { getSuggestions } from "@/features/replenishment/queries";
 import type { ReorderLine } from "@/features/replenishment/schema";
 import type { Prisma } from "@/generated/prisma/client";
 import type { PurchaseRequestSource, PurchaseRequestStatus } from "@/generated/prisma/enums";
-import { describe, diffDescriptions } from "@/lib/audit";
+import { describe, diffDescriptions, removedDescription } from "@/lib/audit";
 import { EMPTY_LINE } from "@/lib/document-lines";
 import { businessToday, fromIsoDate } from "@/lib/format";
 import { lineAmount, sum } from "@/lib/money";
@@ -198,6 +198,7 @@ export async function removePurchaseRequest(context: ServiceContext, target: Tar
       entityId: row.id,
       entityLabel: labelOf(row),
       summary: `購買依頼「${labelOf(row)}」を削除しました`,
+      changes: removedDescription(describeRequest(row)),
     });
   });
 }
@@ -275,6 +276,7 @@ export const approvePurchaseRequest = (context: ServiceContext, target: Target) 
       });
       // 購買の担当者に、発注できるようになったことを知らせる
       await notifyApprovers(tx, context, "purchaseOrders.edit", {
+        category: "PURCHASING",
         title: "発注を待っている購買依頼があります",
         body: labelOf(row),
         href: `/purchase-requests/waiting?q=${row.number}`,

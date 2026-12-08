@@ -10,7 +10,7 @@ import { productionListSchema } from "@/features/production/schema";
 import { listPurchaseOrders } from "@/features/purchase-orders/queries";
 import { purchaseOrderListSchema } from "@/features/purchase-orders/schema";
 import * as purchasing from "@/features/purchase-orders/service";
-import { REPORTS } from "@/features/reports/definition";
+import { ANALYSES } from "@/features/reports/definition";
 import * as reports from "@/features/reports/queries";
 import { REPORT_TABLES } from "@/features/reports/tables";
 import { listSalesOrders } from "@/features/sales-orders/queries";
@@ -151,7 +151,7 @@ describe("売上", () => {
 
   it("売上を見られる人には売上の表だけを、ほかの分析はレポートの権限がある人だけに出す", () => {
     const allowed = (...permissions: string[]) =>
-      Object.entries(REPORTS).flatMap(([key, report]) => (report.allowed(new Set(permissions) as never) ? [key] : []));
+      Object.entries(ANALYSES).flatMap(([key, report]) => (report.allowed(new Set(permissions) as never) ? [key] : []));
     expect(allowed("sales.view")).toEqual(["sales"]);
     expect(allowed("inventory.view")).toEqual([]);
     expect(allowed("reports.view")).toEqual(["management", "sales", "orders", "production", "receivables"]);
@@ -337,7 +337,7 @@ describe("在庫", () => {
     const { first } = (
       await db.$queryRaw<{ first: Date }[]>`SELECT MIN(moved_on) AS first FROM stock_movements WHERE item_id <> ${item.id}::uuid`
     )[0]!;
-    const later = addCalendarDays(first.toISOString().slice(0, 10), reports.SLOW_MOVING_DAYS + 365);
+    const later = addCalendarDays(first.toISOString().slice(0, 10), 90 + 365);
     const slow = await reports.slowMovingStock(addCalendarDays(today, 10));
     expect(slow.some((row) => row.itemId === item.id)).toBe(false);
     const all = await reports.slowMovingStock(later > today ? later : addCalendarDays(today, 365));

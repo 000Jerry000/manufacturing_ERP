@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { integer, masterCode, requiredText, versionedInput } from "@/lib/fields";
+import { integer, masterCode, requiredText, versionedId } from "@/lib/fields";
 
 /** 製品と材料の区分、不良の分類。どれも同じ項目を持つ */
 const fields = z.object({
@@ -13,7 +13,7 @@ export const createCategorySchema = fields.extend({
     z.string().min(1, "コードを入力してください").refine((code) => code !== "ALL", "「ALL」はコードに使えません"),
   ),
 });
-export const updateCategorySchema = versionedInput(fields);
+export const updateCategorySchema = fields.extend(versionedId.shape);
 
 export type CreateCategoryInput = z.output<typeof createCategorySchema>;
 export type CategoryInput = z.output<typeof fields>;

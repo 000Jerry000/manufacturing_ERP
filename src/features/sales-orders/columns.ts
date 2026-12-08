@@ -9,10 +9,10 @@ const dueDates = (lines: { dueDate: Date }[]) =>
   [...new Set(lines.map((line) => formatDate(line.dueDate)))].toSorted().join("、");
 
 const PRICE_COLUMNS: readonly Column<SalesOrderRow>[] = [
-  ["小計(税抜)", (row) => row.subtotal.toString(), "number"],
-  ["消費税", (row) => row.taxAmount.toString(), "number"],
-  ["合計(税込)", (row) => row.totalAmount.toString(), "number"],
-  ["受注残高(税抜)", (row) => backlogAmountOf(row).toString(), "number"],
+  ["小計(税抜)", (row) => row.subtotal.toString(), "yen"],
+  ["消費税", (row) => row.taxAmount.toString(), "yen"],
+  ["合計(税込)", (row) => row.totalAmount.toString(), "yen"],
+  ["受注残高(税抜)", (row) => backlogAmountOf(row).toString(), "yen"],
 ];
 
 export const salesOrderListColumns = (showPrice: boolean): readonly Column<SalesOrderRow>[] => [

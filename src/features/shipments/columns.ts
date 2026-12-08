@@ -5,9 +5,9 @@ import { formatDate } from "@/lib/format";
 import { salesAmount } from "@/lib/money";
 
 const PRICE_COLUMNS: readonly Column<ShipmentLineRow>[] = [
-  ["単価", ({ line }) => line.salesOrderLine.unitPrice.toString(), "number"],
+  ["単価", ({ line }) => line.salesOrderLine.unitPrice.toString(), "yen"],
   ["値引率(%)", ({ line }) => line.salesOrderLine.discountRate.toString(), "number"],
-  ["金額(税抜)", ({ line }) => salesAmount(line.quantity, line.salesOrderLine).toString(), "number"],
+  ["金額(税抜)", ({ line }) => salesAmount(line.quantity, line.salesOrderLine).toString(), "yen"],
 ];
 
 export const shipmentColumns = (showPrice: boolean): readonly Column<ShipmentLineRow>[] => [

@@ -19,7 +19,7 @@ import { productionLabel, transitionProduction } from "@/features/production/ser
 import { returnableInclude, returnedQuantityOf } from "@/features/purchase-returns/queries";
 import type { Prisma } from "@/generated/prisma/client";
 import type { InspectionStatus, InspectionType } from "@/generated/prisma/enums";
-import { describe, diffDescriptions } from "@/lib/audit";
+import { describe, diffDescriptions, removedDescription } from "@/lib/audit";
 import { businessToday, formatDecimal, fromIsoDate } from "@/lib/format";
 import { Decimal, type DecimalInput, sum, toDecimal } from "@/lib/money";
 import {
@@ -366,6 +366,7 @@ export async function removeInspection(context: ServiceContext, target: Target) 
       entityId: row.id,
       entityLabel: labelOf(row),
       summary: `${INSPECTION_TYPE_LABELS[row.type]}「${labelOf(row)}」を削除しました`,
+      changes: removedDescription(describeInspection(row)),
     });
   });
 }
@@ -608,6 +609,7 @@ async function completeProduction(
   }
   if (passed.lt(order.quantity) && order.createdById && order.createdById !== context.actor?.id) {
     await notify(tx, context, [order.createdById], {
+      category: "PRODUCTION",
       title: "完成数が製造数を下回りました",
       body: `${productionLabel(order)}: 製造数 ${formatDecimal(order.quantity)}${order.item.unit}、完成数 ${formatDecimal(passed)}${order.item.unit}`,
       href: `/production-orders/${order.id}`,
@@ -620,6 +622,7 @@ async function completeProduction(
       context,
       shippers.filter((id) => id !== context.actor?.id),
       {
+        category: "SALES",
         title: "受注した製品が完成しました",
         body: `${productionLabel(order)}: ${formatDecimal(passed)}${order.item.unit}`,
         href: `/shipments/new?order=${order.salesOrderLine.salesOrderId}`,

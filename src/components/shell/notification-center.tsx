@@ -1,6 +1,7 @@
 "use client";
 
 import { Bell } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -98,6 +99,11 @@ export function NotificationCenter({
             ))}
           </ul>
         )}
+        <div className="border-t px-4 py-2 text-center text-sm">
+          <Link href="/notifications" onClick={() => setOpen(false)} className="text-primary hover:underline">
+            すべての通知を見る
+          </Link>
+        </div>
       </PopoverContent>
     </Popover>
   );

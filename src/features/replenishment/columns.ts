@@ -4,8 +4,8 @@ import type { Column } from "@/lib/audit";
 import { formatDate, fromIsoDate } from "@/lib/format";
 
 const PRICE_COLUMNS: readonly Column<Suggestion>[] = [
-  ["標準仕入単価", (row) => row.unitPrice.toString(), "number"],
-  ["見込みの金額", (row) => row.amount.toString(), "number"],
+  ["標準仕入単価", (row) => row.unitPrice.toString(), "yen"],
+  ["見込みの金額", (row) => row.amount.toString(), "yen"],
 ];
 
 export const suggestionColumns = (showPrice: boolean): readonly Column<Suggestion>[] => [

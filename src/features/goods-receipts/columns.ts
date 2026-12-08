@@ -12,8 +12,8 @@ export const receiptLocationOf = (
 ) => (item ? locationCodeOf(item, receipt.warehouseId) : "");
 
 const PRICE_COLUMNS: readonly Column<GoodsReceiptLineRow>[] = [
-  ["単価", ({ line }) => line.unitPrice.toString(), "number"],
-  ["金額(税抜)", ({ line }) => line.amount.toString(), "number"],
+  ["単価", ({ line }) => line.unitPrice.toString(), "yen"],
+  ["金額(税抜)", ({ line }) => line.amount.toString(), "yen"],
 ];
 
 export const goodsReceiptColumns = (showPrice: boolean): readonly Column<GoodsReceiptLineRow>[] => [

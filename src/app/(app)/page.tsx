@@ -97,7 +97,7 @@ export default async function HomePage() {
             description="直近12か月。金額は税抜"
             aside={
               <Link
-                href={can("reports.view") ? "/reports" : "/sales/summary"}
+                href={can("reports.view") ? "/analysis/sales" : "/sales/summary"}
                 className="text-sm whitespace-nowrap text-primary hover:underline"
               >
                 売上の分析

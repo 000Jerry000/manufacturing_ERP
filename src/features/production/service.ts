@@ -326,6 +326,7 @@ async function notifyAssignees(
   for (const user of recipients) {
     const names = operations.filter((row) => row.assigneeId === user.employeeId).map((row) => row.process.name);
     await notify(tx, context, [user.id], {
+      category: "ASSIGNMENT",
       title: "工程の担当になりました",
       body: `${productionLabel(order)}: ${names.join("、")}`,
       href: `/production-orders/${order.id}`,
@@ -388,7 +389,12 @@ export async function releaseProductionOrder(context: ServiceContext, target: Ta
       tx,
       context,
       workers.filter((id) => id !== context.actor?.id && !notified.includes(id)),
-      { title: "製造指示が発行されました", body: productionLabel(row), href: `/production-orders/${row.id}` },
+      {
+        category: "PRODUCTION",
+        title: "製造指示が発行されました",
+        body: productionLabel(row),
+        href: `/production-orders/${row.id}`,
+      },
     );
   });
 }

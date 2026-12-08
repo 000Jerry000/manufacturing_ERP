@@ -2,8 +2,8 @@ import type { ProcessRow } from "@/features/processes/queries";
 import type { Column } from "@/lib/audit";
 
 const RATE_COLUMNS: readonly Column<ProcessRow>[] = [
-  ["労務費の単価(円/時)", (row) => row.rates[0]?.laborRate.toString() ?? "", "number"],
-  ["経費の単価(円/時)", (row) => row.rates[0]?.overheadRate.toString() ?? "", "number"],
+  ["労務費の単価(円/時)", (row) => row.rates[0]?.laborRate.toString() ?? "", "yen"],
+  ["経費の単価(円/時)", (row) => row.rates[0]?.overheadRate.toString() ?? "", "yen"],
 ];
 
 export const processColumns = (showRate: boolean): readonly Column<ProcessRow>[] => [

@@ -1,6 +1,9 @@
+import { MASTER_PERMISSIONS } from "@/features/masters/access";
+import { ANALYSIS_PERMISSIONS, REPORT_PERMISSIONS } from "@/features/reports/access";
 import type { Permission } from "@/lib/permissions";
 
-export type NavItem = { label: string; href: string; permission: Permission };
+/** permission が配列の画面は、どれか 1 つの権限があれば開ける */
+export type NavItem = { label: string; href: string; permission: Permission | readonly Permission[] };
 
 export type NavGroupKey =
   | "sales"
@@ -86,16 +89,20 @@ export const NAV_GROUPS: readonly NavGroup[] = [
       { label: "休暇", href: "/leaves", permission: "attendance.view" },
       { label: "勤務予定", href: "/schedules", permission: "attendance.view" },
       { label: "社員", href: "/employees", permission: "employees.view" },
+      { label: "部署", href: "/departments", permission: "employees.view" },
     ],
   },
   {
     key: "masters",
     label: "マスタ管理",
     items: [
+      { label: "マスタの一覧", href: "/masters", permission: MASTER_PERMISSIONS },
       { label: "得意先", href: "/customers", permission: "customers.view" },
       { label: "仕入先", href: "/suppliers", permission: "suppliers.view" },
       { label: "製品", href: "/products", permission: "products.view" },
+      { label: "製品の区分", href: "/product-categories", permission: "products.view" },
       { label: "材料", href: "/materials", permission: "materials.view" },
+      { label: "材料の区分", href: "/material-categories", permission: "materials.view" },
       { label: "部品構成", href: "/boms", permission: "products.view" },
       { label: "工程順序", href: "/routings", permission: "products.view" },
       { label: "工程マスタ", href: "/process-master", permission: "processes.view" },
@@ -107,11 +114,8 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     label: "経営分析",
     items: [
       { label: "経営ダッシュボード", href: "/management", permission: "reports.view" },
-      { label: "レポート", href: "/reports", permission: "reports.view" },
-      { label: "労務の分析", href: "/analysis/labor", permission: "costs.view" },
-      { label: "原価の分析", href: "/analysis/costs", permission: "costs.view" },
-      { label: "勤怠の分析", href: "/analysis/attendance", permission: "attendance.view" },
-      { label: "品質の分析", href: "/analysis/quality", permission: "inspections.view" },
+      { label: "帳票", href: "/reports", permission: REPORT_PERMISSIONS },
+      { label: "分析", href: "/analysis", permission: ANALYSIS_PERMISSIONS },
     ],
   },
   {
@@ -120,7 +124,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     items: [
       { label: "利用者", href: "/users", permission: "users.view" },
       { label: "ロール・権限", href: "/roles", permission: "roles.view" },
-      { label: "自社情報", href: "/settings", permission: "settings.view" },
+      { label: "自社情報と設定", href: "/settings", permission: "settings.view" },
       { label: "監査ログ", href: "/audit-logs", permission: "auditLogs.view" },
     ],
   },
@@ -130,6 +134,6 @@ export const NAV_GROUPS: readonly NavGroup[] = [
 export function visibleNavigation(permissions: ReadonlySet<Permission>): NavGroup[] {
   return NAV_GROUPS.map((group) => ({
     ...group,
-    items: group.items.filter((item) => permissions.has(item.permission)),
+    items: group.items.filter((item) => [item.permission].flat().some((permission) => permissions.has(permission))),
   })).filter((group) => group.items.length > 0);
 }

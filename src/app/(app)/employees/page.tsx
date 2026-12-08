@@ -30,14 +30,12 @@ export default async function EmployeesPage({ searchParams }: PageProps<"/employ
       rowKey={(row) => row.id}
       create={canEdit && { href: "/employees/new", label: "社員を登録" }}
       actions={
-        canEdit && (
-          <Button variant="outline" asChild>
-            <Link href="/employees/departments">
-              <Network />
-              部署の設定
-            </Link>
-          </Button>
-        )
+        <Button variant="outline" asChild>
+          <Link href="/departments">
+            <Network />
+            部署
+          </Link>
+        </Button>
       }
       empty="条件に一致する社員はいません。検索条件を変えてお試しください。"
       filters={[

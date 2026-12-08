@@ -74,6 +74,7 @@ export const patternLifecycle = defineLifecycle({
   noun: "勤務パターン",
   statusLabels: { active: "使用中", inactive: "使用停止" },
   find: (tx, id) => tx.workPattern.findUnique({ where: { id } }),
+  describe: (row) => describe(PATTERN_COLUMNS, row),
   setActive: async (tx, id, isActive) => {
     if (!isActive && (await tx.employee.count({ where: { workPatternId: id, retirementDate: null } })) > 0) {
       throw new BusinessError("いつもの勤務にしている社員がいるため、使用停止にできません。先に、社員の登録内容を変更してください。");

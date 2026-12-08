@@ -171,6 +171,7 @@ export async function refreshProductionStatus(
   });
   if (to === "INSPECTION" && order.createdById && order.createdById !== context.actor?.id) {
     await notify(tx, context, [order.createdById], {
+      category: "PRODUCTION",
       title: "すべての工程が完了しました",
       body: `${productionLabel(order)} は最終検査待ちです。`,
       href: `/production-orders/${order.id}`,

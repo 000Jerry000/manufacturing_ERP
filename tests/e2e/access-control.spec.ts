@@ -1,11 +1,14 @@
 import { expect, test } from "@playwright/test";
+import { MASTER_PERMISSIONS } from "../../src/features/masters/access";
+import { ANALYSIS_PERMISSIONS, REPORT_PERMISSIONS } from "../../src/features/reports/access";
 import { DEMO_ACCOUNTS } from "../../src/lib/demo-accounts";
 import { visibleNavigation } from "../../src/lib/navigation";
-import { ALL_PERMISSIONS, ROLE_DEFAULTS, withRequiredViews } from "../../src/lib/permissions";
+import { ALL_PERMISSIONS, type Permission, ROLE_DEFAULTS, withRequiredViews } from "../../src/lib/permissions";
 import { DEMO_PASSWORD } from "../support/test-env";
 import { login, submitLogin } from "./helpers";
 
-const SCREENS = [
+/** permission が配列の画面は、どれか 1 つの権限があれば開ける */
+const SCREENS: { path: string; title: string; permission: Permission | readonly Permission[] }[] = [
   { path: "/quotations", title: "見積", permission: "quotations.view" },
   { path: "/quotations/new", title: "見積の作成", permission: "quotations.edit" },
   { path: "/sales-orders", title: "受注", permission: "salesOrders.view" },
@@ -15,6 +18,7 @@ const SCREENS = [
   { path: "/sales", title: "売上", permission: "sales.view" },
   { path: "/sales/acceptance", title: "売上", permission: "sales.view" },
   { path: "/sales/summary", title: "売上", permission: "sales.view" },
+  { path: "/sales/prior", title: "売上", permission: "sales.view" },
   { path: "/invoices", title: "請求", permission: "invoices.view" },
   { path: "/invoices/closing", title: "請求", permission: "invoices.view" },
   { path: "/invoices/individual", title: "請求", permission: "invoices.edit" },
@@ -27,10 +31,13 @@ const SCREENS = [
   { path: "/suppliers/new", title: "仕入先の登録", permission: "suppliers.edit" },
   { path: "/products", title: "製品", permission: "products.view" },
   { path: "/products/new", title: "製品の登録", permission: "products.edit" },
+  { path: "/product-categories", title: "製品の区分", permission: "products.view" },
   { path: "/boms", title: "部品構成", permission: "products.view" },
   { path: "/routings", title: "工程順序", permission: "products.view" },
   { path: "/materials", title: "材料", permission: "materials.view" },
   { path: "/materials/new", title: "材料の登録", permission: "materials.edit" },
+  { path: "/material-categories", title: "材料の区分", permission: "materials.view" },
+  { path: "/masters", title: "マスタの一覧", permission: MASTER_PERMISSIONS },
   { path: "/process-master", title: "工程マスタ", permission: "processes.view" },
   { path: "/process-master/new", title: "工程の登録", permission: "processes.edit" },
   { path: "/calendar", title: "稼働日カレンダー", permission: "productionPlans.view" },
@@ -90,31 +97,53 @@ const SCREENS = [
   { path: "/schedules", title: "勤務予定", permission: "attendance.view" },
   { path: "/schedules/patterns", title: "勤務パターン", permission: "attendance.view" },
   { path: "/management", title: "経営ダッシュボード", permission: "reports.view" },
-  { path: "/reports", title: "売上の分析", permission: "reports.view" },
-  { path: "/reports/orders", title: "受注の分析", permission: "reports.view" },
-  { path: "/reports/production", title: "生産の分析", permission: "reports.view" },
-  { path: "/reports/purchasing", title: "購買の分析", permission: "reports.view" },
-  { path: "/reports/inventory", title: "在庫の分析", permission: "reports.view" },
-  { path: "/reports/receivables", title: "売掛金の分析", permission: "reports.view" },
+  { path: "/reports", title: "帳票", permission: REPORT_PERMISSIONS },
+  { path: "/reports/monthly-sales", title: "月次売上報告書", permission: ["reports.view", "sales.view"] },
+  { path: "/reports/quotation-conversion", title: "見積受注率報告書", permission: ["reports.view", "quotations.view"] },
+  { path: "/reports/production-delays", title: "生産遅延報告書", permission: ["reports.view", "productionOrders.view"] },
+  { path: "/reports/low-stock", title: "在庫不足報告書", permission: ["reports.view", "inventory.view"] },
+  { path: "/reports/work-time", title: "作業時間報告書", permission: ["workLogs.view", "costs.view"] },
+  { path: "/reports/labor-cost", title: "労務費報告書", permission: "costs.view" },
+  { path: "/reports/profitability", title: "収益性報告書", permission: "costs.view" },
+  { path: "/reports/quality-defects", title: "品質不良報告書", permission: "inspections.view" },
+  { path: "/reports/attendance", title: "勤怠報告書", permission: "attendance.view" },
+  { path: "/reports/payment-collection", title: "入金回収報告書", permission: ["reports.view", "payments.view"] },
+  { path: "/analysis/sales", title: "売上の分析", permission: ["reports.view", "sales.view"] },
+  { path: "/analysis/orders", title: "受注の分析", permission: "reports.view" },
+  { path: "/analysis/production", title: "生産の分析", permission: "reports.view" },
+  { path: "/analysis/purchasing", title: "購買の分析", permission: "reports.view" },
+  { path: "/analysis/inventory", title: "在庫の分析", permission: "reports.view" },
+  { path: "/analysis/receivables", title: "売掛金の分析", permission: "reports.view" },
   { path: "/analysis/labor", title: "労務の分析", permission: "costs.view" },
   { path: "/analysis/costs", title: "原価の分析", permission: "costs.view" },
   { path: "/analysis/attendance", title: "勤怠の分析", permission: "attendance.view" },
   { path: "/analysis/quality", title: "品質の分析", permission: "inspections.view" },
   { path: "/employees", title: "社員", permission: "employees.view" },
   { path: "/employees/new", title: "社員の登録", permission: "employees.edit" },
-  { path: "/employees/departments", title: "部署の設定", permission: "employees.edit" },
+  { path: "/departments", title: "部署", permission: "employees.view" },
+  { path: "/departments/edit", title: "部署の設定", permission: "employees.edit" },
   { path: "/users", title: "利用者", permission: "users.view" },
   { path: "/users/new", title: "利用者の登録", permission: "users.edit" },
   { path: "/roles", title: "ロール・権限", permission: "roles.view" },
   { path: "/settings", title: "自社情報", permission: "settings.view" },
+  { path: "/settings/system", title: "業務の基準", permission: "settings.view" },
+  { path: "/settings/notifications", title: "会社全体の通知", permission: "settings.view" },
   { path: "/audit-logs", title: "監査ログ", permission: "auditLogs.view" },
+];
+
+/** 自分の記録と設定。どのロールでも使える */
+const OWN_SCREENS = [
+  ["/my-attendance", "自分の勤怠"],
+  ["/notifications", "通知"],
+  ["/notifications/settings", "通知の設定"],
 ] as const;
 
-const EXPORTS = [
+const EXPORTS: [path: string, permission: Permission | readonly Permission[]][] = [
   ["quotations", "quotations.view"],
   ["sales-orders", "salesOrders.view"],
   ["shipments", "shipments.view"],
   ["sales", "sales.view"],
+  ["sales/prior", "sales.view"],
   ["invoices", "invoices.view"],
   ["invoices/receivables", "invoices.view"],
   ["payments", "payments.view"],
@@ -124,8 +153,17 @@ const EXPORTS = [
   ["boms", "products.view"],
   ["routings", "products.view"],
   ["materials", "materials.view"],
+  ["product-categories", "products.view"],
+  ["material-categories", "materials.view"],
   ["employees", "employees.view"],
+  ["departments", "employees.view"],
   ["users", "users.view"],
+  ["roles", "roles.view"],
+  ["audit-logs", "auditLogs.view"],
+  ["reports/monthly-sales", ["reports.view", "sales.view"]],
+  ["reports/low-stock", ["reports.view", "inventory.view"]],
+  ["reports/labor-cost", "costs.view"],
+  ["reports/attendance", "attendance.view"],
   ["process-master", "processes.view"],
   ["production-plans/capacity", "productionPlans.view"],
   ["production-orders", "productionOrders.view"],
@@ -167,17 +205,18 @@ const EXPORTS = [
   ["leaves/balances", "attendance.view"],
   ["schedules", "attendance.view"],
   ["schedules/patterns", "attendance.view"],
-] as const;
+];
 
 for (const account of DEMO_ACCOUNTS) {
   const role = account.roleCodes[0];
   const permissions = new Set(
     role === "ADMIN" ? ALL_PERMISSIONS : withRequiredViews(ROLE_DEFAULTS[role].permissions),
   );
+  const can = (permission: Permission | readonly Permission[]) => [permission].flat().some((name) => permissions.has(name));
 
   test(`${ROLE_DEFAULTS[role].name}: 権限のあるメニューと画面だけを利用できる`, async ({ page }) => {
-    // すべての画面と出力を開くため、標準の制限時間では足りない
-    test.slow();
+    // 100 を超える画面と出力を 1 つずつ開くため、標準の制限時間では足りない
+    test.setTimeout(300_000);
     await login(page, account.email, DEMO_PASSWORD);
 
     const menu = page.getByRole("navigation", { name: "メインメニュー" });
@@ -186,7 +225,7 @@ for (const account of DEMO_ACCOUNTS) {
     expect(shown.map((text) => text.trim())).toEqual(expected);
 
     for (const screen of SCREENS) {
-      const allowed = permissions.has(screen.permission);
+      const allowed = can(screen.permission);
       const response = await page.goto(screen.path);
       expect(response?.status(), screen.path).toBe(allowed ? 200 : 403);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(
@@ -196,27 +235,32 @@ for (const account of DEMO_ACCOUNTS) {
 
     for (const [path, permission] of EXPORTS) {
       const csv = await page.request.get(`/${path}/export`);
-      expect(csv.status(), path).toBe(permissions.has(permission) ? 200 : 403);
+      expect(csv.status(), path).toBe(can(permission) ? 200 : 403);
     }
-    // 売上の表は売上の画面からも使うため、どちらかの権限があれば出力できる
+    // 表は、その表を使う分析か帳票の、どちらかを開ける人が出力できる
     const report = async (table: string) => (await page.request.get(`/reports/export?table=${table}`)).status();
-    const canExportSales = permissions.has("reports.view") || permissions.has("sales.view");
-    expect(await report("sales-by-month")).toBe(canExportSales ? 200 : 403);
-    expect(await report("receivable-aging")).toBe(permissions.has("reports.view") ? 200 : 403);
-    expect(await report("management-by-month")).toBe(permissions.has("reports.view") ? 200 : 403);
-    // 原価・勤怠・品質の表は、それぞれの業務を見られる人だけが出力できる
     for (const [table, permission] of [
-      ["labor-by-employee", "costs.view"],
+      ["sales-by-month", ["reports.view", "sales.view", "costs.view"]],
+      ["receivable-aging", ["reports.view", "invoices.view"]],
+      ["management-by-month", "reports.view"],
+      ["labor-by-employee", ["workLogs.view", "costs.view"]],
+      ["labor-cost-by-employee", "costs.view"],
       ["costs-by-product", "costs.view"],
       ["attendance-by-employee", "attendance.view"],
       ["quality-by-item", "inspections.view"],
     ] as const) {
-      expect(await report(table), table).toBe(permissions.has(permission) ? 200 : 403);
+      expect(await report(table), table).toBe(can(permission) ? 200 : 403);
     }
 
-    // 自分の勤怠は、どのロールでも使える
-    expect((await page.goto("/my-attendance"))?.status()).toBe(200);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("自分の勤怠");
+    // 分析の入り口は、使える分析の 1 つ目を開く
+    const analysis = await page.goto("/analysis");
+    expect(analysis?.status()).toBe(can(ANALYSIS_PERMISSIONS) ? 200 : 403);
+    if (can(ANALYSIS_PERMISSIONS)) await expect(page).toHaveURL(/\/(management|analysis\/\w+)$/);
+
+    for (const [path, title] of OWN_SCREENS) {
+      expect((await page.goto(path))?.status(), path).toBe(200);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
+    }
   });
 }
 
@@ -226,6 +270,8 @@ test("未ログインでは画面もデータも取得できない", async ({ pa
   expect((await request.get("/users/export")).status()).toBe(401);
   expect((await request.get("/customers/export")).status()).toBe(401);
   expect((await request.get("/audit-logs/export")).status()).toBe(401);
+  expect((await request.get("/reports/monthly-sales/export")).status()).toBe(401);
+  expect((await request.get("/reports/export?table=sales-by-month")).status()).toBe(401);
 });
 
 test("ログイン以外の認証 API は公開しない", async ({ request }) => {

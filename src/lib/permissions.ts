@@ -1,4 +1,14 @@
-import type { RoleCode } from "@/generated/prisma/enums";
+/** はじめから用意するロールのコード。ほかのロールは、画面から追加できる */
+export type SystemRoleCode =
+  | "ADMIN"
+  | "MANAGEMENT"
+  | "SALES"
+  | "PRODUCTION_MANAGER"
+  | "PRODUCTION_WORKER"
+  | "PURCHASING"
+  | "ACCOUNTING"
+  | "WAREHOUSE"
+  | "HR";
 
 /**
  * 権限カタログ。
@@ -49,7 +59,7 @@ export const MODULES = {
   reports: { label: "経営分析", actions: ["view"] },
   users: { label: "利用者", actions: ["view", "edit"], adminOnly: ["edit"] },
   roles: { label: "ロール・権限", actions: ["view", "edit"], adminOnly: ["edit"] },
-  settings: { label: "自社情報", actions: ["view", "edit"] },
+  settings: { label: "自社情報と設定", actions: ["view", "edit"] },
   auditLogs: { label: "監査ログ", actions: ["view"] },
 } as const satisfies Record<string, ModuleDefinition>;
 
@@ -100,7 +110,7 @@ type RoleDefault = {
 };
 
 /** 初期データとして登録するロール。運用開始後の変更は DB 側が正となる */
-export const ROLE_DEFAULTS: Record<RoleCode, RoleDefault> = {
+export const ROLE_DEFAULTS: Record<SystemRoleCode, RoleDefault> = {
   ADMIN: {
     name: "システム管理者",
     description: "すべての機能と、利用者・権限の管理",
@@ -180,4 +190,21 @@ export const ROLE_DEFAULTS: Record<RoleCode, RoleDefault> = {
 export const hrefIf = (permissions: ReadonlySet<Permission>, permission: Permission, href: string) =>
   permissions.has(permission) ? href : undefined;
 
-export const ROLE_CODES = Object.keys(ROLE_DEFAULTS) as RoleCode[];
+export const ROLE_CODES = Object.keys(ROLE_DEFAULTS) as SystemRoleCode[];
+
+const KNOWN_PERMISSIONS = new Set<string>(ALL_PERMISSIONS);
+
+/** 割り当てたロールから、利用者の権限を求める */
+export function resolvePermissions(
+  roles: { code: string; permissions: { permission: string }[] }[],
+): { isAdmin: boolean; permissions: ReadonlySet<Permission> } {
+  if (roles.some((role) => role.code === "ADMIN")) {
+    return { isAdmin: true, permissions: new Set(ALL_PERMISSIONS) };
+  }
+  const granted = roles.flatMap((role) => role.permissions.map((row) => row.permission));
+  return {
+    isAdmin: false,
+    // 廃止済みの権限が DB に残っていても無視する
+    permissions: new Set(granted.filter((p): p is Permission => KNOWN_PERMISSIONS.has(p))),
+  };
+}

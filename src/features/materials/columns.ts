@@ -1,7 +1,7 @@
 import type { MaterialRow } from "@/features/materials/queries";
 import type { Column } from "@/lib/audit";
 
-const COST_COLUMN: Column<MaterialRow> = ["標準仕入単価", (row) => row.item.standardCost.toString(), "number"];
+const COST_COLUMN: Column<MaterialRow> = ["標準仕入単価", (row) => row.item.standardCost.toString(), "yen"];
 
 export const MATERIAL_COLUMNS: readonly Column<MaterialRow>[] = [
   ["材料コード", (row) => row.item.code],

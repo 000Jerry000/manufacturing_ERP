@@ -111,19 +111,22 @@ erDiagram
 | `sessions` | ログイン中のセッション |
 | `verifications` | Better Auth が使う確認用トークン |
 | `rate_limits` | ログイン試行回数 |
-| `roles` | ロール(9 種類) |
+| `roles` | ロール。はじめからある 9 種類(`is_system`)と、画面から追加したもの |
 | `permissions` | 権限の一覧。`src/lib/permissions.ts` と同じ内容を、マイグレーションで登録する |
 | `role_permissions` | ロールに付与した権限。`permissions` にある権限だけを付与できる |
 | `user_roles` | 利用者とロールの対応(兼務可) |
 | `audit_logs` | 監査ログ |
-| `notifications` | 利用者ごとの通知 |
-| `company_settings` | 自社情報 |
+| `notifications` | 利用者ごとの通知。種類(`category`)を持つ |
+| `notification_policies` | 通知の種類ごとの、会社全体の設定。使うかどうかと、各自が止められるかどうか |
+| `notification_preferences` | 利用者ごとの通知の設定。変えていない種類の行はない |
+| `company_settings` | 自社情報と、分析やお知らせの基準 |
 
 ```
 users ─┬─< sessions
        ├─< accounts
        ├─< user_roles >── roles ──< role_permissions >── permissions
        ├─< notifications
+       ├─< notification_preferences
        └─< audit_logs(操作者)
 ```
 
@@ -178,6 +181,7 @@ customers ─┬─< quotations ──< quotation_lines >── items
 | `invoice_sales` | 請求に含めた売上。請求を取り消すと `is_active` を外し、売上を未請求に戻す |
 | `payments`、`payment_allocations` | 入金と、請求ごとに充てた金額 |
 | `receivable_entries` | 売掛金の台帳。請求で増え、入金と振込手数料で減る。追記だけ |
+| `prior_sales` | 導入前の売上と原価の、月ごとの合計。前年との比較だけに使い、ほかの伝票とは関係を持たない |
 
 ```
 sales_orders ──< shipments ──< shipment_lines >── sales_order_lines
@@ -322,6 +326,19 @@ suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_rec
 | Inspection results、Pass/fail status | `inspection_measurements`、`inspections.result` |
 | Defect categories、Defect reports、Corrective actions | `defect_categories`、`defect_reports`、`corrective_actions` |
 
+帳票、分析、システム管理の要件で加わった項目は、次のテーブルと計算で実現しています。
+
+| 要件 | 実現の方法 |
+|---|---|
+| 20 種類の帳票 | 集計用のテーブルは持たず、伝票と台帳から毎回集計する |
+| Year-over-year comparisons | `sales` と、導入前の月は `prior_sales` |
+| Inventory turnover | `stock_movements` から、月ごとの払出と月末の在庫金額を計算する |
+| Role management、Permission management | `roles`、`role_permissions` |
+| Master data management | 製品と材料の区分を含む各マスタのテーブル |
+| System settings | `company_settings` |
+| Notification settings | `notification_policies`、`notification_preferences` |
+| Audit log viewer | `audit_logs`。業務の分類は列に持たず、対象の種類から決める |
+
 論理削除は、状態を表す列で行います。マスタは `is_active`、社員は `retirement_date`、伝票は状態か `cancelled_at` です。
 
 ## Prisma スキーマ外の制約
@@ -331,7 +348,10 @@ suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_rec
 | 対象 | 内容 |
 |---|---|
 | `users.email` | 小文字のみ。大文字・小文字違いの重複登録を防ぐ |
-| `company_settings` | 1 行のみ。期首月は 1〜12、登録番号は「T + 13 桁」、終業時刻は始業時刻より後、残業とする時間は 60〜1440 分、仕入先の評価の目標は 0〜100 |
+| `company_settings` | 1 行のみ。期首月は 1〜12、登録番号は「T + 13 桁」、終業時刻は始業時刻より後、残業とする時間は 60〜1440 分、仕入先の評価の目標は 0〜100。分析とお知らせの基準は、項目ごとの範囲内 |
+| `roles` | コードは英大文字で始まり、英大文字、数字、下線だけ。コードの変更と、はじめからあるロールの削除をトリガーで拒否する |
+| `notification_policies` | 会社全体で止めた種類を、止められない通知にはできない |
+| `prior_sales` | 月は、その月の初日で保存し、月ごとに 1 行。売上と原価は 0 以上 |
 | `audit_logs` | 更新と削除をトリガーで拒否する |
 | `customers`、`suppliers` | 締日と支払日は 1〜28 か 31、登録番号は「T + 13 桁」、与信限度額は 0 以上 |
 | `items`、`products`、`materials` | 単価、原価、在庫数、日数は 0 以上、発注単位は 0 より大きい。`products` は製品、`materials` は材料の品目だけ |

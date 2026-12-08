@@ -1,6 +1,7 @@
 import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 import type { ReactNode } from "react";
 import { formatDateTime } from "@/lib/format";
+import { PdfFooter } from "@/server/pdf/footer";
 import { PDF_FONT } from "@/server/pdf/render";
 
 const NAVY = "#1c3a66";
@@ -16,7 +17,6 @@ const styles = StyleSheet.create({
   metaLabel: { width: 84, padding: 4, backgroundColor: "#eef1f6", color: "#3f4b5c" },
   metaValue: { flex: 1, padding: 4 },
   sectionTitle: { marginTop: 14, fontSize: 10.5, lineHeight: 1.4, fontWeight: 700, color: NAVY },
-  footer: { position: "absolute", bottom: 20, left: 32, right: 32, flexDirection: "row", justifyContent: "space-between", fontSize: 7.5, color: "#566274" },
 });
 
 type InternalDocumentProps = {
@@ -45,12 +45,7 @@ export function InternalDocument({ title, number, companyName, meta, children }:
           ))}
         </View>
         {children}
-        <View style={styles.footer} fixed>
-          <Text>
-            {companyName} {title} {number}
-          </Text>
-          <Text render={({ pageNumber, totalPages }) => `${formatDateTime(new Date())} 出力 ${pageNumber} / ${totalPages}`} />
-        </View>
+        <PdfFooter label={`${companyName} ${title} ${number}`} note={`${formatDateTime(new Date())} 出力`} side={32} bottom={20} />
       </Page>
     </Document>
   );

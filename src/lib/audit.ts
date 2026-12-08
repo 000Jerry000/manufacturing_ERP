@@ -1,4 +1,5 @@
 import type { AuditAction } from "@/generated/prisma/enums";
+import type { NavGroupKey } from "@/lib/navigation";
 
 export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   LOGIN: "ログイン",
@@ -43,6 +44,7 @@ export const AUDIT_ENTITIES = {
   defectReport: "不適合",
   shipment: "出荷",
   sale: "売上",
+  priorSale: "導入前の売上",
   invoice: "請求",
   payment: "入金",
   stocktake: "棚卸",
@@ -55,12 +57,62 @@ export const AUDIT_ENTITIES = {
   warehouse: "倉庫",
   storageLocation: "棚番",
   stock: "在庫",
-  companySetting: "自社情報",
-  report: "経営分析",
+  companySetting: "自社情報と設定",
+  notificationSetting: "通知の設定",
+  report: "帳票と分析",
   auditLog: "監査ログ",
 } as const;
 
 export type AuditEntityType = keyof typeof AUDIT_ENTITIES;
+
+type AuditModule = { label: string; entities: readonly AuditEntityType[] };
+
+/** 監査ログを業務の単位で探すための分類。画面のメニューと同じ分け方にする */
+export const AUDIT_MODULES = {
+  sales: { label: "販売管理", entities: ["quotation", "salesOrder", "shipment", "sale", "priorSale"] },
+  production: { label: "生産管理", entities: ["productionOrder", "workLog", "costRate"] },
+  quality: { label: "品質管理", entities: ["inspection", "inspectionStandard", "defectCategory", "defectReport"] },
+  purchasing: { label: "購買管理", entities: ["purchaseRequest", "purchaseOrder", "goodsReceipt", "purchaseReturn"] },
+  stock: { label: "在庫管理", entities: ["stock", "stocktake", "warehouse", "storageLocation"] },
+  finance: { label: "請求・入金", entities: ["invoice", "payment"] },
+  hr: {
+    label: "人事・勤怠",
+    entities: [
+      "attendance",
+      "attendanceCorrection",
+      "leaveRequest",
+      "leaveGrant",
+      "workPattern",
+      "employeeShift",
+      "employee",
+      "department",
+    ],
+  },
+  masters: {
+    label: "マスタ管理",
+    entities: [
+      "customer",
+      "supplier",
+      "product",
+      "material",
+      "productCategory",
+      "materialCategory",
+      "process",
+      "calendar",
+    ],
+  },
+  analysis: { label: "経営分析", entities: ["report"] },
+  system: { label: "システム管理", entities: ["user", "role", "companySetting", "notificationSetting", "auditLog"] },
+} as const satisfies Partial<Record<NavGroupKey, AuditModule>>;
+
+export type AuditModuleKey = keyof typeof AUDIT_MODULES;
+
+export function auditModuleLabel(entityType: string): string {
+  const found = Object.values(AUDIT_MODULES).find(({ entities }: AuditModule) =>
+    entities.includes(entityType as AuditEntityType),
+  );
+  return found?.label ?? "";
+}
 
 export type AuditChanges = Record<string, { before: string; after: string }>;
 
@@ -89,9 +141,13 @@ export function diffChanges<T extends Record<string, unknown>>(
 
 /**
  * 項目の表示名と、その値の求め方。監査ログと CSV・Excel 出力で同じ定義を使う。
- * type に number を指定した項目は、Excel では数値のセルになる。
+ * type に number か yen を指定した項目は、Excel では数値のセルになる。yen は、Excel と PDF で「¥1,200」と表示する。
  */
-export type Column<Row> = readonly [label: string, value: (row: Row) => string, type?: "number"];
+export type Column<Row> = readonly [label: string, value: (row: Row) => string, type?: NumericType];
+
+type NumericType = "number" | "yen";
+
+export const isNumeric = (type: NumericType | undefined): type is NumericType => type !== undefined;
 
 export type Description = Record<string, string>;
 
@@ -106,6 +162,15 @@ export function diffDescriptions(before: Description, after: Description): Audit
     if (previous !== value) changes[label] = { before: previous, after: value };
   }
   return changes;
+}
+
+/** 削除した記録の、消える前の内容。空だった項目は残さない */
+export function removedDescription(before: Description): AuditChanges {
+  return Object.fromEntries(
+    Object.entries(before)
+      .filter(([, value]) => value !== "")
+      .map(([label, value]) => [label, { before: value, after: "" }]),
+  );
 }
 
 function displayValue(value: unknown): string {

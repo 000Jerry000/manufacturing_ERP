@@ -9,21 +9,33 @@ type ExportButtonsProps = {
   params?: Record<string, string | number>;
 };
 
+const FORMATS = [
+  { label: "CSV", changes: {} },
+  { label: "Excel", changes: { format: "xlsx" } },
+  { label: "PDF", changes: { format: "pdf" } },
+] as const;
+
+/** PDF はブラウザーで開き、CSV と Excel はダウンロードする */
 export function ExportButtons({ path, params = {} }: ExportButtonsProps) {
   return (
-    <>
-      <Button variant="outline" asChild>
-        <a href={listHref(path, params)} download>
-          <Download />
-          CSV出力
-        </a>
-      </Button>
-      <Button variant="outline" asChild>
-        <a href={listHref(path, params, { format: "xlsx" })} download>
-          <Download />
-          Excel出力
-        </a>
-      </Button>
-    </>
+    <div role="group" aria-label="出力" className="flex">
+      {FORMATS.map(({ label, changes }, index) => (
+        <Button
+          key={label}
+          variant="outline"
+          asChild
+          className="rounded-none border-l-0 px-3 first:rounded-l-md first:border-l last:rounded-r-md focus-visible:z-10"
+        >
+          <a
+            href={listHref(path, params, changes)}
+            aria-label={`${label}出力`}
+            {...(label === "PDF" ? { target: "_blank", rel: "noopener" } : { download: true })}
+          >
+            {index === 0 && <Download />}
+            {label}
+          </a>
+        </Button>
+      ))}
+    </div>
   );
 }

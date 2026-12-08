@@ -161,6 +161,7 @@ export async function createGoodsReceipt(context: ServiceContext, input: GoodsRe
     const rejected = receipt.lines.filter((row) => !row.rejectedQuantity.isZero());
     if (rejected.length > 0 && order.createdById && order.createdById !== context.actor?.id) {
       await notify(tx, context, [order.createdById], {
+        category: "PURCHASING",
         title: "入荷した品物に返品があります",
         body: `${label}: ${rejected.map((row) => `${row.purchaseOrderLine.name} ${formatDecimal(row.rejectedQuantity)}${row.purchaseOrderLine.unit}`).join("、")}`.slice(0, 500),
         href: `/goods-receipts/${receipt.id}`,

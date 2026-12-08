@@ -238,7 +238,7 @@ export const workTotalColumns = <Row extends Totals>(showCost: boolean): readonl
   ["不良数", (row) => row.defect.toString(), "number"],
   ["良品/時間", productivityOf, "number"],
   ...(showCost
-    ? ([["労務費(円)", (row) => row.labor.toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toString(), "number"]] as Column<Row>[])
+    ? ([["労務費(円)", (row) => row.labor.toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toString(), "yen"]] as Column<Row>[])
     : []),
 ];
 

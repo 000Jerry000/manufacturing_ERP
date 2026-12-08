@@ -189,7 +189,8 @@ test("現場と倉庫には、単価と原価を画面でも CSV でも見せな
 
 test("社員: 部署の追加、登録、ログインアカウントの発行、退職処理", async ({ page, browser }) => {
   await loginAs(page, "hr", DEMO_PASSWORD);
-  await page.goto("/employees/departments");
+  await page.goto("/departments");
+  await page.getByRole("link", { name: "部署を編集" }).click();
   await page.getByRole("button", { name: "部署を追加" }).click();
   await page.getByLabel("10番目の部署名").fill("営業部");
   await page.getByRole("button", { name: "変更を保存" }).click();

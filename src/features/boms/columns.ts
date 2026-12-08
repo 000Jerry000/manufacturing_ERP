@@ -32,8 +32,8 @@ export const requirementColumns = (showCost: boolean): readonly Column<Requireme
   ["不足", (row) => shortageOf(row).toString(), "number"],
   ...(showCost
     ? ([
-        ["標準単価", (row) => row.component.standardCost.toString(), "number"],
-        ["金額", (row) => row.required.mul(row.component.standardCost.toString()).toDecimalPlaces(0).toString(), "number"],
+        ["標準単価", (row) => row.component.standardCost.toString(), "yen"],
+        ["金額", (row) => row.required.mul(row.component.standardCost.toString()).toDecimalPlaces(0).toString(), "yen"],
       ] as const satisfies readonly Column<RequirementRow>[])
     : []),
 ];

@@ -28,6 +28,9 @@ export async function POST(request: Request) {
     // パスワードをログイン ID 欄に誤入力した場合に備え、メール形式の値だけを記録する
     const credential = credentialSchema.safeParse(body);
     const loginId = credential.success ? credential.data.email.toLowerCase() : "(形式不正)";
+    const target = credential.success
+      ? await db.user.findUnique({ where: { email: loginId }, select: { id: true } })
+      : null;
     await writeAudit(
       db,
       { ...SYSTEM_CONTEXT, ...(await getRequestOrigin()) },
@@ -35,6 +38,7 @@ export async function POST(request: Request) {
         action: "LOGIN_FAILED",
         entityType: "user",
         actorName: "(未ログイン)",
+        entityId: target?.id,
         entityLabel: loginId,
         summary:
           response.status === 403

@@ -70,7 +70,8 @@ export const customerLifecycle = defineLifecycle({
   entityType: "customer",
   noun: "得意先",
   statusLabels: { active: "取引中", inactive: "取引停止" },
-  find: (tx, id) => tx.customer.findUnique({ where: { id } }),
+  find: (tx, id) => tx.customer.findUnique({ where: { id }, include: customerInclude }),
+  describe: (row) => describe(CUSTOMER_COLUMNS, row),
   setActive: (tx, id, isActive) =>
     tx.customer.update({ where: { id }, data: { isActive, version: { increment: 1 } } }),
   remove: (tx, id) => tx.customer.delete({ where: { id } }),

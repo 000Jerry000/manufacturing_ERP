@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, ChevronDown, KeyRound, LogOut, UserRound } from "lucide-react";
+import { BellRing, CalendarClock, ChevronDown, KeyRound, LogOut, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useTransition } from "react";
 import { Button } from "@/components/ui/button";
@@ -42,6 +42,12 @@ export function UserMenu({ name, email, roleNames }: UserMenuProps) {
           <Link href="/my-attendance">
             <CalendarClock />
             自分の勤怠
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link href="/notifications/settings">
+            <BellRing />
+            通知の設定
           </Link>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>

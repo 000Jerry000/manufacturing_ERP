@@ -13,9 +13,12 @@ import { listQuotations } from "@/features/quotations/queries";
 import { quotationListSchema } from "@/features/quotations/schema";
 import { NOT_ORDERED } from "@/features/replenishment/queries";
 import { attendanceByMonth, totalAttendance } from "@/features/reports/operations";
+import { REPORTS, type ReportSlug, loadReport } from "@/features/reports/reports";
+import { comparableTotal, salesYearOverYear } from "@/features/reports/trade-queries";
 import { evaluateSuppliers, evaluationStart } from "@/features/supplier-performance/queries";
 import { Prisma } from "@/generated/prisma/client";
 import { businessToday, fromIsoDate } from "@/lib/format";
+import { ALL_PERMISSIONS } from "@/lib/permissions";
 import { addMonths } from "@/lib/work-calendar";
 import { db } from "@/server/db";
 import { contextFor } from "../../prisma/seed/actors";
@@ -211,6 +214,29 @@ test("約束した納期を、ほとんど守っている", async () => {
   const lines = await db.shipmentLine.findMany({ include: { shipment: true, salesOrderLine: true } });
   const late = lines.filter((line) => line.shipment.shippedOn > line.salesOrderLine.dueDate);
   expect(late.length / lines.length).toBeLessThan(0.15);
+});
+
+describe("帳票", () => {
+  const month = businessToday().slice(0, 7);
+
+  test.each(Object.keys(REPORTS) as ReportSlug[])("%s のすべての表に数字がある", async (slug) => {
+    const { rows, stats, charts } = await loadReport(slug, { from: addMonths(month, -5), to: month }, new Set(ALL_PERMISSIONS));
+    for (const key of REPORTS[slug].tables) expect(rows[key].length, key).toBeGreaterThan(0);
+    for (const { label, value } of stats) expect(value, label).not.toMatch(/NaN|undefined|Infinity/);
+    for (const { title, data } of charts) expect(data.length, title).toBeGreaterThan(0);
+  });
+
+  test("使い始める前の売上があるため、どの月も前年と比べられる", async () => {
+    const rows = await salesYearOverYear({ from: addMonths(month, -11), to: month });
+    expect(rows.filter((row) => row.previousAmount.isZero() || row.amount.isZero()).map((row) => row.month)).toEqual(
+      // 今月の売上は、月の初めの数日は、まだないことがある
+      rows.at(-1)!.amount.isZero() ? [month] : [],
+    );
+    const total = comparableTotal(rows);
+    const growth = total.amount.div(total.previousAmount).toNumber();
+    expect(growth).toBeGreaterThan(0.8);
+    expect(growth).toBeLessThan(1.5);
+  });
 });
 
 describe("デモで試せる仕事が残っている", () => {

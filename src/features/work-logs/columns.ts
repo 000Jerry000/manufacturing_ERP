@@ -5,10 +5,10 @@ import type { Column } from "@/lib/audit";
 import { formatDate, formatDateTime } from "@/lib/format";
 
 const COST_COLUMNS: readonly Column<WorkLogRow>[] = [
-  ["労務費の単価(円/時)", (row) => row.laborRate.toString(), "number"],
+  ["労務費の単価(円/時)", (row) => row.laborRate.toString(), "yen"],
   ["時間外の割増率(%)", (row) => row.overtimePremium.toString(), "number"],
-  ["労務費", (row) => row.laborCost.toString(), "number"],
-  ["経費", (row) => row.overheadCost.toString(), "number"],
+  ["労務費", (row) => row.laborCost.toString(), "yen"],
+  ["経費", (row) => row.overheadCost.toString(), "yen"],
 ];
 
 export const workLogStatus = (row: Pick<WorkLogRow, "cancelledAt" | "minutes">) =>

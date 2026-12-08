@@ -106,7 +106,7 @@ test("値引のある見積を差し戻しから直し、分けて出荷して�
   await page.getByRole("main").getByRole("link", { name: "トオノセ油圧工業株式会社" }).click();
   await expect(page.getByText(invoiceNumber)).toBeVisible();
 
-  // レポートの権限がない営業も、売上の集計は確認して出力できる
+  // 経営分析の権限がない営業も、売上の集計は確認して出力できる
   await page.goto("/sales/summary");
   await expect(page.getByText("年度別の売上(全期間)")).toBeVisible();
   const link = page.getByRole("link", { name: "年度別の売上(全期間)をCSVで出力" });
@@ -114,5 +114,9 @@ test("値引のある見積を差し戻しから直し、分けて出荷して�
   expect(csv.status()).toBe(200);
   expect(await csv.text()).toContain("(進行中)");
   expect(await page.content()).not.toContain("粗利");
-  expect((await page.request.get("/reports/export?table=backlog-by-customer")).status()).toBe(403);
+  // 受注を見られるので受注残の表も出力できるが、原価と経営ダッシュボードの表は出力できない
+  const table = async (key: string) => (await page.request.get(`/reports/export?table=${key}`)).status();
+  expect(await table("backlog-by-customer")).toBe(200);
+  expect(await table("costs-by-product")).toBe(403);
+  expect(await table("management-by-month")).toBe(403);
 });

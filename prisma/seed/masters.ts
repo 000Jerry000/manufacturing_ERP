@@ -12,12 +12,15 @@ import { createMaterial } from "@/features/materials/service";
 import { updateBom } from "@/features/products/bom-service";
 import { bomSchema, createProductSchema } from "@/features/products/schema";
 import { createProduct } from "@/features/products/service";
+import { priorSaleSchema } from "@/features/prior-sales/schema";
+import { createPriorSale } from "@/features/prior-sales/service";
 import { createPatternSchema } from "@/features/schedules/schema";
 import { createPattern } from "@/features/schedules/service";
 import { createSupplierSchema } from "@/features/suppliers/schema";
 import { createSupplier } from "@/features/suppliers/service";
 import { toIsoDate } from "@/lib/format";
 import { toDecimal } from "@/lib/money";
+import { addMonths } from "@/lib/work-calendar";
 import { db } from "@/server/db";
 import { SEED_CONTEXT, forMissing, idsByCode, openingDate } from "./helpers";
 import { CUSTOMERS, DEPARTMENTS, EMPLOYEES, MATERIALS, PRODUCTS, SUPPLIERS, WORK_PATTERNS } from "./master-data";
@@ -183,6 +186,33 @@ async function seedProducts() {
   });
 }
 
+/** 月ごとの季節による増減(%)。1 月から並べる */
+const SEASONAL_RATE = [88, 94, 112, 96, 90, 102, 97, 84, 106, 104, 110, 117];
+const PRIOR_MONTHS = 26;
+
+/** 運用を始める前の月ごとの売上。2 年度前の期首からと、始めた月の、それまでに受注していた分 */
+async function seedPriorSales() {
+  if ((await db.priorSale.count()) > 0) return;
+  const opening = openingDate().slice(0, 7);
+  for (let index = 0; index <= PRIOR_MONTHS; index += 1) {
+    const month = addMonths(opening, index - PRIOR_MONTHS);
+    const isOpening = index === PRIOR_MONTHS;
+    // 1 か月に 0.35% ずつ伸び、原価率は 69% 前後で動く
+    const base = toDecimal(51_500).mul(SEASONAL_RATE[Number(month.slice(5)) - 1]!).mul(10_000 + index * 35).div(10_000);
+    const amount = base.mul(isOpening ? 62 : 100).div(10_000).round().mul(100);
+    const cost = amount.mul(7_050 - (index % 5) * 40).div(1_000_000).round().mul(100);
+    await createPriorSale(
+      SEED_CONTEXT,
+      priorSaleSchema.parse({
+        month,
+        amount: amount.toString(),
+        cost: cost.toString(),
+        notes: isOpening ? "このシステムを使い始める前に受注した分" : "",
+      }),
+    );
+  }
+}
+
 export async function seedMasters() {
   await seedDepartments();
   await seedPatterns();
@@ -192,4 +222,5 @@ export async function seedMasters() {
   await seedSuppliers();
   await seedMaterials();
   await seedProducts();
+  await seedPriorSales();
 }

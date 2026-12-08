@@ -146,7 +146,10 @@ export async function createDefectReport(context: ServiceContext, input: DefectR
       summary: `不適合「${labelOf(row)}」を報告しました`,
       changes: diffDescriptions({}, describeReport(row)),
     });
-    await notifyApprovers(tx, context, "inspections.approve", notice(row, "不適合が報告されました", row.description));
+    await notifyApprovers(tx, context, "inspections.approve", {
+      category: "QUALITY",
+      ...notice(row, "不適合が報告されました", row.description),
+    });
     return { id: row.id, number: row.number };
   });
 }
@@ -308,7 +311,10 @@ export async function addCorrectiveAction(context: ServiceContext, { id, version
       期限: input.dueDate.replaceAll("-", "/"),
     });
     if (assignee.user?.isActive && assignee.user.id !== context.actor?.id) {
-      await notify(tx, context, [assignee.user.id], notice(row, "不適合の対策を担当することになりました", input.description));
+      await notify(tx, context, [assignee.user.id], {
+        category: "ASSIGNMENT",
+        ...notice(row, "不適合の対策を担当することになりました", input.description),
+      });
     }
   });
 }
@@ -402,7 +408,10 @@ export async function returnCorrectiveAction(context: ServiceContext, { reason, 
       やり直す理由: reason,
     });
     if (action.completedById && action.completedById !== context.actor?.id) {
-      await notify(tx, context, [action.completedById], notice(report, "対策のやり直しを依頼されました", reason));
+      await notify(tx, context, [action.completedById], {
+        category: "ASSIGNMENT",
+        ...notice(report, "対策のやり直しを依頼されました", reason),
+      });
     }
   });
 }

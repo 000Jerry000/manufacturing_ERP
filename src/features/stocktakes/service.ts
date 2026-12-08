@@ -194,6 +194,7 @@ export async function addStocktakeItem(context: ServiceContext, { itemId, ...tar
       entityId: row.id,
       entityLabel: labelOf(row),
       summary: `棚卸「${labelOf(row)}」に「${item.code} ${item.name}」を加えました`,
+      changes: { 棚卸の対象: { before: "", after: `${item.code} ${item.name}` } },
     });
   });
 }

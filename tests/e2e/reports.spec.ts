@@ -26,7 +26,7 @@ test("ダッシュボードの件数が、リンク先の一覧の件数と一�
 
 test("経営分析の期間を切り替え、表と同じ内容を出力できる", async ({ page }) => {
   await loginAs(page, "accounting", DEMO_PASSWORD);
-  await page.goto("/reports");
+  await page.goto("/analysis/sales");
   await choose(page, "集計する期間", "直近6か月");
   await page.getByRole("button", { name: "表示" }).click();
   await expect(page).toHaveURL(/period=/);
@@ -66,4 +66,61 @@ test("経営ダッシュボードの数字から、元になった分析を開�
   const link = page.getByRole("link", { name: "月別の主な指標をExcelで出力" });
   const file = await page.request.get((await link.getAttribute("href"))!);
   expect(file.headers()["content-type"]).toContain("spreadsheetml");
+});
+
+test("帳票: 期間を月で指定し、数字を確かめて、まとめて Excel と PDF で出力する", async ({ page }) => {
+  await loginAs(page, "accounting", DEMO_PASSWORD);
+  await page.getByRole("navigation", { name: "メインメニュー" }).getByRole("link", { name: "帳票" }).click();
+  await page.getByRole("main").getByRole("link", { name: "月次売上報告書" }).click();
+  await expect(page.getByRole("figure", { name: "売上高の前年同月との比較" })).toBeVisible();
+
+  await choose(page, "集計する期間", "月を指定");
+  const months = page.getByRole("combobox", { name: "始まりの月" });
+  await months.click();
+  // 新しい順に並ぶので、4 つ目は 3 か月前
+  const label = await page.getByRole("option").nth(3).innerText();
+  await page.getByRole("option").nth(3).click();
+  await page.getByRole("button", { name: "表示" }).click();
+  await expect(page).toHaveURL(/period=CUSTOM/);
+  const table = page.getByRole("table").first();
+  // 見出しと合計の行を除くと、4 か月分になる
+  await expect(table.getByRole("row")).toHaveCount(6);
+  await expect(table.getByRole("row").nth(1)).toContainText(label);
+
+  for (const [name, type] of [
+    ["まとめてExcel出力", "spreadsheetml"],
+    ["まとめてPDF出力", "application/pdf"],
+  ] as const) {
+    const href = (await page.getByRole("link", { name }).getAttribute("href"))!;
+    expect(href).toContain("period=CUSTOM");
+    const file = await page.request.get(href);
+    expect(file.status()).toBe(200);
+    expect(file.headers()["content-type"]).toContain(type);
+  }
+});
+
+test("導入前の売上: 登録した月を、前年との比較に使う", async ({ page }) => {
+  await loginAs(page, "accounting", DEMO_PASSWORD);
+  await page.goto("/sales/prior?dir=asc");
+  const first = page.getByRole("row").nth(1);
+  const month = (await first.getByRole("cell").first().innerText()).trim();
+  await first.getByRole("button", { name: "変更" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText(`${month}の売上の変更`);
+  await dialog.getByLabel("売上高(税抜)").fill("7,654,300");
+  await dialog.getByRole("button", { name: "変更を保存" }).click();
+  await expect(first).toContainText("7,654,300円");
+
+  // 1 年後の月の帳票で、前年同月の売上高になる
+  const [, year, number] = month.match(/^(\d+)年(\d+)月$/)!;
+  const next = `${Number(year) + 1}-${number!.padStart(2, "0")}`;
+  await page.goto(`/reports/monthly-sales?period=CUSTOM&from=${next}&to=${next}`);
+  await expect(page.getByRole("table").nth(1).getByRole("row").nth(1)).toContainText("7,654,300");
+
+  // 原価を見られない営業は、売上高だけを確認でき、登録はできない
+  await loginAs(page, "sales", DEMO_PASSWORD);
+  await page.goto("/sales/prior?dir=asc");
+  await expect(first).toContainText("7,654,300円");
+  await expect(page.getByRole("columnheader", { name: "売上原価" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "導入前の売上を登録" })).toHaveCount(0);
 });

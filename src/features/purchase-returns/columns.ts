@@ -4,8 +4,8 @@ import type { Column } from "@/lib/audit";
 import { formatDate } from "@/lib/format";
 
 const PRICE_COLUMNS: readonly Column<PurchaseReturnLineRow>[] = [
-  ["単価", ({ line }) => line.unitPrice.toString(), "number"],
-  ["金額(税抜)", ({ line }) => line.amount.toString(), "number"],
+  ["単価", ({ line }) => line.unitPrice.toString(), "yen"],
+  ["金額(税抜)", ({ line }) => line.amount.toString(), "yen"],
 ];
 
 export const purchaseReturnColumns = (showPrice: boolean): readonly Column<PurchaseReturnLineRow>[] => [

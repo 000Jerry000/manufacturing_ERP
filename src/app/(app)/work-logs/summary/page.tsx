@@ -33,7 +33,7 @@ import {
   workTotalColumns,
 } from "@/features/work-logs/summary";
 import { WorkLogNav } from "@/features/work-logs/work-log-nav";
-import type { Column } from "@/lib/audit";
+import { type Column, isNumeric } from "@/lib/audit";
 import { optionsOf, recordFilterOptions } from "@/lib/fields";
 import { requirePermission } from "@/server/auth/session";
 
@@ -50,10 +50,10 @@ const LINKS: Partial<Record<WorkGroup, { permission: "productionOrders.view" | "
 /** 小数の桁は、合計の行も含めて列の中でそろえる */
 const tableColumns = <Row,>(columns: readonly Column<Row>[], rows: Row[]) =>
   columns.map(([label, value, type]) => {
-    const format = type === "number" ? numberFormatter(rows.map(value)) : (text: string) => text || "–";
+    const format = isNumeric(type) ? numberFormatter(rows.map(value)) : (text: string) => text || "–";
     return {
       label: label.replace(/\((時間|円)\)$/, ""),
-      align: type === "number" ? ("right" as const) : undefined,
+      align: isNumeric(type) ? ("right" as const) : undefined,
       value: (row: Row) => format(value(row)),
     };
   });

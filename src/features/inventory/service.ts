@@ -183,6 +183,7 @@ export const warehouseLifecycle = defineLifecycle({
   noun: "倉庫",
   statusLabels: { active: "使用中", inactive: "使用停止" },
   find: (tx, id) => tx.warehouse.findUnique({ where: { id } }),
+  describe: (row) => describe(WAREHOUSE_COLUMNS, row),
   setActive: async (tx, id, isActive) => {
     if (!isActive) {
       const stocked = await tx.stockBalance.count({ where: { warehouseId: id, quantity: { gt: 0 } } });

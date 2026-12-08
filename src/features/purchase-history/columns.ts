@@ -5,9 +5,9 @@ import type { Column } from "@/lib/audit";
 import { formatDate } from "@/lib/format";
 
 const PRICE_COLUMNS: readonly Column<PurchaseEntry>[] = [
-  ["単価", (row) => row.unitPrice.toString(), "number"],
-  ["前回の単価", (row) => row.previousPrice?.toString() ?? "", "number"],
-  ["金額(税抜)", (row) => row.amount.toString(), "number"],
+  ["単価", (row) => row.unitPrice.toString(), "yen"],
+  ["前回の単価", (row) => row.previousPrice?.toString() ?? "", "yen"],
+  ["金額(税抜)", (row) => row.amount.toString(), "yen"],
 ];
 
 export const purchaseHistoryColumns = (showPrice: boolean): readonly Column<PurchaseEntry>[] => [
