@@ -1,30 +1,37 @@
-import { Check, Pencil, RotateCcw, Send, Trash2, Undo2, X } from "lucide-react";
+import { Check, RotateCcw, Send, Undo2, X } from "lucide-react";
 import { ActionButton } from "@/components/common/action-button";
-import { DataTable } from "@/components/common/data-table";
+import { DataTable, TableCard } from "@/components/common/data-table";
 import { Notice } from "@/components/common/notice";
 import { StatusBadge } from "@/components/common/status-badge";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   approveAttendanceAction,
-  removeAttendanceAction,
   requestAttendanceApprovalAction,
   returnAttendanceAction,
-  saveAttendanceAction,
   withdrawAttendanceAction,
 } from "@/features/attendance/actions";
-import { type AttendanceDayRow, clockTime, weekdayLabel } from "@/features/attendance/columns";
-import { type MonthlyAttendance, calendarNames, workLogMinutesByDate } from "@/features/attendance/queries";
+import { clockTime, correctionAfter, correctionBefore } from "@/features/attendance/columns";
+import { CorrectDayButton, CorrectionBadge, CorrectionDecision } from "@/features/attendance/correction-actions";
+import { LeaveBadge, LeaveDecision, leavePeriod } from "@/features/attendance/leave-actions";
+import { findLeaveAccount, listLeaveRequestsIn } from "@/features/attendance/leave-queries";
+import {
+  type MonthlyAttendance,
+  calendarNames,
+  listCorrectionsOf,
+  workLogMinutesByDate,
+} from "@/features/attendance/queries";
 import {
   ATTENDANCE_MONTH_STATUS,
   ATTENDANCE_TYPE_LABELS,
   ATTENDANCE_TYPE_TONES,
+  LEAVE_TYPE_LABELS,
 } from "@/features/attendance/schema";
+import { hoursText } from "@/features/schedules/schedule";
 import type { CompanySettingInput } from "@/features/settings/schema";
 import type { AttendanceMonthStatus } from "@/generated/prisma/enums";
-import { optionsOf } from "@/lib/fields";
-import { businessToday, formatDateTime, formatMinutes, formatTime } from "@/lib/format";
+import { businessToday, formatDate, formatDateTime, formatMinutes } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { weekdayOf } from "@/lib/work-calendar";
+import { weekdayLabel, weekdayOf } from "@/lib/work-calendar";
 import type { CurrentUser } from "@/server/auth/session";
 
 export function AttendanceMonthBadge({ status }: { status: AttendanceMonthStatus }) {
@@ -32,7 +39,7 @@ export function AttendanceMonthBadge({ status }: { status: AttendanceMonthStatus
   return <StatusBadge tone={tone}>{label}</StatusBadge>;
 }
 
-/** 本人か、勤怠を管理する人だけが入力と申請を行える */
+/** 本人か、勤怠を管理する人だけが申請できる */
 const canChange = (attendance: MonthlyAttendance, user: CurrentUser) =>
   user.employeeId === attendance.employee.id || user.permissions.has("attendance.edit");
 
@@ -47,7 +54,7 @@ export function AttendanceMonthActions({ attendance, user }: { attendance: Month
 
   return (
     <>
-      {status === "OPEN" && canChange(attendance, user) && missingDates.length === 0 && hasRecords && (
+      {status === "OPEN" && canChange(attendance, user) && missingDates.length === 0 && attendance.pendingCorrections === 0 && hasRecords && (
         <ActionButton
           action={requestAttendanceApprovalAction}
           input={target}
@@ -77,7 +84,7 @@ export function AttendanceMonthActions({ attendance, user }: { attendance: Month
             success="勤怠を差し戻しました"
             dialog={{
               title: "勤怠を差し戻す",
-              description: "本人に理由を通知し、入力を直せるようにします。",
+              description: "本人に理由を通知し、勤怠を直せるようにします。",
               confirmLabel: "差し戻す",
               fields: [{ name: "reason", label: "差し戻しの理由", type: "textarea", required: true }],
             }}
@@ -120,14 +127,25 @@ type AttendanceMonthViewProps = {
 
 /** 1 か月分の勤怠。本人の画面と、管理する人の画面で同じものを使う */
 export async function AttendanceMonthView({ attendance, user, setting }: AttendanceMonthViewProps) {
-  const { sheet, status, totals, days, missingDates, employee } = attendance;
-  const [names, workLogs] = await Promise.all([
-    calendarNames(attendance.month),
-    workLogMinutesByDate(employee.id, attendance.month),
+  const { sheet, status, totals, days, missingDates, employee, month } = attendance;
+  const [names, workLogs, corrections, leaves, account] = await Promise.all([
+    calendarNames(month),
+    workLogMinutesByDate(employee.id, month),
+    listCorrectionsOf(employee.id, month),
+    listLeaveRequestsIn({ month, employeeId: employee.id }),
+    findLeaveAccount(employee.id),
   ]);
   const today = businessToday();
-  const isEditable = status === "OPEN" && canChange(attendance, user);
+  const isOwn = user.employeeId === employee.id;
+  // 勤怠を管理する人も、自分の記録は申請して直す。システム管理者だけは直接直せる
+  const isDirect = user.permissions.has("attendance.edit") && (!isOwn || user.isAdmin);
+  const isEditable = status === "OPEN" && (isOwn || isDirect);
   const pastMissing = missingDates.filter((date) => date < today);
+  const standardHours = {
+    startTime: setting.workStartTime,
+    endTime: setting.workEndTime,
+    breakMinutes: setting.breakMinutes,
+  };
 
   return (
     <>
@@ -136,25 +154,33 @@ export async function AttendanceMonthView({ attendance, user, setting }: Attenda
       )}
       {status === "OPEN" && pastMissing.length > 0 && (
         <Notice>
-          入力が終わっていない日が{pastMissing.length}日あります。すべての稼働日を入力すると、承認を申請できます。
+          出勤か退勤の記録がない日が{pastMissing.length}日あります。
+          {isDirect ? "「修正」から" : "「修正を申請」から"}登録すると、この月の承認を申請できます。
         </Notice>
       )}
-      <dl className="mb-5 grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-4 xl:grid-cols-8">
+      <dl className="mb-5 grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-5">
         {(
           [
             ["出勤", `${totals.workDays}日`],
-            ["休暇", `${totals.leaveDays}日`],
+            ["休暇", `${totals.leaveDays}日`, `有給休暇の残り ${account.balance.remaining}日`],
             ["欠勤", `${totals.absenceDays}日`],
-            ["遅刻", `${totals.lateCount}回`],
-            ["勤務時間", formatMinutes(totals.workedMinutes)],
+            ["遅刻", `${totals.lateCount}回`, totals.lateCount > 0 && formatMinutes(totals.lateMinutes)],
+            ["早退", `${totals.earlyCount}回`, totals.earlyCount > 0 && formatMinutes(totals.earlyMinutes)],
+            [
+              "勤務時間",
+              formatMinutes(totals.workedMinutes),
+              attendance.plannedMinutes > 0 && `予定 ${formatMinutes(attendance.plannedMinutes)}`,
+            ],
             ["残業", formatMinutes(totals.overtimeMinutes)],
             ["休日勤務", formatMinutes(totals.holidayMinutes)],
             ["深夜", formatMinutes(totals.lateNightMinutes)],
-          ] as const
-        ).map(([label, value]) => (
+            ["記録もれ", `${pastMissing.length}日`],
+          ] as [string, string, (string | false)?][]
+        ).map(([label, value, note]) => (
           <div key={label} className="bg-card px-4 py-3">
             <dt className="text-xs text-muted-foreground">{label}</dt>
             <dd className="mt-1 text-lg font-bold tabular-nums">{value}</dd>
+            {note && <dd className="text-xs text-muted-foreground tabular-nums">{note}</dd>}
           </div>
         ))}
       </dl>
@@ -162,15 +188,14 @@ export async function AttendanceMonthView({ attendance, user, setting }: Attenda
         <CardHeader className="flex flex-wrap items-center justify-between gap-2 py-3">
           <CardTitle>日ごとの記録</CardTitle>
           <p className="text-xs text-muted-foreground">
-            所定の勤務時間 {setting.workStartTime}〜{setting.workEndTime}(休憩 {setting.breakMinutes}分)
-            {sheet?.approvedAt && ` / ${sheet.approvedBy?.name ?? "システム"}が ${formatDateTime(sheet.approvedAt)} に承認`}
+            {sheet?.approvedAt && `${sheet.approvedBy?.name ?? "システム"}が ${formatDateTime(sheet.approvedAt)} に承認`}
           </p>
         </CardHeader>
         <DataTable
           rows={days}
           rowKey={(day) => day.date}
           empty="記録はありません。"
-          rowClassName={(day) => cn(!day.isWorking && "bg-muted/40", day.date === today && "bg-accent/60")}
+          rowClassName={(day) => cn(!day.schedule.isWorking && "bg-muted/40", day.date === today && "bg-accent/60")}
           columns={[
             {
               label: "日付",
@@ -184,6 +209,16 @@ export async function AttendanceMonthView({ attendance, user, setting }: Attenda
               ),
             },
             {
+              label: "予定",
+              value: ({ schedule, isEmployed }) =>
+                isEmployed && (
+                  <span className="text-muted-foreground tabular-nums">
+                    {schedule.hours ? hoursText(schedule.hours) : schedule.isWorking ? "–" : "休み"}
+                    {schedule.patternName && <span className="block text-xs">{schedule.patternName}</span>}
+                  </span>
+                ),
+            },
+            {
               label: "区分",
               value: (day) =>
                 day.record ? (
@@ -191,7 +226,7 @@ export async function AttendanceMonthView({ attendance, user, setting }: Attenda
                     {ATTENDANCE_TYPE_LABELS[day.record.type]}
                   </StatusBadge>
                 ) : day.isMissing && day.date < today ? (
-                  <StatusBadge tone="warning">未入力</StatusBadge>
+                  <StatusBadge tone="warning">記録なし</StatusBadge>
                 ) : null,
             },
             { label: "出勤", align: "right", value: (day) => clockTime(day.date, day.record?.clockInAt ?? null) },
@@ -208,25 +243,36 @@ export async function AttendanceMonthView({ attendance, user, setting }: Attenda
             {
               label: "休憩",
               align: "right",
-              value: (day) => (day.record?.clockOutAt ? formatMinutes(day.record.breakMinutes) : null),
+              value: ({ date, record }) =>
+                record?.clockOutAt && (
+                  <>
+                    {formatMinutes(record.breakMinutes)}
+                    {record.breaks.map((row) => (
+                      <span key={row.id} className="block text-xs text-muted-foreground">
+                        {clockTime(date, row.startedAt)}〜{clockTime(date, row.endedAt)}
+                      </span>
+                    ))}
+                  </>
+                ),
             },
             { label: "勤務時間", align: "right", value: (day) => minutesCell(day.totals.workedMinutes) },
             { label: "残業", align: "right", value: (day) => minutesCell(day.totals.overtimeMinutes) },
             { label: "休日", align: "right", value: (day) => minutesCell(day.totals.holidayMinutes) },
             { label: "深夜", align: "right", value: (day) => minutesCell(day.totals.lateNightMinutes) },
-            {
-              label: "作業実績",
-              align: "right",
-              value: (day) => minutesCell(workLogs.get(day.date) ?? 0),
-            },
+            { label: "作業実績", align: "right", value: (day) => minutesCell(workLogs.get(day.date) ?? 0) },
             {
               label: "備考",
               className: "min-w-40 max-w-60 whitespace-normal",
               value: (day) => (
                 <>
-                  {day.totals.lateCount > 0 && <span className="mr-2 text-xs font-bold text-[#805600]">遅刻</span>}
-                  {day.record?.notes}
-                  {day.record?.isManual && <span className="ml-1 text-xs text-muted-foreground">(手入力)</span>}
+                  {day.totals.lateCount > 0 && (
+                    <span className="mr-2 text-xs font-bold text-[#805600]">遅刻{day.totals.lateMinutes}分</span>
+                  )}
+                  {day.totals.earlyCount > 0 && (
+                    <span className="mr-2 text-xs font-bold text-[#805600]">早退{day.totals.earlyMinutes}分</span>
+                  )}
+                  {day.record?.notes || day.schedule.notes}
+                  {day.record?.isManual && <span className="ml-1 text-xs text-muted-foreground">(修正あり)</span>}
                 </>
               ),
             },
@@ -234,111 +280,75 @@ export async function AttendanceMonthView({ attendance, user, setting }: Attenda
               label: "操作",
               align: "right",
               value: (day) =>
-                day.isEmployed &&
-                // 先の日付で登録できるのは休暇だけなので、休業日には出さない
-                (day.date <= today || day.isWorking) && (
-                  <span className="inline-flex gap-1">
-                    {day.record && <RemoveDayButton day={day} employeeId={employee.id} />}
-                    <EditDayButton day={day} employeeId={employee.id} setting={setting} isFuture={day.date > today} />
-                  </span>
+                day.correction ? (
+                  <StatusBadge tone="warning">修正の承認待ち</StatusBadge>
+                ) : (
+                  day.isEmployed &&
+                  day.date <= today && (
+                    <CorrectDayButton employee={employee} day={day} standardHours={standardHours} isDirect={isDirect} />
+                  )
                 ),
             },
           ]}
         />
       </Card>
       <p className="mt-3 text-xs text-muted-foreground">
-        残業は、稼働日に8時間を超えて働いた時間です。休業日の勤務は、すべて休日勤務に含めます。深夜は22時から翌5時までです。
+        残業は、勤務する日に{formatMinutes(setting.overtimeAfterMinutes)}を超えて働いた時間です。休みの日の勤務は、すべて休日勤務に含めます。
+        遅刻と早退は、その日の予定と比べます。深夜は22時から翌5時までです。
       </p>
+      {corrections.length > 0 && (
+        <TableCard
+          className="mt-5"
+          title="勤怠の修正"
+          rows={corrections}
+          rowKey={(row) => row.id}
+          empty="修正はありません。"
+          columns={[
+            { label: "対象の日", value: (row) => formatDate(row.workDate) },
+            { label: "修正前", value: correctionBefore },
+            { label: "修正後", value: correctionAfter },
+            {
+              label: "理由",
+              className: "min-w-48 whitespace-normal",
+              value: (row) => (
+                <>
+                  {row.reason}
+                  {row.rejectionReason && (
+                    <span className="block text-xs text-destructive">却下の理由: {row.rejectionReason}</span>
+                  )}
+                </>
+              ),
+            },
+            { label: "申請・修正した人", value: (row) => row.requestedBy?.name ?? "システム" },
+            { label: "状態", value: (row) => <CorrectionBadge status={row.status} /> },
+            { label: "操作", align: "right", value: (row) => <CorrectionDecision row={row} user={user} /> },
+          ]}
+        />
+      )}
+      {leaves.length > 0 && (
+        <TableCard
+          className="mt-5"
+          title="休暇の申請"
+          rows={leaves}
+          rowKey={(row) => row.id}
+          empty="休暇の申請はありません。"
+          columns={[
+            { label: "期間", value: leavePeriod },
+            { label: "区分", value: (row) => LEAVE_TYPE_LABELS[row.type] },
+            { label: "日数", align: "right", value: (row) => `${row.days}日` },
+            {
+              label: "理由",
+              className: "min-w-48 whitespace-normal",
+              value: (row) => row.rejectionReason || row.cancelReason || row.reason || "–",
+            },
+            { label: "承認した人", value: (row) => row.approvedBy?.name ?? "–" },
+            { label: "状態", value: (row) => <LeaveBadge status={row.status} /> },
+            { label: "操作", align: "right", value: (row) => <LeaveDecision row={row} user={user} /> },
+          ]}
+        />
+      )}
     </>
   );
 }
 
 const minutesCell = (minutes: number) => (minutes > 0 ? formatMinutes(minutes) : null);
-
-const dayLabel = (date: string) => `${Number(date.slice(5, 7))}月${Number(date.slice(8))}日`;
-
-function EditDayButton({ day, employeeId, setting, isFuture }: {
-  day: AttendanceDayRow;
-  employeeId: string;
-  setting: CompanySettingInput;
-  isFuture: boolean;
-}) {
-  const { record } = day;
-  // まだ記録がない日は、所定の勤務時間を初期値にする
-  const isNew = !record && !isFuture;
-  const time = (value: Date | null | undefined, standard: string) => (value ? formatTime(value) : isNew ? standard : "");
-  return (
-    <ActionButton
-      action={saveAttendanceAction}
-      input={{
-        employeeId,
-        workDate: day.date,
-        // 先の日付では時刻の欄を出さないため、空欄として送る
-        ...(isFuture && { startTime: "", endTime: "", breakMinutes: "0" }),
-      }}
-      size="sm"
-      variant={day.isMissing && !isFuture ? "outline" : "ghost"}
-      success={`${dayLabel(day.date)}の勤怠を保存しました`}
-      dialog={{
-        title: `${dayLabel(day.date)}(${weekdayLabel(day.date)})の勤怠`,
-        description: isFuture
-          ? "休暇を前もって登録できます。半日有給の日は、当日に出勤と退勤を打刻してください。"
-          : "休暇と欠勤では、時刻と休憩は使いません。退勤が出勤より早い時刻なら、翌日の退勤とみなします。",
-        confirmLabel: "保存する",
-        fields: [
-          {
-            name: "type",
-            label: "区分",
-            type: "select",
-            required: true,
-            defaultValue: record?.type ?? (isFuture ? "PAID_LEAVE" : "WORK"),
-            options: optionsOf(ATTENDANCE_TYPE_LABELS).filter(
-              ({ value }) => (day.isWorking || value === "WORK") && !(isFuture && value === "WORK"),
-            ),
-          },
-          ...(isFuture
-            ? []
-            : ([
-                { name: "startTime", label: "出勤", type: "time", defaultValue: time(record?.clockInAt, setting.workStartTime) },
-                { name: "endTime", label: "退勤", type: "time", defaultValue: time(record?.clockOutAt, setting.workEndTime) },
-                {
-                  name: "breakMinutes",
-                  label: "休憩",
-                  type: "decimal",
-                  suffix: "分",
-                  defaultValue: String(record?.clockOutAt ? record.breakMinutes : setting.breakMinutes),
-                },
-              ] as const)),
-          { name: "notes", label: "備考", defaultValue: record?.notes },
-        ],
-      }}
-    >
-      <Pencil />
-      <span>
-        <span className="sr-only">{dayLabel(day.date)}を</span>
-        {record ? "修正" : "入力"}
-      </span>
-    </ActionButton>
-  );
-}
-
-function RemoveDayButton({ day, employeeId }: { day: AttendanceDayRow; employeeId: string }) {
-  return (
-    <ActionButton
-      action={removeAttendanceAction}
-      input={{ employeeId, workDate: day.date }}
-      size="icon-sm"
-      variant="ghost"
-      success={`${dayLabel(day.date)}の記録を消しました`}
-      dialog={{
-        title: `${dayLabel(day.date)}の記録を消しますか?`,
-        description: "消した内容は、監査ログに残ります。",
-        confirmLabel: "消す",
-        destructive: true,
-      }}
-    >
-      <Trash2 />
-      <span className="sr-only">{dayLabel(day.date)}の記録を消す</span>
-    </ActionButton>
-  );
-}

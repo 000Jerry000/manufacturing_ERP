@@ -1,35 +1,32 @@
 import "server-only";
-import { standardBreak, timeOn, toMinute } from "@/features/attendance/calc";
-import { recordColumns } from "@/features/attendance/columns";
+import { punchedBreakMinutes, standardBreak, toMinute } from "@/features/attendance/calc";
 import { findOpenRecord, getMonthlyAttendance } from "@/features/attendance/queries";
-import { ATTENDANCE_MONTH_STATUS, type AttendanceInput, hasTimes } from "@/features/attendance/schema";
-import { loadCalendar } from "@/features/calendar/service";
+import { ATTENDANCE_MONTH_STATUS, hasTimes } from "@/features/attendance/schema";
+import { getScheduler, isEmployedOn } from "@/features/schedules/queries";
 import type { Prisma } from "@/generated/prisma/client";
 import type { AttendanceMonthStatus } from "@/generated/prisma/enums";
-import { describe, diffDescriptions } from "@/lib/audit";
 import { businessToday, formatDate, formatMinutes, formatTime, fromIsoDate, toIsoDate } from "@/lib/format";
 import { monthLabel } from "@/lib/work-calendar";
 import { assertNotSelfApproval, assertStatus, notifyApprovers, notifyRequester } from "@/server/approvals";
-import { writeAudit } from "@/server/audit";
 import { BusinessError, type ServiceContext, nowOf } from "@/server/context";
 import { db } from "@/server/db";
 import { auditStatusChange } from "@/server/documents";
 import { lockRow } from "@/server/locks";
 
 /**
- * 勤怠。日ごとの記録を変えるときは、必ずその月の行を先にロックし、入力中であることを確認する。
- * 打刻の時刻は記録そのものに残るため、監査ログには入力と修正だけを残す。
+ * 勤怠の打刻と、月ごとの承認。日ごとの記録を変えるときは、必ずその月の行を先にロックし、入力中であることを確認する。
+ * 打刻の時刻は記録そのものに残るため、監査ログには修正だけを残す(correction-service.ts)。
  */
 
 type Tx = Prisma.TransactionClient;
 type Target = { id: string; version: number };
 
-const ownEmployeeId = async (tx: Tx, context: ServiceContext) =>
+export const ownEmployeeId = async (tx: Tx, context: ServiceContext) =>
   context.actor
     ? ((await tx.user.findUnique({ where: { id: context.actor.id }, select: { employeeId: true } }))?.employeeId ?? null)
     : null;
 
-/** 変更できるのは、本人と、勤怠を管理する人だけ */
+/** 申請できるのは、本人と、勤怠を管理する人だけ */
 export async function assertCanChange(tx: Tx, context: ServiceContext, employeeId: string) {
   if (!context.actor || context.actor.permissions.has("attendance.edit")) return;
   if ((await ownEmployeeId(tx, context)) !== employeeId) {
@@ -79,7 +76,7 @@ export async function clockIn(context: ServiceContext) {
     const existing = await tx.attendanceRecord.findUnique({ where: { employeeId_workDate: key } });
     if (existing?.clockInAt) throw new BusinessError("今日の出勤は、既に記録しています。");
     if (existing && !hasTimes(existing.type)) {
-      throw new BusinessError("今日は休みとして登録しています。出勤した場合は、勤怠の内容を直してください。");
+      throw new BusinessError("今日は休みとして登録しています。出勤した場合は、休暇を取り消すか、勤怠の修正を申請してください。");
     }
     await tx.attendanceRecord.upsert({
       where: { employeeId_workDate: key },
@@ -90,151 +87,58 @@ export async function clockIn(context: ServiceContext) {
   });
 }
 
+/** いま出勤している記録。ロックを待つ間に、ほかの画面で打刻した場合もあるため、ロックしてから読み直す */
+async function lockOpenRecord(tx: Tx, context: ServiceContext, now: Date) {
+  const employee = await loadOwnEmployee(tx, context);
+  const found = await findOpenRecord(tx, employee.id, now);
+  if (found) await lockOpenMonth(tx, employee.id, toIsoDate(found.workDate));
+  const record = found && (await findOpenRecord(tx, employee.id, now));
+  if (!record?.clockInAt) {
+    throw new BusinessError("出勤の記録が見つかりません。勤怠の画面で、勤怠の修正を申請してください。");
+  }
+  return { ...record, clockInAt: record.clockInAt, openBreak: record.breaks.find((row) => !row.endedAt) ?? null };
+}
+
+export async function startBreak(context: ServiceContext) {
+  return db.$transaction(async (tx) => {
+    const now = toMinute(nowOf(context));
+    const record = await lockOpenRecord(tx, context, now);
+    if (record.openBreak) throw new BusinessError("既に休憩中です。");
+    await tx.attendanceBreak.create({ data: { attendanceRecordId: record.id, startedAt: now, createdAt: context.now } });
+    return { message: `休憩の開始を記録しました(${formatTime(now)})` };
+  });
+}
+
+export async function endBreak(context: ServiceContext) {
+  return db.$transaction(async (tx) => {
+    const now = toMinute(nowOf(context));
+    const { openBreak } = await lockOpenRecord(tx, context, now);
+    if (!openBreak) throw new BusinessError("休憩の開始を記録していません。");
+    await tx.attendanceBreak.update({ where: { id: openBreak.id }, data: { endedAt: now } });
+    return { message: `休憩の終了を記録しました(${formatTime(now)})` };
+  });
+}
+
 export async function clockOut(context: ServiceContext) {
   return db.$transaction(async (tx) => {
-    const employee = await loadOwnEmployee(tx, context);
     const now = toMinute(nowOf(context));
-    const found = await findOpenRecord(tx, employee.id, now);
-    if (found) await lockOpenMonth(tx, employee.id, toIsoDate(found.workDate));
-    // ロックを待つ間に、ほかの画面で退勤を記録した場合もある
-    const record = found && (await findOpenRecord(tx, employee.id, now));
-    if (!record?.clockInAt) {
-      throw new BusinessError("出勤の記録が見つかりません。勤怠の画面で、出勤と退勤の時刻を入力してください。");
-    }
-    const { breakMinutes } = await tx.companySetting.findUniqueOrThrow({ where: { id: 1 } });
-    await tx.attendanceRecord.update({
-      where: { id: record.id },
-      data: { clockOutAt: now, breakMinutes: standardBreak(record.clockInAt, now, breakMinutes) },
-    });
+    const record = await lockOpenRecord(tx, context, now);
+    if (record.openBreak) throw new BusinessError("休憩中です。先に休憩の終了を記録してください。");
+    const date = toIsoDate(record.workDate);
+    const setting = await tx.companySetting.findUniqueOrThrow({ where: { id: 1 } });
+    const { hours } = (await getScheduler(tx, record.employeeId, date))(date);
+    // 休憩を打刻しなかった日は、長く働いた場合だけ、所定の休憩を取ったものとする
+    const breakMinutes =
+      record.breaks.length > 0
+        ? punchedBreakMinutes(record.breaks)
+        : standardBreak(record.clockInAt, now, { ...setting, ...(hours && { breakMinutes: hours.breakMinutes }) });
+    await tx.attendanceRecord.update({ where: { id: record.id }, data: { clockOutAt: now, breakMinutes } });
     return { message: `退勤を記録しました(${formatTime(now)})。お疲れさまでした。` };
   });
 }
 
 export function assertEmployed(employee: { hireDate: Date; retirementDate: Date | null }, isoDate: string) {
-  const date = fromIsoDate(isoDate);
-  if (date < employee.hireDate || (employee.retirementDate && date > employee.retirementDate)) {
-    throw new BusinessError("在籍していない日の勤怠は登録できません。");
-  }
-}
-
-/** 入力した時刻を、その日の出勤と退勤にする。退勤が出勤以前の時刻なら、翌日とみなす */
-function resolveTimes(input: AttendanceInput, now: Date) {
-  const today = businessToday(now);
-  const { workDate, startTime, endTime } = input;
-  const fail = (field: string, message: string): never => {
-    throw new BusinessError(message, { [field]: message });
-  };
-  if (!hasTimes(input.type)) return { clockInAt: null, clockOutAt: null };
-  if (workDate > today && (startTime || endTime || input.type === "WORK")) {
-    fail(input.type === "WORK" ? "type" : "startTime", "先の日付には、休暇だけを登録できます。時刻は入力できません。");
-  }
-  // 半日の休暇は前もって登録し、当日に打刻できる。過ぎた日は、勤務した時刻まで必要
-  const isAdvance = input.type === "HALF_LEAVE" && workDate >= today;
-  if (!startTime) {
-    if (endTime || !isAdvance) fail("startTime", "出勤の時刻を入力してください。");
-    return { clockInAt: null, clockOutAt: null };
-  }
-  const clockInAt = timeOn(workDate, startTime);
-  if (clockInAt > now) fail("startTime", "現在より前の時刻を入力してください。");
-  if (!endTime) {
-    if (workDate < today) fail("endTime", "退勤の時刻を入力してください。");
-    return { clockInAt, clockOutAt: null };
-  }
-  const clockOutAt = timeOn(workDate, endTime, endTime <= startTime);
-  if (clockOutAt > now) fail("endTime", "現在より前の時刻を入力してください。");
-  if (input.breakMinutes * 60_000 >= clockOutAt.getTime() - clockInAt.getTime()) {
-    fail("breakMinutes", "勤務した時間より短くしてください。");
-  }
-  return { clockInAt, clockOutAt };
-}
-
-export async function saveAttendance(context: ServiceContext, input: AttendanceInput) {
-  await db.$transaction(async (tx) => {
-    await assertCanChange(tx, context, input.employeeId);
-    const employee = await tx.employee.findUnique({ where: { id: input.employeeId } });
-    if (!employee) throw new BusinessError("対象の社員が見つかりません。");
-    assertEmployed(employee, input.workDate);
-    const times = resolveTimes(input, nowOf(context));
-    if (input.type !== "WORK" && !(await loadCalendar(tx)).isWorking(input.workDate)) {
-      const message = "休業日には、休暇や欠勤を登録できません。";
-      throw new BusinessError(message, { type: message });
-    }
-    await lockOpenMonth(tx, employee.id, input.workDate);
-
-    const key = { employeeId: employee.id, workDate: fromIsoDate(input.workDate) };
-    const before = await tx.attendanceRecord.findUnique({ where: { employeeId_workDate: key } });
-    if (before?.type !== input.type) assertNoLeaveRequest(before);
-    const data = {
-      type: input.type,
-      ...times,
-      breakMinutes: times.clockOutAt ? input.breakMinutes : 0,
-      notes: input.notes,
-    };
-    const after = { ...key, ...data };
-    const changes = diffDescriptions(before ? describe(recordColumns, before) : {}, describe(recordColumns, after));
-    if (before && Object.keys(changes).length === 0) return;
-    // 時刻を変えていなければ、打刻した記録のままにする
-    const isManual =
-      !before ||
-      before.isManual ||
-      before.clockInAt?.getTime() !== times.clockInAt?.getTime() ||
-      before.clockOutAt?.getTime() !== times.clockOutAt?.getTime();
-    await tx.attendanceRecord.upsert({
-      where: { employeeId_workDate: key },
-      create: { ...after, isManual, createdAt: context.now },
-      update: { ...data, isManual },
-    });
-    await auditDay(tx, context, { employee, workDate: key.workDate, changes, verb: before ? "直しました" : "入力しました" });
-  });
-}
-
-/** 休暇の申請と食い違わないよう、申請から登録した日は、申請を取り消して直す */
-function assertNoLeaveRequest(record: { leaveRequestId: string | null } | null) {
-  if (record?.leaveRequestId) {
-    throw new BusinessError("休暇の申請から登録した日のため、変更できません。先に休暇の申請を取り消してください。");
-  }
-}
-
-/** 誤って打刻した日などの記録を消す */
-export async function removeAttendance(context: ServiceContext, input: { employeeId: string; workDate: string }) {
-  await db.$transaction(async (tx) => {
-    await assertCanChange(tx, context, input.employeeId);
-    await lockOpenMonth(tx, input.employeeId, input.workDate);
-    const before = await tx.attendanceRecord.findUnique({
-      where: { employeeId_workDate: { employeeId: input.employeeId, workDate: fromIsoDate(input.workDate) } },
-      include: { employee: true },
-    });
-    if (!before) return;
-    assertNoLeaveRequest(before);
-    await tx.attendanceRecord.delete({ where: { id: before.id } });
-    const empty = Object.fromEntries(recordColumns.map(([label]) => [label, ""]));
-    await auditDay(tx, context, {
-      employee: before.employee,
-      workDate: before.workDate,
-      changes: diffDescriptions(describe(recordColumns, before), empty),
-      verb: "消しました",
-    });
-  });
-}
-
-async function auditDay(
-  tx: Tx,
-  context: ServiceContext,
-  { employee, workDate, changes, verb }: {
-    employee: { id: string; name: string };
-    workDate: Date;
-    changes: ReturnType<typeof diffDescriptions>;
-    verb: string;
-  },
-) {
-  await writeAudit(tx, context, {
-    action: "UPDATE",
-    entityType: "attendance",
-    entityId: employee.id,
-    entityLabel: `${employee.name} ${formatDate(workDate)}`,
-    summary: `${employee.name}さんの${formatDate(workDate)}の勤怠を${verb}`,
-    changes,
-  });
+  if (!isEmployedOn(employee, isoDate)) throw new BusinessError("在籍していない日の勤怠は登録できません。");
 }
 
 // ---- 月ごとの申請と承認 ------------------------------------
@@ -306,6 +210,9 @@ export async function requestAttendanceApproval(context: ServiceContext, target:
       throw new BusinessError(
         `入力が終わっていない日があります: ${dates.join("、")}${missing.length > 5 ? ` ほか${missing.length - 5}日` : ""}`,
       );
+    }
+    if (attendance.pendingCorrections > 0) {
+      throw new BusinessError("承認を待っている修正があります。承認されてから、申請してください。");
     }
     if (attendance.days.every((day) => !day.record)) throw new BusinessError("勤怠の記録がありません。");
     await transition(tx, context, sheet, {

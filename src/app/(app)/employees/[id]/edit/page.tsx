@@ -3,6 +3,8 @@ import { PageHeader } from "@/components/common/page-header";
 import { listDepartments } from "@/features/departments/service";
 import { EmployeeForm } from "@/features/employees/employee-form";
 import { getEmployee } from "@/features/employees/queries";
+import { listPatternOptions } from "@/features/schedules/queries";
+import { NOT_SELECTED } from "@/lib/fields";
 import { toIsoDate } from "@/lib/format";
 import { findByRouteId } from "@/lib/route-params";
 import { requirePermission } from "@/server/auth/session";
@@ -25,6 +27,7 @@ export default async function EditEmployeePage({ params }: PageProps<"/employees
       <EmployeeForm
         editing={{ id: employee.id, version: employee.version }}
         departments={await listDepartments()}
+        patterns={await listPatternOptions(employee.workPatternId)}
         defaultValues={{
           code: employee.code,
           name: employee.name,
@@ -33,6 +36,7 @@ export default async function EditEmployeePage({ params }: PageProps<"/employees
           position: employee.position,
           employmentType: employee.employmentType,
           hireDate: toIsoDate(employee.hireDate),
+          workPatternId: employee.workPatternId ?? NOT_SELECTED,
           email: employee.email,
           phone: employee.phone,
           notes: employee.notes,

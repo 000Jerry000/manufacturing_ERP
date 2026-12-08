@@ -17,17 +17,19 @@ import {
   type EmployeeFormValues,
   createEmployeeSchema,
 } from "@/features/employees/schema";
-import { CODE_HINT, optionsOf } from "@/lib/fields";
+import { hoursText } from "@/features/schedules/schedule";
+import { CODE_HINT, optionsOf, selectableOptions } from "@/lib/fields";
 import { applyActionErrors } from "@/lib/form-errors";
 
 type EmployeeFormProps = {
   /** 省略時は新規登録 */
   editing?: { id: string; version: number };
   departments: { id: string; name: string }[];
+  patterns: { id: string; name: string; startTime: string; endTime: string; breakMinutes: number }[];
   defaultValues: EmployeeFormValues;
 };
 
-export function EmployeeForm({ editing, departments, defaultValues }: EmployeeFormProps) {
+export function EmployeeForm({ editing, departments, patterns, defaultValues }: EmployeeFormProps) {
   const router = useRouter();
   const form = useForm({
     resolver: zodResolver(createEmployeeSchema, undefined, { raw: true }),
@@ -81,6 +83,13 @@ export function EmployeeForm({ editing, departments, defaultValues }: EmployeeFo
           label="雇用形態"
           required
           options={optionsOf(EMPLOYMENT_TYPE_LABELS)}
+        />
+        <SelectField
+          control={control}
+          name="workPatternId"
+          label="いつもの勤務"
+          hint="未設定なら会社の所定の勤務時間。パートは、決まった時間なしになります"
+          options={selectableOptions(patterns.map((row) => ({ id: row.id, name: `${row.name}(${hoursText(row)})` })))}
         />
       </FormSection>
       <FormSection title="社内連絡先">

@@ -18,29 +18,29 @@ import type { ItemLookupOption, LookupOption } from "@/features/lookup/types";
 import { lookupOperationsAction, recordWorkAction, updateWorkAction } from "@/features/work-logs/actions";
 import {
   type CorrectWorkFormValues,
-  DEFECT_TYPE_LABELS,
   WORK_TYPE_LABELS,
   type WorkLogFormValues,
   correctWorkSchema,
   workLogSchema,
 } from "@/features/work-logs/schema";
 import { workTimesOf } from "@/features/work-logs/times";
-import { optionsOf } from "@/lib/fields";
+import { NOT_SELECTED, optionsOf } from "@/lib/fields";
 import { applyActionErrors } from "@/lib/form-errors";
 
-type EmployeeProps = {
+type SharedProps = {
+  defects: { id: string; name: string }[];
   employee: LookupOption | null;
   /** 工程を管理する人は、ほかの社員の分も登録できる */
   canChooseEmployee: boolean;
 };
 
-type WorkLogFormProps = EmployeeProps & {
+type WorkLogFormProps = SharedProps & {
   defaultValues: WorkLogFormValues;
   operation: ItemLookupOption | null;
   returnTo: string;
 };
 
-export function WorkLogForm({ defaultValues, operation, returnTo, ...employeeProps }: WorkLogFormProps) {
+export function WorkLogForm({ defaultValues, operation, returnTo, ...shared }: WorkLogFormProps) {
   const router = useRouter();
   const [unit, setUnit] = useState(operation?.unit ?? "");
   const form = useForm({ resolver: zodResolver(workLogSchema, undefined, { raw: true }), defaultValues });
@@ -73,7 +73,7 @@ export function WorkLogForm({ defaultValues, operation, returnTo, ...employeePro
           onSelect={(option) => setUnit(option?.unit ?? "")}
         />
       </FormSection>
-      <WorkFields control={control as unknown as Control<SharedValues>} unit={unit} {...employeeProps} />
+      <WorkFields control={control as unknown as Control<SharedValues>} unit={unit} {...shared} />
       <FormSection title="工程の状況">
         <SelectField
           control={control}
@@ -89,14 +89,14 @@ export function WorkLogForm({ defaultValues, operation, returnTo, ...employeePro
   );
 }
 
-type CorrectWorkFormProps = EmployeeProps & {
+type CorrectWorkFormProps = SharedProps & {
   log: { id: string; version: number };
   unit: string;
   defaultValues: CorrectWorkFormValues;
 };
 
 /** 登録した実績の訂正。理由を、変更の前後の内容と一緒に残す */
-export function CorrectWorkForm({ log, unit, defaultValues, ...employeeProps }: CorrectWorkFormProps) {
+export function CorrectWorkForm({ log, unit, defaultValues, ...shared }: CorrectWorkFormProps) {
   const router = useRouter();
   const form = useForm({ resolver: zodResolver(correctWorkSchema, undefined, { raw: true }), defaultValues });
   const { control, formState } = form;
@@ -111,7 +111,7 @@ export function CorrectWorkForm({ log, unit, defaultValues, ...employeeProps }: 
 
   return (
     <EntityForm onSubmit={onSubmit} isSubmitting={formState.isSubmitting} submitLabel="訂正を保存" cancelHref={back}>
-      <WorkFields control={control as unknown as Control<SharedValues>} unit={unit} {...employeeProps} />
+      <WorkFields control={control as unknown as Control<SharedValues>} unit={unit} {...shared} />
       <FormSection title="訂正の理由">
         <TextareaField
           control={control}
@@ -134,7 +134,8 @@ function WorkFields({
   unit,
   employee,
   canChooseEmployee,
-}: EmployeeProps & { control: Control<SharedValues>; unit: string }) {
+  defects,
+}: SharedProps & { control: Control<SharedValues>; unit: string }) {
   const defectQuantity = useWatch({ control, name: "defectQuantity" });
   return (
     <>
@@ -175,10 +176,13 @@ function WorkFields({
         {defectQuantity !== "" && defectQuantity !== "0" && (
           <SelectField
             control={control}
-            name="defectType"
-            label="不良の種類"
+            name="defectCategoryId"
+            label="不良の分類"
             required
-            options={[{ value: "NONE", label: "選択してください" }, ...optionsOf(DEFECT_TYPE_LABELS)]}
+            options={[
+              { value: NOT_SELECTED, label: "選択してください" },
+              ...defects.map((row) => ({ value: row.id, label: row.name })),
+            ]}
           />
         )}
         <TextField control={control} name="notes" label="備考" className="sm:col-span-2" />

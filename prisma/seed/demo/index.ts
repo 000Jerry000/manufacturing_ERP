@@ -1,9 +1,11 @@
 import { addCalendarDays } from "@/lib/work-calendar";
 import { startOfBusinessDay } from "@/lib/format";
 import { db } from "@/server/db";
+import { maintainRates } from "./cost-rates";
 import { Accounting } from "./finance";
 import { Factory } from "./manufacturing";
 import { Purchasing } from "./purchasing";
+import { Quality } from "./quality";
 import { SalesDesk } from "./sales";
 import { Staff } from "./staff";
 import { takeStock } from "./stocktakes";
@@ -29,17 +31,21 @@ async function hasTransactions() {
 export async function seedDemoHistory({ opening, today, now }: { opening: string; today: string; now: Date }) {
   if (await hasTransactions()) return false;
   const world = await createWorld(opening, today);
-  const staff = new Staff(world);
+  const staff = await Staff.create(world);
+  const quality = new Quality(staff);
   const sales = new SalesDesk();
-  const factory = new Factory(staff);
+  const factory = new Factory(staff, quality);
   const purchasing = new Purchasing();
   const accounting = new Accounting();
   await staff.recordAttendance(now);
 
   for (const date of world.dates) {
     const day = new Day(world, date);
-    await staff.requestLeaves(day);
+    await staff.run(day);
+    await maintainRates(day);
+    await quality.start(day);
     await purchasing.run(day);
+    await quality.inspectReceipts(day);
     await sales.run(day);
     await factory.run(day);
     await sales.ship(day);

@@ -1,3 +1,6 @@
+import { expiryOf, statutoryGrants } from "@/features/attendance/leave-balance";
+import { grantLeave, grantStatutoryLeave } from "@/features/attendance/leave-grant-service";
+import { leaveGrantSchema } from "@/features/attendance/schema";
 import { createCustomerSchema } from "@/features/customers/schema";
 import { createCustomer, customerLifecycle } from "@/features/customers/service";
 import { listDepartments, saveDepartments } from "@/features/departments/service";
@@ -9,12 +12,15 @@ import { createMaterial } from "@/features/materials/service";
 import { updateBom } from "@/features/products/bom-service";
 import { bomSchema, createProductSchema } from "@/features/products/schema";
 import { createProduct } from "@/features/products/service";
+import { createPatternSchema } from "@/features/schedules/schema";
+import { createPattern } from "@/features/schedules/service";
 import { createSupplierSchema } from "@/features/suppliers/schema";
 import { createSupplier } from "@/features/suppliers/service";
+import { toIsoDate } from "@/lib/format";
 import { toDecimal } from "@/lib/money";
 import { db } from "@/server/db";
 import { SEED_CONTEXT, forMissing, idsByCode, openingDate } from "./helpers";
-import { CUSTOMERS, DEPARTMENTS, EMPLOYEES, MATERIALS, PRODUCTS, SUPPLIERS } from "./master-data";
+import { CUSTOMERS, DEPARTMENTS, EMPLOYEES, MATERIALS, PRODUCTS, SUPPLIERS, WORK_PATTERNS } from "./master-data";
 
 /** 画面からの登録と同じ検証・採番・監査ログを通すため、必ず Zod スキーマとサービスを使う */
 
@@ -27,16 +33,26 @@ async function seedDepartments() {
   });
 }
 
+const seedPatterns = async () =>
+  forMissing(WORK_PATTERNS, await db.workPattern.findMany(), async (row) =>
+    createPattern(
+      SEED_CONTEXT,
+      createPatternSchema.parse({ ...row, breakMinutes: "60", sortOrder: String((WORK_PATTERNS.indexOf(row) + 1) * 10) }),
+    ),
+  );
+
 async function seedEmployees() {
+  const patternId = idsByCode(await db.workPattern.findMany());
   const departments = new Map((await listDepartments()).map((row) => [row.name, row.id]));
   await forMissing(EMPLOYEES, await db.employee.findMany(), async (row) => {
-    const { department, employmentType = "REGULAR", account, retirementDate, ...values } = row;
+    const { department, employmentType = "REGULAR", account, retirementDate, workPattern, ...values } = row;
     const { id } = await createEmployee(
       SEED_CONTEXT,
       createEmployeeSchema.parse({
         ...values,
         departmentId: departments.get(department) ?? "",
         employmentType,
+        workPatternId: workPattern ? patternId(workPattern) : "",
         email: account ?? "",
         phone: "",
         notes: "",
@@ -44,6 +60,28 @@ async function seedEmployees() {
     );
     if (retirementDate) await retireEmployee(SEED_CONTEXT, id, retirementDate);
   });
+}
+
+/** 運用を始めた日に残っている有給休暇。それ以前に付与した分も、期限の前なら登録する */
+async function seedLeaveGrants() {
+  if ((await db.leaveGrant.count()) > 0) return;
+  await grantStatutoryLeave(SEED_CONTEXT);
+  const opening = openingDate();
+  const partTimers = await db.employee.findMany({ where: { employmentType: "PART_TIME", retirementDate: null } });
+  for (const employee of partTimers) {
+    const grants = statutoryGrants(toIsoDate(employee.hireDate), opening).filter((row) => expiryOf(row.grantedOn) >= opening);
+    for (const { grantedOn, days } of grants) {
+      await grantLeave(
+        SEED_CONTEXT,
+        leaveGrantSchema.parse({
+          employeeId: employee.id,
+          grantedOn,
+          days: String(days),
+          notes: "週5日勤務のため、正社員と同じ日数",
+        }),
+      );
+    }
+  }
 }
 
 async function seedCustomers() {
@@ -147,7 +185,9 @@ async function seedProducts() {
 
 export async function seedMasters() {
   await seedDepartments();
+  await seedPatterns();
   await seedEmployees();
+  await seedLeaveGrants();
   await seedCustomers();
   await seedSuppliers();
   await seedMaterials();

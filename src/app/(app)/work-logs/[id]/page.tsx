@@ -7,12 +7,13 @@ import { PageHeader } from "@/components/common/page-header";
 import { StatusBadge } from "@/components/common/status-badge";
 import { Button } from "@/components/ui/button";
 import { DocumentHistory } from "@/features/audit-logs/document-history";
-import { canViewProcessRate } from "@/features/items/access";
+import { DefectReportsCard } from "@/features/defect-reports/defect-reports-card";
+import { canViewLaborCost } from "@/features/items/access";
 import { workOrderNumber } from "@/features/production/schema";
 import { canChangeWork, canCorrectWork } from "@/features/work-logs/access";
 import { workLogStatus } from "@/features/work-logs/columns";
 import { getOwnEmployee, getWorkLog } from "@/features/work-logs/queries";
-import { DEFECT_TYPE_LABELS, WORK_TYPE_LABELS } from "@/features/work-logs/schema";
+import { WORK_TYPE_LABELS } from "@/features/work-logs/schema";
 import { CancelWorkButton } from "@/features/work-logs/work-actions";
 import { formatDate, formatDateTime, formatDecimal, formatYen } from "@/lib/format";
 import { findByRouteId } from "@/lib/route-params";
@@ -78,6 +79,7 @@ export default async function WorkLogDetailPage({ params }: PageProps<"/work-log
             ["工程", operation.process.name],
             ["作業の種類", WORK_TYPE_LABELS[log.workType]],
             ["作業した人", `${employee.code} ${employee.name}`],
+            ["部署", log.department.name],
             ["登録した人", log.createdBy?.name],
             ["備考", log.notes],
           ]}
@@ -89,20 +91,38 @@ export default async function WorkLogDetailPage({ params }: PageProps<"/work-log
             ["終了", log.endedAt && formatDateTime(log.endedAt)],
             ["休憩", `${log.breakMinutes}分`],
             ["実際の作業時間", log.minutes !== null && `${log.minutes}分`],
+            ["標準時間", `${formatDecimal(log.standardMinutes)}分`],
+            ["時間外", `${log.overtimeMinutes}分`],
             ["良品数", `${formatDecimal(log.goodQuantity)}${unit}`],
             [
               "不良数",
-              `${formatDecimal(log.defectQuantity)}${unit}${log.defectType ? `(${DEFECT_TYPE_LABELS[log.defectType]})` : ""}`,
+              `${formatDecimal(log.defectQuantity)}${unit}${log.defectCategory ? `(${log.defectCategory.name})` : ""}`,
             ],
-            ...(canViewProcessRate(user.permissions)
+            ...(canViewLaborCost(user.permissions)
               ? ([
-                  ["労務費", formatYen(log.laborCost)],
-                  ["経費", formatYen(log.overheadCost)],
+                  [
+                    "労務費",
+                    `${formatYen(log.laborCost)}(${formatDecimal(log.laborRate)}円/時${
+                      log.overtimeMinutes > 0 ? `、時間外は${formatDecimal(log.overtimePremium)}%増` : ""
+                    })`,
+                  ],
+                  ["経費", `${formatYen(log.overheadCost)}(${formatDecimal(log.overheadRate)}円/時)`],
                 ] as const)
               : []),
           ]}
         />
       </div>
+      {user.permissions.has("inspections.view") && (
+        <DefectReportsCard
+          className="mt-5"
+          where={{ workLogId: log.id }}
+          create={
+            user.permissions.has("inspections.edit") && !log.cancelledAt && log.defectQuantity.gt(0)
+              ? `/defect-reports/new?workLog=${log.id}`
+              : null
+          }
+        />
+      )}
       <DocumentHistory targets={[{ entityType: "workLog", ids: [log.id] }]} showChanges />
     </>
   );

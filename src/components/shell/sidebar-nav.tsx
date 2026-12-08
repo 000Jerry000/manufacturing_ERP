@@ -11,6 +11,7 @@ import {
   type LucideIcon,
   Receipt,
   Settings,
+  ShieldCheck,
   ShoppingCart,
   Users,
 } from "lucide-react";
@@ -25,6 +26,7 @@ import { cn } from "@/lib/utils";
 const GROUP_ICONS: Record<NavGroupKey, LucideIcon> = {
   sales: ClipboardList,
   production: Factory,
+  quality: ShieldCheck,
   purchasing: ShoppingCart,
   stock: Boxes,
   finance: Receipt,

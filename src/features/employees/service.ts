@@ -2,6 +2,7 @@ import "server-only";
 import { EMPLOYEE_COLUMNS } from "@/features/employees/columns";
 import { employeeInclude } from "@/features/employees/queries";
 import type { CreateEmployeeInput, EmployeeInput } from "@/features/employees/schema";
+import { assertSelectablePattern } from "@/features/schedules/service";
 import { lockAdministrators, setUserActiveIn } from "@/features/users/service";
 import { describe, diffDescriptions } from "@/lib/audit";
 import { formatDate, fromIsoDate } from "@/lib/format";
@@ -15,6 +16,7 @@ import { nextMasterCode } from "@/server/numbering";
 export async function createEmployee(context: ServiceContext, input: CreateEmployeeInput) {
   return db
     .$transaction(async (tx) => {
+      await assertSelectablePattern(tx, input.workPatternId, null, "workPatternId");
       const code =
         input.code ||
         (await nextMasterCode(tx, {
@@ -54,6 +56,7 @@ export async function updateEmployee(
       const message = "入社日は退職日以前にしてください。";
       throw new BusinessError(message, { hireDate: message });
     }
+    await assertSelectablePattern(tx, input.workPatternId, before.workPatternId, "workPatternId");
     const after = await tx.employee.update({
       where: { id },
       data: { ...input, hireDate, version: { increment: 1 } },

@@ -1,7 +1,6 @@
 import { z } from "zod";
 import type { StatusTone } from "@/components/common/status-badge";
-import { DEFECT_TYPE_LABELS } from "@/features/work-logs/schema";
-import type { InspectionStatus, InspectionType } from "@/generated/prisma/enums";
+import type { InspectionResult, InspectionStatus, InspectionType } from "@/generated/prisma/enums";
 import {
   decimal,
   enumOf,
@@ -15,7 +14,7 @@ import {
   versionedInput,
 } from "@/lib/fields";
 import { listParams } from "@/lib/list-params";
-import { toDecimal } from "@/lib/money";
+import { type DecimalInput, percentOf, toDecimal } from "@/lib/money";
 
 export const INSPECTION_TYPE_LABELS: Record<InspectionType, string> = {
   RECEIVING: "受入検査",
@@ -29,6 +28,30 @@ export const INSPECTION_STATUS: Record<InspectionStatus, { label: string; tone: 
   APPROVED: { label: "承認済", tone: "success" },
   CANCELLED: { label: "取消", tone: "danger" },
 };
+
+/** ロット全体の判定。特別採用は、規格を外れた項目があっても、理由を残してそのまま使うもの */
+export const INSPECTION_RESULT: Record<InspectionResult, { label: string; tone: StatusTone }> = {
+  PASSED: { label: "合格", tone: "success" },
+  SPECIAL: { label: "特別採用", tone: "warning" },
+  FAILED: { label: "不合格", tone: "danger" },
+};
+
+type Outcome = {
+  quantity: DecimalInput;
+  defectQuantity: DecimalInput;
+  /** 合格とする不良率の上限(%) */
+  allowedDefectRate: DecimalInput;
+  measurements: { isPassed: boolean }[];
+};
+
+/** 不良率が基準以下で、すべての項目が規格に入っていれば合格にする。良品が 1 つも残っていない検査は不合格にする */
+export function judgeInspection({ quantity, defectQuantity, allowedDefectRate, measurements }: Outcome): InspectionResult {
+  const hasDefect = !toDecimal(defectQuantity).isZero();
+  const rate = percentOf(defectQuantity, quantity);
+  if (!rate || rate.gt(toDecimal(allowedDefectRate))) return "FAILED";
+  if (measurements.every((line) => line.isPassed)) return "PASSED";
+  return hasDefect ? "FAILED" : "SPECIAL";
+}
 
 const dimension = (label: string) => optionalDecimal({ label, integerDigits: 8, scale: 4 });
 
@@ -50,6 +73,8 @@ export function judgeMeasurement(line: {
 
 const measurement = z
   .object({
+    /** 検査基準の項目。検査のときに加えた項目では空にする */
+    standardItemId: optionalId,
     name: requiredText("検査項目", 50),
     lowerLimit: dimension("下限"),
     upperLimit: dimension("上限"),
@@ -69,7 +94,7 @@ const measurement = z
   });
 
 const defect = z.object({
-  type: enumOf(DEFECT_TYPE_LABELS, "不良の種類"),
+  defectCategoryId: requiredId("不良の分類"),
   quantity: positiveDecimal({ label: "数量", integerDigits: 11, scale: 3 }),
   notes: optionalText(200),
 });
@@ -83,6 +108,8 @@ export const inspectionSchema = z
     warehouseId: optionalId,
     inspectionDate: requiredDate("検査日"),
     inspectorId: requiredId("検査した人"),
+    /** 画面を開いたときの検査基準。開いたあとに改訂されていないかを確かめる */
+    standardId: optionalId,
     quantity: decimal({ label: "検査数", integerDigits: 11, scale: 3 }),
     notes: optionalText(1000),
     measurements: z.array(measurement).min(1, "検査項目を1つ以上入力してください").max(50),
@@ -97,7 +124,7 @@ export const inspectionSchema = z
       context.addIssue({
         code: "custom",
         path: ["notes"],
-        message: "不合格の項目があります。不合格数を入力するか、合格とする理由を備考に入力してください",
+        message: "不合格の項目があります。不合格数を入力するか、特別採用とする理由を備考に入力してください",
       });
     }
   });
@@ -109,12 +136,14 @@ export type InspectionInput = z.output<typeof inspectionSchema>;
 
 const types = Object.keys(INSPECTION_TYPE_LABELS) as InspectionType[];
 const statuses = Object.keys(INSPECTION_STATUS) as InspectionStatus[];
+const results = Object.keys(INSPECTION_RESULT) as InspectionResult[];
+const typeParam = listParams.choice(["ALL", ...types] as ["ALL", ...InspectionType[]], "ALL");
 
 export const inspectionListSchema = z.object({
   q: listParams.text,
-  type: listParams.choice(["ALL", ...types] as ["ALL", ...InspectionType[]], "ALL"),
+  type: typeParam,
   status: listParams.choice(["ALL", ...statuses] as ["ALL", ...InspectionStatus[]], "ALL"),
-  result: listParams.choice(["ALL", "PASSED", "DEFECT"], "ALL"),
+  result: listParams.choice(["ALL", ...results] as ["ALL", ...InspectionResult[]], "ALL"),
   from: listParams.date,
   to: listParams.date,
   sort: listParams.choice(["number", "inspectionDate"], "number"),
@@ -124,3 +153,21 @@ export const inspectionListSchema = z.object({
 });
 
 export type InspectionListParams = z.output<typeof inspectionListSchema>;
+
+export const JUDGEMENT_LABELS = { PASS: "合格", FAIL: "不合格" } as const;
+
+/** 測定の記録。検査項目ごとに 1 行で探す */
+export const measurementListSchema = z.object({
+  q: listParams.text,
+  name: listParams.text,
+  type: typeParam,
+  judgement: listParams.choice(["ALL", "PASS", "FAIL"], "ALL"),
+  from: listParams.date,
+  to: listParams.date,
+  sort: listParams.choice(["inspectionDate", "number", "item", "name"], "inspectionDate"),
+  dir: listParams.direction("desc"),
+  page: listParams.page,
+  size: listParams.size,
+});
+
+export type MeasurementListParams = z.output<typeof measurementListSchema>;

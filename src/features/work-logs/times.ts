@@ -1,5 +1,5 @@
-import { timeOn } from "@/features/attendance/calc";
 import { businessToday, formatTime } from "@/lib/format";
+import { timeOn } from "@/lib/work-calendar";
 
 /** 作業時間の計算。画面での表示と、登録のときの計算に使う */
 

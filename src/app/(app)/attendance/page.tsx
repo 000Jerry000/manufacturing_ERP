@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/common/page-header";
 import { StatusBadge, type StatusTone } from "@/components/common/status-badge";
 import { Input } from "@/components/ui/input";
 import { TableCell, TableRow } from "@/components/ui/table";
+import { AttendanceNav } from "@/features/attendance/attendance-nav";
 import { sumTotals } from "@/features/attendance/calc";
 import { AttendanceMonthBadge } from "@/features/attendance/month-view";
 import { type MonthlyAttendance, listMonthlyAttendance } from "@/features/attendance/queries";
@@ -29,10 +30,13 @@ export const metadata: Metadata = { title: "勤怠" };
 function todayState(row: MonthlyAttendance, today: string): { label: string; tone: StatusTone } | null {
   const day = row.days.find(({ date }) => date === today);
   if (!day?.isEmployed) return null;
-  if (!day.record) return day.isWorking ? { label: "未出勤", tone: "neutral" } : null;
+  if (!day.record) return day.schedule.hours ? { label: "未出勤", tone: "neutral" } : null;
   if (!hasTimes(day.record.type)) return { label: ATTENDANCE_TYPE_LABELS[day.record.type], tone: "info" };
   if (!day.record.clockInAt) return { label: ATTENDANCE_TYPE_LABELS[day.record.type], tone: "neutral" };
-  return day.record.clockOutAt ? { label: "退勤済", tone: "success" } : { label: "出勤中", tone: "info" };
+  if (day.record.clockOutAt) return { label: "退勤済", tone: "success" };
+  return day.record.breaks.some((row) => !row.endedAt)
+    ? { label: "休憩中", tone: "warning" }
+    : { label: "出勤中", tone: "info" };
 }
 
 export default async function AttendancePage({ searchParams }: PageProps<"/attendance">) {
@@ -58,6 +62,7 @@ export default async function AttendancePage({ searchParams }: PageProps<"/atten
           </>
         }
       />
+      <AttendanceNav current="/attendance" />
       <FilterBar pathname="/attendance" state={params} keep={["month"]}>
         <FilterField id="q" label="社員番号・氏名">
           <Input id="q" name="q" defaultValue={params.q} className="w-56" />
@@ -108,12 +113,13 @@ export default async function AttendancePage({ searchParams }: PageProps<"/atten
           { label: "休暇", align: "right", value: (row) => `${row.totals.leaveDays}日` },
           { label: "欠勤", align: "right", value: (row) => `${row.totals.absenceDays}日` },
           { label: "遅刻", align: "right", value: (row) => `${row.totals.lateCount}回` },
+          { label: "早退", align: "right", value: (row) => `${row.totals.earlyCount}回` },
           { label: "勤務時間", align: "right", value: (row) => formatMinutes(row.totals.workedMinutes) },
           { label: "残業", align: "right", value: (row) => formatMinutes(row.totals.overtimeMinutes) },
           { label: "休日勤務", align: "right", value: (row) => formatMinutes(row.totals.holidayMinutes) },
           { label: "深夜", align: "right", value: (row) => formatMinutes(row.totals.lateNightMinutes) },
           {
-            label: "入力もれ",
+            label: "記録もれ",
             align: "right",
             value: (row) =>
               missingCount(row) > 0 ? <span className="font-bold text-[#805600]">{missingCount(row)}日</span> : "–",
@@ -128,6 +134,7 @@ export default async function AttendancePage({ searchParams }: PageProps<"/atten
               `${total.leaveDays}日`,
               `${total.absenceDays}日`,
               `${total.lateCount}回`,
+              `${total.earlyCount}回`,
               formatMinutes(total.workedMinutes),
               formatMinutes(total.overtimeMinutes),
               formatMinutes(total.holidayMinutes),

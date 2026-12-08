@@ -1,8 +1,16 @@
 import "server-only";
+import { assertSelectableDefects } from "@/features/categories/service";
 import { cancelProductionCost, confirmProductionCost } from "@/features/costs/service";
+import { type StandardDetail, findCurrentStandard, standardInclude } from "@/features/inspection-standards/queries";
 import { INSPECTION_COLUMNS, describeMeasurements, inspectionTarget } from "@/features/inspections/columns";
 import { type InspectionDetail, inspectionInclude } from "@/features/inspections/queries";
-import { INSPECTION_STATUS, INSPECTION_TYPE_LABELS, type InspectionInput, judgeMeasurement } from "@/features/inspections/schema";
+import {
+  INSPECTION_STATUS,
+  INSPECTION_TYPE_LABELS,
+  type InspectionInput,
+  judgeInspection,
+  judgeMeasurement,
+} from "@/features/inspections/schema";
 import { fitsUnit } from "@/features/items/schema";
 import { notify } from "@/features/notifications/service";
 import type { MaterialConsumption } from "@/features/production/material-schema";
@@ -13,7 +21,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { InspectionStatus, InspectionType } from "@/generated/prisma/enums";
 import { describe, diffDescriptions } from "@/lib/audit";
 import { businessToday, formatDecimal, fromIsoDate } from "@/lib/format";
-import { type Decimal, type DecimalInput, sum, toDecimal } from "@/lib/money";
+import { Decimal, type DecimalInput, sum, toDecimal } from "@/lib/money";
 import {
   assertNotSelfApproval,
   assertStatus,
@@ -50,6 +58,8 @@ const describeInspection = (row: InspectionDetail) => ({
 type Subject = {
   itemId: string;
   unit: string;
+  /** 工程内検査の工程。検査基準を決める単位になる */
+  processId: string | null;
   /** 検査できる上限。最終検査では、この全数を検査する */
   available: Decimal;
   data: Pick<
@@ -82,6 +92,7 @@ async function resolveSubject(
     return {
       itemId: item.id,
       unit: item.unit,
+      processId: null,
       available: toDecimal(line.acceptedQuantity).sub(returnedQuantityOf(line)),
       data: { goodsReceiptLineId: line.id },
     };
@@ -92,7 +103,7 @@ async function resolveSubject(
       : (await tx.productionOrderOperation.findUnique({ where: { id: targetId } }))?.productionOrderId;
   if (!orderId) throw new BusinessError("対象の工程が見つかりません。画面を再読み込みしてください。");
   const order = await loadProductionForUpdate(tx, orderId);
-  const base = { itemId: order.itemId, unit: order.item.unit };
+  const base = { itemId: order.itemId, unit: order.item.unit, processId: null };
   if (type === "FINAL") {
     assertStatus(order.status, ["INSPECTION"], "すべての工程が完了した製造指示だけ、最終検査を登録できます。");
     return { ...base, available: toDecimal(order.operations.at(-1)!.goodQuantity), data: { productionOrderId: order.id } };
@@ -105,6 +116,7 @@ async function resolveSubject(
   const operation = order.operations.find((row) => row.id === targetId)!;
   return {
     ...base,
+    processId: operation.processId,
     available: toDecimal(operation.goodQuantity),
     data: { productionOrderId: order.id, operationId: operation.id },
   };
@@ -135,9 +147,94 @@ function assertQuantities(
   return defectQuantity;
 }
 
-async function buildData(tx: Prisma.TransactionClient, context: ServiceContext, input: InspectionInput) {
+/** 新しい検査では使用中の検査基準を、登録済みの検査の変更では、登録したときの版を使う */
+async function resolveStandard(
+  tx: Prisma.TransactionClient,
+  subject: Subject,
+  input: InspectionInput,
+  before?: InspectionDetail,
+) {
+  const standard = before
+    ? before.standardId &&
+      (await tx.inspectionStandard.findUnique({ where: { id: before.standardId }, include: standardInclude }))
+    : await findCurrentStandard(tx, { itemId: subject.itemId, type: input.type, processId: subject.processId });
+  if ((standard ? standard.id : null) !== input.standardId) {
+    throw new BusinessError("検査基準が変わりました。画面を再読み込みして、入力し直してください。");
+  }
+  if (standard) assertSampling(subject, standard, input);
+  return standard || null;
+}
+
+/** 検査基準で決めた数を、検査しているか。対象がそれより少なければ、全数を検査する */
+function assertSampling(subject: Subject, standard: StandardDetail, input: InspectionInput) {
+  if (input.type === "FINAL") return;
+  const required = standard.sampleSize
+    ? Decimal.min(toDecimal(standard.sampleSize), subject.available)
+    : subject.available;
+  if (toDecimal(input.quantity).gte(required)) return;
+  const message = `検査基準では、${formatDecimal(required)}${subject.unit}の検査が必要です`;
+  throw new BusinessError(`${message}。`, { quantity: message });
+}
+
+/** 検査基準の項目は、すべて測定する。名前や規格は、画面から届いた値ではなく基準の値を使う */
+function resolveMeasurements(input: InspectionInput, standard: StandardDetail | null) {
+  const items = standard?.items ?? [];
+  const missing = items.find(
+    (item) => input.measurements.filter((line) => line.standardItemId === item.id).length !== 1,
+  );
+  if (missing) throw new BusinessError(`検査基準の項目「${missing.name}」の結果を入力してください。`);
+  return input.measurements.map(({ judgement, ...line }, index) => {
+    const item = items.find((row) => row.id === line.standardItemId);
+    if (line.standardItemId && !item) {
+      throw new BusinessError("検査基準にない項目があります。画面を再読み込みしてください。");
+    }
+    const { name, method, criteria, unit } = item ?? { ...line, method: "", criteria: "" };
+    const limits = item
+      ? { lowerLimit: item.lowerLimit?.toString() ?? null, upperLimit: item.upperLimit?.toString() ?? null }
+      : { lowerLimit: line.lowerLimit, upperLimit: line.upperLimit };
+    if ((limits.lowerLimit !== null || limits.upperLimit !== null) && line.measuredValue === null) {
+      throw new BusinessError(`「${name}」の測定値を入力してください。`, {
+        [`measurements.${index}.measuredValue`]: "測定値を入力してください",
+      });
+    }
+    const { standardItemId, measuredValue, notes } = line;
+    return {
+      ...limits,
+      standardItemId,
+      name,
+      method,
+      criteria,
+      unit,
+      measuredValue,
+      notes,
+      lineNumber: index + 1,
+      isPassed: judgeMeasurement({ ...limits, measuredValue, judgement }),
+    };
+  });
+}
+
+async function buildData(
+  tx: Prisma.TransactionClient,
+  context: ServiceContext,
+  input: InspectionInput,
+  before?: InspectionDetail,
+) {
   const subject = await resolveSubject(tx, input.type, input.targetId);
   const defectQuantity = assertQuantities(subject, input);
+  const standard = await resolveStandard(tx, subject, input, before);
+  const measurements = resolveMeasurements(input, standard);
+  const allowedDefectRate = standard?.allowedDefectRate.toString() ?? "0";
+  const result = judgeInspection({ quantity: input.quantity, defectQuantity, allowedDefectRate, measurements });
+  if (result === "SPECIAL" && !input.notes) {
+    const message = "規格を外れた項目があります。特別採用とする理由を備考に入力してください";
+    throw new BusinessError(`${message}。`, { notes: message });
+  }
+  await assertSelectableDefects(
+    tx,
+    input.defects.map((line) => line.defectCategoryId),
+    before?.defects.map((line) => line.defectCategoryId) ?? [],
+    (id) => `defects.${input.defects.findIndex((line) => line.defectCategoryId === id)}.defectCategoryId`,
+  );
   if (input.inspectionDate > businessToday(nowOf(context))) {
     const message = "今日までの日付を入力してください。";
     throw new BusinessError(message, { inspectionDate: message });
@@ -157,15 +254,14 @@ async function buildData(tx: Prisma.TransactionClient, context: ServiceContext, 
       warehouseId: input.type === "IN_PROCESS" ? null : input.warehouseId,
       inspectionDate: fromIsoDate(input.inspectionDate),
       inspectorId: input.inspectorId,
+      standardId: standard?.id ?? null,
       quantity: input.quantity,
       defectQuantity: defectQuantity.toString(),
+      allowedDefectRate,
+      result,
       notes: input.notes,
     },
-    measurements: input.measurements.map(({ judgement, ...line }, index) => ({
-      ...line,
-      lineNumber: index + 1,
-      isPassed: judgeMeasurement({ ...line, judgement }),
-    })),
+    measurements,
     defects: input.defects.map((line, index) => ({ ...line, lineNumber: index + 1 })),
   };
 }
@@ -226,7 +322,7 @@ export async function updateInspection(context: ServiceContext, target: Target, 
     if (before.type !== input.type || targetIdOf(before) !== input.targetId) {
       throw new BusinessError("検査の種類と対象は変更できません。削除して、登録し直してください。");
     }
-    const { header, measurements, defects } = await buildData(tx, context, input);
+    const { header, measurements, defects } = await buildData(tx, context, input, before);
     await tx.inspectionMeasurement.deleteMany({ where: { inspectionId: before.id } });
     await tx.inspectionDefect.deleteMany({ where: { inspectionId: before.id } });
     const after = await tx.inspection.update({
@@ -257,6 +353,10 @@ export async function removeInspection(context: ServiceContext, target: Target) 
   await db.$transaction(async (tx) => {
     const row = await findForUpdate(tx, target);
     assertStatus(row.status, ["DRAFT"], "作成中の検査だけ削除できます。");
+    const report = await tx.defectReport.findFirst({ where: { inspectionId: row.id }, select: { number: true } });
+    if (report) {
+      throw new BusinessError(`この検査から不適合「${report.number}」を報告しているため、削除できません。`);
+    }
     await tx.inspectionMeasurement.deleteMany({ where: { inspectionId: row.id } });
     await tx.inspectionDefect.deleteMany({ where: { inspectionId: row.id } });
     await tx.inspection.delete({ where: { id: row.id } });

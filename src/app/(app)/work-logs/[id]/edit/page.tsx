@@ -2,10 +2,12 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Notice } from "@/components/common/notice";
 import { PageHeader } from "@/components/common/page-header";
+import { listDefectOptions } from "@/features/categories/queries";
 import { workOrderNumber } from "@/features/production/schema";
 import { canCorrectWork } from "@/features/work-logs/access";
 import { getOwnEmployee, getWorkLog } from "@/features/work-logs/queries";
 import { CorrectWorkForm } from "@/features/work-logs/work-log-form";
+import { NOT_SELECTED } from "@/lib/fields";
 import { formatTime, toIsoDate } from "@/lib/format";
 import { findByRouteId } from "@/lib/route-params";
 import { requirePermission } from "@/server/auth/session";
@@ -41,6 +43,7 @@ export default async function CorrectWorkLogPage({ params }: PageProps<"/work-lo
         unit={operation.productionOrder.item.unit}
         employee={log.employee}
         canChooseEmployee={user.permissions.has("processes.edit")}
+        defects={await listDefectOptions(log.defectCategoryId ? [log.defectCategoryId] : [])}
         defaultValues={{
           employeeId: log.employee.id,
           workDate: toIsoDate(log.workDate),
@@ -50,7 +53,7 @@ export default async function CorrectWorkLogPage({ params }: PageProps<"/work-lo
           breakMinutes: String(log.breakMinutes),
           goodQuantity: log.goodQuantity.toString(),
           defectQuantity: log.defectQuantity.toString(),
-          defectType: log.defectType ?? "NONE",
+          defectCategoryId: log.defectCategoryId ?? NOT_SELECTED,
           notes: log.notes,
           reason: "",
         }}

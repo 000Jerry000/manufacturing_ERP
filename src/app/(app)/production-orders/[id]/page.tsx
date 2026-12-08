@@ -10,8 +10,9 @@ import { Button } from "@/components/ui/button";
 import { DocumentHistory } from "@/features/audit-logs/document-history";
 import { loadCalendar } from "@/features/calendar/service";
 import { getActualCosts } from "@/features/costs/queries";
+import { DefectReportsCard } from "@/features/defect-reports/defect-reports-card";
 import { passedQuantity } from "@/features/inspections/columns";
-import { InspectionStatusBadge } from "@/features/inspections/inspection-status";
+import { InspectionResultBadge, InspectionStatusBadge } from "@/features/inspections/inspection-status";
 import { listInspectionsOf } from "@/features/inspections/queries";
 import { INSPECTION_TYPE_LABELS } from "@/features/inspections/schema";
 import { canViewProductCost } from "@/features/items/access";
@@ -28,7 +29,7 @@ import { getBomOn } from "@/features/products/queries";
 import { canChangeWork } from "@/features/work-logs/access";
 import { workLogStatus } from "@/features/work-logs/columns";
 import { getOwnEmployee, getRunningWork, listWorkLogsOf } from "@/features/work-logs/queries";
-import { DEFECT_TYPE_LABELS, WORK_TYPE_LABELS } from "@/features/work-logs/schema";
+import { WORK_TYPE_LABELS } from "@/features/work-logs/schema";
 import { periodText } from "@/features/work-logs/times";
 import {
   CancelWorkButton,
@@ -431,9 +432,13 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
             { label: "検査数", align: "right", value: (row) => <Quantity value={row.quantity} unit={item.unit} /> },
             { label: "合格", align: "right", value: (row) => formatDecimal(passedQuantity(row)) },
             { label: "不合格", align: "right", value: (row) => formatDecimal(row.defectQuantity) },
+            { label: "判定", value: (row) => <InspectionResultBadge result={row.result} /> },
             { label: "状態", value: (row) => <InspectionStatusBadge status={row.status} /> },
           ]}
         />
+      )}
+      {permissions.has("inspections.view") && (
+        <DefectReportsCard className="mt-5" where={{ productionOrderId: order.id }} />
       )}
       {permissions.has("workLogs.view") && status !== "PLANNED" && (
         <TableCard
@@ -468,7 +473,7 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
               label: "不良",
               align: "right",
               value: (row) =>
-                formatDecimal(row.defectQuantity) + (row.defectType ? `(${DEFECT_TYPE_LABELS[row.defectType]})` : ""),
+                formatDecimal(row.defectQuantity) + (row.defectCategory ? `(${row.defectCategory.name})` : ""),
             },
             { label: "備考", className: "max-w-64 truncate", value: (row) => row.cancelReason || row.notes || "–" },
             {

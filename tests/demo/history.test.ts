@@ -1,7 +1,10 @@
 import { afterAll, describe, expect, test } from "vitest";
+import { listLeaveAccounts } from "@/features/attendance/leave-queries";
+import { leaveBalanceListSchema } from "@/features/attendance/schema";
 import { loadCalendar } from "@/features/calendar/service";
 import { calculateActualCosts } from "@/features/costs/queries";
 import { pendingApprovals } from "@/features/dashboard/queries";
+import { countOpenDefects } from "@/features/defect-reports/queries";
 import { getPositions } from "@/features/inventory/positions";
 import { listBillingTargets } from "@/features/invoices/queries";
 import { listDelays } from "@/features/production/delay-queries";
@@ -9,9 +12,11 @@ import { latePurchaseOrders } from "@/features/purchase-orders/queries";
 import { listQuotations } from "@/features/quotations/queries";
 import { quotationListSchema } from "@/features/quotations/schema";
 import { NOT_ORDERED } from "@/features/replenishment/queries";
+import { attendanceByMonth, totalAttendance } from "@/features/reports/operations";
 import { evaluateSuppliers, evaluationStart } from "@/features/supplier-performance/queries";
 import { Prisma } from "@/generated/prisma/client";
 import { businessToday, fromIsoDate } from "@/lib/format";
+import { addMonths } from "@/lib/work-calendar";
 import { db } from "@/server/db";
 import { contextFor } from "../../prisma/seed/actors";
 
@@ -67,7 +72,7 @@ const MISMATCHES: Record<string, Prisma.Sql> = {
     LEFT JOIN stock_movements s
       ON s.production_order_id = m.production_order_id AND s.item_id = m.item_id AND s.type = 'ISSUE'
     GROUP BY m.id HAVING m.issued_quantity <> COALESCE(-SUM(s.quantity), 0)`,
-  "工程の良品数は、作業実績か入荷の合計と同じ": Prisma.sql`
+  "工程の良品数は、作業実績か入荷の合計から、工程内検査の不良を引いた数と同じ": Prisma.sql`
     SELECT o.id FROM production_order_operations o
     LEFT JOIN (
       SELECT operation_id, SUM(good_quantity) AS good FROM work_logs WHERE cancelled_at IS NULL GROUP BY 1
@@ -75,7 +80,16 @@ const MISMATCHES: Record<string, Prisma.Sql> = {
       SELECT l.operation_id, SUM(l.received_quantity) FROM purchase_order_lines l
       WHERE l.operation_id IS NOT NULL GROUP BY 1
     ) w ON w.operation_id = o.id
-    WHERE o.good_quantity <> COALESCE(w.good, 0)`,
+    WHERE o.good_quantity <> COALESCE(w.good, 0) - COALESCE((
+      SELECT SUM(i.defect_quantity) FROM inspections i
+      WHERE i.operation_id = o.id AND i.type = 'IN_PROCESS' AND i.status = 'APPROVED'
+    ), 0)`,
+  "検査の不良数は、不良の内訳の合計と同じ": Prisma.sql`
+    SELECT i.id FROM inspections i LEFT JOIN inspection_defects d ON d.inspection_id = i.id
+    GROUP BY i.id HAVING i.defect_quantity <> COALESCE(SUM(d.quantity), 0)`,
+  "作業の労務費は、時間と単価と残業の割増から計算した額と同じ": Prisma.sql`
+    SELECT id FROM work_logs WHERE minutes IS NOT NULL
+      AND labor_cost <> ROUND((minutes + overtime_minutes * overtime_premium / 100) * labor_rate / 60, 2)`,
   "受注の明細の金額は、数量、単価、値引率から計算した額と同じ": Prisma.sql`
     SELECT id FROM sales_order_lines
     WHERE amount <> TRUNC(quantity * unit_price * (100 - discount_rate) / 100)`,
@@ -97,9 +111,10 @@ const MISMATCHES: Record<string, Prisma.Sql> = {
     LEFT JOIN production_costs c ON c.production_order_id = o.id AND c.cancelled_at IS NULL
     GROUP BY o.id HAVING COUNT(c.id) <> CASE
       WHEN o.status = 'COMPLETED' OR (o.status = 'CANCELLED' AND o.started_at IS NOT NULL) THEN 1 ELSE 0 END`,
-  "休暇の日数は、登録した勤怠の日数と同じ": Prisma.sql`
+  "承認した休暇の日数は、登録した勤怠の日数と同じで、承認していない休暇は勤怠にない": Prisma.sql`
     SELECT r.id FROM leave_requests r LEFT JOIN attendance_records a ON a.leave_request_id = r.id
-    GROUP BY r.id HAVING r.days <> COUNT(a.id)`,
+    GROUP BY r.id HAVING CASE WHEN r.status = 'APPROVED' THEN r.days ELSE 0 END
+      <> COALESCE(SUM(CASE WHEN a.type = 'HALF_LEAVE' THEN 0.5 WHEN a.id IS NOT NULL THEN 1 END), 0)`,
   "請求の入金済額は、消し込んだ額の合計と同じ": Prisma.sql`
     SELECT i.id FROM invoices i
     LEFT JOIN payment_allocations a ON a.invoice_id = i.id
@@ -113,7 +128,7 @@ const MISMATCHES: Record<string, Prisma.Sql> = {
   "有給休暇の日には、作業実績がない": Prisma.sql`
     SELECT l.id FROM work_logs l
     JOIN attendance_records a ON a.employee_id = l.employee_id AND a.work_date = l.work_date
-    WHERE a.type <> 'WORK'`,
+    WHERE a.type NOT IN ('WORK', 'HALF_LEAVE')`,
   "作業時間は、その日の勤務時間を超えない": Prisma.sql`
     SELECT l.employee_id, l.work_date FROM work_logs l
     JOIN attendance_records a ON a.employee_id = l.employee_id AND a.work_date = l.work_date
@@ -203,6 +218,8 @@ describe("デモで試せる仕事が残っている", () => {
     const { actor } = await contextFor("management");
     const labels = (await pendingApprovals(actor)).filter((row) => row.count > 0).map((row) => row.label);
     expect(labels).toEqual(expect.arrayContaining(["見積", "受注", "棚卸"]));
+    const hr = (await pendingApprovals((await contextFor("hr")).actor)).filter((row) => row.count > 0);
+    expect(hr.map((row) => row.label)).toEqual(expect.arrayContaining(["休暇", "勤怠の修正"]));
     // 承認すると在庫が変わることを確かめられるように、差異のある品目を含める
     const different = await db.stocktakeLine.findMany({
       where: { stocktake: { status: "PENDING" }, NOT: { countedQuantity: { equals: db.stocktakeLine.fields.bookQuantity } } },
@@ -258,6 +275,60 @@ describe("デモで試せる仕事が残っている", () => {
       .toBeGreaterThan(0);
     expect(await db.purchaseReturn.groupBy({ by: ["isReplacement"] })).toHaveLength(2);
     expect(await db.stockMovement.count({ where: { type: "TRANSFER" } })).toBeGreaterThan(2);
+  });
+
+  test("時間外の作業、早番と遅番、打刻した休憩、45時間を超えた残業", async () => {
+    expect(await db.workLog.count({ where: { overtimeMinutes: { gt: 0 } } })).toBeGreaterThan(20);
+    expect(await db.workLog.count({ where: { workType: "REWORK" } })).toBeGreaterThan(5);
+    const patterns = await db.employeeShift.findMany({ distinct: ["workPatternId"], include: { workPattern: true } });
+    expect(patterns.map((row) => row.workPattern?.code)).toEqual(expect.arrayContaining(["EARLY", "LATE"]));
+    expect(await db.attendanceBreak.count()).toBeGreaterThan(50);
+    const month = addMonths(businessToday().slice(0, 7), -2);
+    const months = await attendanceByMonth({ from: month, to: month });
+    expect(months.map((row) => row.overLimit)).toEqual([1]);
+    // 遅刻と早退も、勤務の予定と打刻の時刻から求める
+    const half = await attendanceByMonth({ from: addMonths(month, -3), to: addMonths(month, 1) });
+    expect(totalAttendance(half).lateCount).toBeGreaterThan(5);
+    expect(totalAttendance(half).earlyCount).toBeGreaterThan(1);
+  });
+
+  test("休暇と勤怠の修正は、承認待ち、承認済み、却下がそろい、残日数を超えない", async () => {
+    const leaves = await db.leaveRequest.groupBy({ by: ["status"] });
+    expect(leaves.map((row) => row.status).toSorted()).toEqual(expect.arrayContaining(["APPROVED", "PENDING", "REJECTED"]));
+    const types = await db.leaveRequest.groupBy({ by: ["type"] });
+    expect(types).toHaveLength(3);
+    const corrections = await db.attendanceCorrection.groupBy({ by: ["status"] });
+    expect(corrections.map((row) => row.status)).toEqual(expect.arrayContaining(["APPROVED", "PENDING"]));
+    const accounts = await listLeaveAccounts(leaveBalanceListSchema.parse({}));
+    expect(accounts.length).toBeGreaterThanOrEqual(18);
+    expect(accounts.filter((row) => row.balance.shortage > 0).map((row) => row.employee.code)).toEqual([]);
+  });
+
+  test("原価の単価には、過去の改定と、これから適用する改定がある", async () => {
+    const rates = await db.processRate.findMany({ select: { effectiveFrom: true, processId: true } });
+    const past = rates.filter((row) => row.effectiveFrom <= today);
+    expect(new Set(past.map((row) => row.processId)).size).toBeLessThan(past.length);
+    expect(rates.length).toBeGreaterThan(past.length);
+    expect(await db.employeeRate.count()).toBeGreaterThan(0);
+    expect(await db.costPolicy.count({ where: { overtimePremium: { gt: 0 } } })).toBe(1);
+  });
+
+  test("3種類の検査と、合格・特別採用・不合格、改訂した検査基準", async () => {
+    const inspections = await db.inspection.groupBy({ by: ["type"], where: { status: "APPROVED" }, _count: true });
+    expect(inspections).toHaveLength(3);
+    expect(inspections.every((row) => row._count >= 10)).toBe(true);
+    expect(await db.inspection.groupBy({ by: ["result"], where: { status: "APPROVED" } })).toHaveLength(3);
+    expect(await db.inspection.count({ where: { standardId: { not: null } } })).toBeGreaterThan(50);
+    expect(await db.inspectionStandard.count({ where: { revision: { gt: 1 }, retiredAt: null } })).toBeGreaterThan(0);
+    expect(await db.inspectionStandard.count({ where: { retiredAt: { not: null } } })).toBeGreaterThan(0);
+  });
+
+  test("不適合の報告は、調査中・対策中・完了がそろい、期限を過ぎた対策がある", async () => {
+    const reports = await db.defectReport.groupBy({ by: ["status"] });
+    expect(reports.map((row) => row.status)).toEqual(expect.arrayContaining(["OPEN", "IN_PROGRESS", "CLOSED"]));
+    const { waiting, overdue } = await countOpenDefects();
+    expect(waiting).toBeGreaterThan(0);
+    expect(overdue).toBeGreaterThan(0);
   });
 
   test("仕入先の評価は、仕入先によって分かれる", async () => {

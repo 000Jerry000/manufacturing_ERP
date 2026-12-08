@@ -1,6 +1,8 @@
 import "server-only";
+import { assertSelectableDefects } from "@/features/categories/service";
+import { getWorkRates } from "@/features/cost-rates/queries";
+import { workCostOf } from "@/features/cost-rates/rates";
 import { fitsUnit } from "@/features/items/schema";
-import { timeCost } from "@/features/production/cost";
 import {
   applyProgress,
   completeOperation as completeOperationIn,
@@ -8,6 +10,8 @@ import {
   loadProductionForUpdate,
 } from "@/features/production/progress";
 import { productionLabel } from "@/features/production/service";
+import { getScheduler } from "@/features/schedules/queries";
+import { minutesOutsideHours } from "@/features/schedules/schedule";
 import { workLogInclude } from "@/features/work-logs/queries";
 import { workLogColumns } from "@/features/work-logs/columns";
 import {
@@ -21,7 +25,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { WorkType } from "@/generated/prisma/enums";
 import { describe, diffDescriptions } from "@/lib/audit";
 import { businessToday, formatDateTime, fromIsoDate, toIsoDate } from "@/lib/format";
-import { Decimal, toDecimal } from "@/lib/money";
+import { toDecimal } from "@/lib/money";
 import { assertStatus } from "@/server/approvals";
 import { writeAudit } from "@/server/audit";
 import { BusinessError, type ServiceContext, nowOf } from "@/server/context";
@@ -32,6 +36,7 @@ import { lockRow } from "@/server/locks";
 /**
  * 作業実績。製造指示 → 作業実績 → 社員の順にロックする。
  * 工程の良品数・不良数・状態は、必ず applyProgress を通して変える。
+ * 部署と時間単価は、作業日の内容を実績に残し、あとで異動や単価の改定があっても変えない。
  */
 
 /** ほかの社員の実績を扱えるのは、工程を管理する人だけ */
@@ -125,10 +130,41 @@ function assertUnit(unit: string, quantities: { goodQuantity: string; defectQuan
   }
 }
 
-function costsOf(minutes: number, rates: { laborRate: Prisma.Decimal; overheadRate: Prisma.Decimal }) {
-  const cost = (rate: Prisma.Decimal) => timeCost(minutes, rate).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toString();
-  return { laborCost: cost(rates.laborRate), overheadCost: cost(rates.overheadRate) };
+type WorkTimes = { workDate: Date; startedAt: Date | null; endedAt: Date | null; minutes: number };
+type Rates = Awaited<ReturnType<typeof getWorkRates>>;
+
+/** 作業時間のうち所定の勤務時間の外だった分と、それを含めた原価 */
+async function costsOf(tx: Prisma.TransactionClient, employeeId: string, times: WorkTimes, rates: Rates) {
+  const { startedAt, endedAt, minutes } = times;
+  const date = toIsoDate(times.workDate);
+  const overtimeMinutes =
+    startedAt && endedAt
+      ? minutesOutsideHours(date, (await getScheduler(tx, employeeId, date))(date), { startedAt, endedAt, minutes })
+      : 0;
+  return { overtimeMinutes, ...workCostOf({ minutes, overtimeMinutes }, rates) };
 }
+
+const ratesOf = (log: { laborRate: Prisma.Decimal; overheadRate: Prisma.Decimal; overtimePremium: Prisma.Decimal }) => ({
+  laborRate: log.laborRate.toString(),
+  overheadRate: log.overheadRate.toString(),
+  overtimePremium: log.overtimePremium.toString(),
+});
+
+/**
+ * 工程の実績に、標準時間を割り当て直す。加工は出来高に応じた時間、段取りは標準の段取り時間を実績の時間で分けた分とする。
+ * 手直しは本来いらない作業のため、標準時間を 0 とする。
+ */
+const assignStandardMinutes = (tx: Prisma.TransactionClient, operationId: string) => tx.$executeRaw`
+  UPDATE work_logs w SET standard_minutes = s.minutes
+  FROM (
+    SELECT l.id, CASE WHEN l.cancelled_at IS NOT NULL OR l.minutes IS NULL THEN 0 ELSE ROUND(CASE l.work_type
+      WHEN 'RUN' THEN o.run_minutes * (l.good_quantity + l.defect_quantity)
+      WHEN 'SETUP' THEN o.setup_minutes * l.minutes
+        / SUM(l.minutes) FILTER (WHERE l.cancelled_at IS NULL) OVER (PARTITION BY l.work_type)
+      ELSE 0 END, 1) END AS minutes
+    FROM work_logs l JOIN production_order_operations o ON o.id = l.operation_id
+    WHERE l.operation_id = ${operationId}::uuid
+  ) s WHERE s.id = w.id AND s.minutes <> w.standard_minutes`;
 
 const alreadyWorking = (name: string) =>
   new BusinessError(`${name}さんには、作業中の記録があります。先に終了してください。`);
@@ -155,15 +191,16 @@ export async function startWork(context: ServiceContext, input: { operationId: s
       });
       if (running) throw alreadyWorking(employee.name);
       const now = nowOf(context);
+      const today = businessToday(now);
       const log = await tx.workLog.create({
         data: {
           operationId: operation.id,
           employeeId: employee.id,
+          departmentId: employee.departmentId,
           workType: input.workType,
-          workDate: fromIsoDate(businessToday(now)),
+          workDate: fromIsoDate(today),
           startedAt: now,
-          laborRate: operation.laborRate,
-          overheadRate: operation.overheadRate,
+          ...(await getWorkRates(tx, today, { processId: operation.processId, employeeId: employee.id })),
           createdById: context.actor?.id,
           createdAt: context.now,
         },
@@ -185,35 +222,37 @@ export async function startWork(context: ServiceContext, input: { operationId: s
 
 type WorkResult = Pick<
   WorkLogInput,
-  "goodQuantity" | "defectQuantity" | "defectType" | "notes" | "complete"
-> & { minutes: number };
+  "goodQuantity" | "defectQuantity" | "defectCategoryId" | "notes" | "complete"
+>;
 
 /** 時間と出来高を確定し、工程の進み具合と原価に反映する */
 async function postResult(
   tx: Prisma.TransactionClient,
   context: ServiceContext,
-  logId: string,
+  recorded: WorkTimes & Parameters<typeof ratesOf>[0] & { id: string; employeeId: string },
   { order, operation }: Awaited<ReturnType<typeof loadOperation>>,
   result: WorkResult,
 ) {
   assertUnit(order.item.unit, result);
+  const defectCategoryId = result.defectQuantity === "0" ? null : result.defectCategoryId;
+  await assertSelectableDefects(tx, [defectCategoryId], [], () => "defectCategoryId");
   const hasQuantity = result.goodQuantity !== "0" || result.defectQuantity !== "0";
   if (operation.status === "COMPLETED" && hasQuantity) {
     throw new BusinessError("完了した工程には、時間だけを追加できます。数量を直すときは、工程の完了を取り消してください。");
   }
-  const log = await tx.workLog.update({
-    where: { id: logId },
+  await tx.workLog.update({
+    where: { id: recorded.id },
     data: {
-      minutes: result.minutes,
       goodQuantity: result.goodQuantity,
       defectQuantity: result.defectQuantity,
-      defectType: result.defectQuantity === "0" ? null : result.defectType,
-      ...costsOf(result.minutes, operation),
+      defectCategoryId,
+      ...(await costsOf(tx, recorded.employeeId, recorded, ratesOf(recorded))),
       notes: result.notes,
       version: { increment: 1 },
     },
-    include: workLogInclude,
   });
+  await assignStandardMinutes(tx, operation.id);
+  const log = await tx.workLog.findUniqueOrThrow({ where: { id: recorded.id }, include: workLogInclude });
   await applyProgress(tx, context, order.id, {
     operationId: operation.id,
     good: result.goodQuantity,
@@ -258,8 +297,11 @@ export async function finishWork(context: ServiceContext, input: FinishWorkInput
       const message = `開始してからの時間(${elapsed}分)より短くしてください`;
       throw new BusinessError(message, { breakMinutes: message });
     }
-    await tx.workLog.update({ where: { id: log.id }, data: { endedAt: now, breakMinutes: input.breakMinutes, minutes } });
-    await postResult(tx, context, log.id, target, { ...input, minutes });
+    const finished = await tx.workLog.update({
+      where: { id: log.id },
+      data: { endedAt: now, breakMinutes: input.breakMinutes, minutes },
+    });
+    await postResult(tx, context, { ...finished, minutes }, target, input);
   });
 }
 
@@ -276,19 +318,19 @@ export async function recordWork(context: ServiceContext, input: WorkLogInput) {
       data: {
         operationId: operation.id,
         employeeId: employee.id,
+        departmentId: employee.departmentId,
         workType: input.workType,
         workDate: fromIsoDate(input.workDate),
         startedAt,
         endedAt,
         breakMinutes: input.breakMinutes,
         minutes,
-        laborRate: operation.laborRate,
-        overheadRate: operation.overheadRate,
+        ...(await getWorkRates(tx, input.workDate, { processId: operation.processId, employeeId: employee.id })),
         createdById: context.actor?.id,
         createdAt: context.now,
       },
     });
-    await postResult(tx, context, log.id, target, { ...input, minutes });
+    await postResult(tx, context, { ...log, minutes }, target, input);
     return { id: log.id, productionOrderId: order.id };
   });
 }
@@ -328,26 +370,40 @@ export async function updateWork(
       }
       await assertNoFinalInspection(tx, order.id);
     }
-    const after = await tx.workLog.update({
+    const defectCategoryId = input.defectQuantity === "0" ? null : input.defectCategoryId;
+    await assertSelectableDefects(tx, [defectCategoryId], [before.defectCategoryId], () => "defectCategoryId");
+    const workDate = fromIsoDate(input.workDate);
+    // 単価は登録したときのものを使い、人か作業日を直した場合だけ、その人とその日の単価にする
+    const isSameWork = employee.id === before.employeeId && workDate.getTime() === before.workDate.getTime();
+    const rates = isSameWork
+      ? ratesOf(before)
+      : await getWorkRates(tx, input.workDate, { processId: operation.processId, employeeId: employee.id });
+    const { departmentId } =
+      employee.id === before.employeeId
+        ? before
+        : await tx.employee.findUniqueOrThrow({ where: { id: employee.id }, select: { departmentId: true } });
+    await tx.workLog.update({
       where: { id: before.id },
       data: {
         employeeId: employee.id,
+        departmentId,
         workType: input.workType,
-        workDate: fromIsoDate(input.workDate),
+        workDate,
         startedAt,
         endedAt,
         breakMinutes: input.breakMinutes,
         minutes,
         goodQuantity: input.goodQuantity,
         defectQuantity: input.defectQuantity,
-        defectType: input.defectQuantity === "0" ? null : input.defectType,
-        // 単価は、登録したときのものを使う
-        ...costsOf(minutes, before),
+        defectCategoryId,
+        ...rates,
+        ...(await costsOf(tx, employee.id, { workDate, startedAt, endedAt, minutes }, rates)),
         notes: input.notes,
         version: { increment: 1 },
       },
-      include: workLogInclude,
     });
+    await assignStandardMinutes(tx, operation.id);
+    const after = await tx.workLog.findUniqueOrThrow({ where: { id: before.id }, include: workLogInclude });
     const columns = workLogColumns(false);
     const changes = diffDescriptions(describe(columns, before), describe(columns, after));
     if (Object.keys(changes).length === 0) throw new BusinessError("変更した項目がありません。");
@@ -395,6 +451,7 @@ export async function cancelWork(context: ServiceContext, target: { id: string; 
         version: { increment: 1 },
       },
     });
+    await assignStandardMinutes(tx, operation.id);
     const hadQuantity = !log.goodQuantity.isZero() || !log.defectQuantity.isZero();
     const others = await tx.workLog.count({ where: { operationId: operation.id, cancelledAt: null } });
     await applyProgress(tx, context, order.id, {

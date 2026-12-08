@@ -48,6 +48,11 @@ export default async function EmployeeDetailPage({ params }: PageProps<"/employe
             ["部署", employee.department.name],
             ["役職", employee.position],
             ["雇用形態", EMPLOYMENT_TYPE_LABELS[employee.employmentType]],
+            [
+              "いつもの勤務",
+              employee.workPattern?.name ??
+                (employee.employmentType === "PART_TIME" ? "決まった時間なし" : "会社の所定の勤務時間"),
+            ],
             ["入社日", formatDate(employee.hireDate)],
             ...(employee.retirementDate
               ? [["退職日", formatDate(employee.retirementDate)] as const]

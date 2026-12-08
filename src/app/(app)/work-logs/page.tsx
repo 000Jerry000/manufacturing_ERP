@@ -2,14 +2,19 @@ import type { Metadata } from "next";
 import { DataList, PrimaryLink } from "@/components/common/data-list";
 import { RelatedLink } from "@/components/common/detail-card";
 import { StatusBadge } from "@/components/common/status-badge";
+import { listDepartments } from "@/features/departments/service";
 import { listActiveProcesses } from "@/features/processes/queries";
 import { canChangeWork } from "@/features/work-logs/access";
 import { workLogStatus } from "@/features/work-logs/columns";
 import { getOwnEmployee, getRunningWork, listWorkLogs } from "@/features/work-logs/queries";
-import { DEFECT_TYPE_LABELS, WORK_TYPE_LABELS, workLogListSchema } from "@/features/work-logs/schema";
+import { WORK_TYPE_LABELS, workLogListSchema } from "@/features/work-logs/schema";
 import { periodText } from "@/features/work-logs/times";
+import { efficiencyOf, hoursText } from "@/features/work-logs/summary";
 import { CancelWorkButton, CurrentWork } from "@/features/work-logs/work-actions";
+import { WorkLogNav } from "@/features/work-logs/work-log-nav";
+import { filterOptionsOf, recordFilterOptions } from "@/lib/fields";
 import { formatCount, formatDate, formatDecimal } from "@/lib/format";
+import { toDecimal } from "@/lib/money";
 import { requirePermission } from "@/server/auth/session";
 
 export const metadata: Metadata = { title: "作業実績" };
@@ -17,8 +22,12 @@ export const metadata: Metadata = { title: "作業実績" };
 export default async function WorkLogsPage({ searchParams }: PageProps<"/work-logs">) {
   const user = await requirePermission("workLogs.view");
   const params = workLogListSchema.parse(await searchParams);
-  const { total, minutes, rows } = await listWorkLogs(params);
-  const processes = await listActiveProcesses();
+  const [{ total, minutes, standardMinutes, overtimeMinutes, rows }, processes, departments] = await Promise.all([
+    listWorkLogs(params),
+    listActiveProcesses(),
+    listDepartments(),
+  ]);
+  const efficiency = efficiencyOf({ standard: toDecimal(standardMinutes), minutes });
   const canEdit = user.permissions.has("workLogs.edit");
   const own = await getOwnEmployee(user.id);
 
@@ -41,11 +50,10 @@ export default async function WorkLogsPage({ searchParams }: PageProps<"/work-lo
           type: "select",
           name: "process",
           label: "工程",
-          options: [
-            { value: "ALL", label: "すべて" },
-            ...processes.filter((row) => !row.isOutsourced).map((row) => ({ value: row.id, label: row.name })),
-          ],
+          options: recordFilterOptions(processes.filter((row) => !row.isOutsourced)),
         },
+        { type: "select", name: "department", label: "部署", options: recordFilterOptions(departments) },
+        { type: "select", name: "type", label: "作業の種類", options: filterOptionsOf(WORK_TYPE_LABELS) },
         {
           type: "select",
           name: "status",
@@ -71,7 +79,15 @@ export default async function WorkLogsPage({ searchParams }: PageProps<"/work-lo
             </>
           ),
         },
-        { label: "社員", value: (row) => row.employee.name },
+        {
+          label: "社員",
+          value: (row) => (
+            <>
+              {row.employee.name}
+              <span className="block text-xs text-muted-foreground">{row.department.name}</span>
+            </>
+          ),
+        },
         {
           label: "製造番号",
           value: ({ operation: { productionOrder } }) => (
@@ -88,13 +104,31 @@ export default async function WorkLogsPage({ searchParams }: PageProps<"/work-lo
           className: "max-w-56 truncate",
           value: (row) => row.operation.productionOrder.item.name,
         },
-        { label: "工程", value: (row) => row.operation.process.name },
-        { label: "種類", value: (row) => WORK_TYPE_LABELS[row.workType] },
+        {
+          label: "工程",
+          value: (row) => (
+            <>
+              {row.operation.process.name}
+              <span className="block text-xs text-muted-foreground">{WORK_TYPE_LABELS[row.workType]}</span>
+            </>
+          ),
+        },
         {
           label: "時間",
           sortKey: "minutes",
           align: "right",
           value: (row) => (row.minutes === null ? "–" : `${formatCount(row.minutes)}分`),
+        },
+        {
+          label: "標準",
+          align: "right",
+          value: (row) => (row.minutes === null ? "–" : `${formatDecimal(row.standardMinutes)}分`),
+        },
+        {
+          label: "時間外",
+          sortKey: "overtimeMinutes",
+          align: "right",
+          value: (row) => (row.overtimeMinutes > 0 ? `${formatCount(row.overtimeMinutes)}分` : "–"),
         },
         { label: "良品", align: "right", value: (row) => formatDecimal(row.goodQuantity) },
         {
@@ -103,8 +137,8 @@ export default async function WorkLogsPage({ searchParams }: PageProps<"/work-lo
           value: (row) => (
             <>
               {formatDecimal(row.defectQuantity)}
-              {row.defectType && (
-                <span className="block text-xs text-muted-foreground">{DEFECT_TYPE_LABELS[row.defectType]}</span>
+              {row.defectCategory && (
+                <span className="block text-xs text-muted-foreground">{row.defectCategory.name}</span>
               )}
             </>
           ),
@@ -124,10 +158,11 @@ export default async function WorkLogsPage({ searchParams }: PageProps<"/work-lo
         },
       ]}
     >
+      <WorkLogNav current="/work-logs" />
       <CurrentWork log={canEdit ? await getRunningWork(user.id) : null} />
       <p className="mb-3 text-sm text-muted-foreground">
-        表示条件に一致する作業時間: <strong className="text-foreground">{(minutes / 60).toFixed(1)}時間</strong>
-        (取消を除く)
+        表示条件に一致する作業時間: <strong className="text-foreground">{hoursText(minutes)}</strong>
+        (標準 {hoursText(standardMinutes)}、能率 {efficiency ? `${efficiency}%` : "–"}、時間外 {hoursText(overtimeMinutes)}。取消を除く)
       </p>
     </DataList>
   );

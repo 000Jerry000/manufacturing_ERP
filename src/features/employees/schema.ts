@@ -11,6 +11,7 @@ import {
   requiredDate,
   requiredId,
   requiredText,
+  selectableId,
   versionedInput,
 } from "@/lib/fields";
 import { businessToday } from "@/lib/format";
@@ -30,6 +31,7 @@ const fields = z.object({
   position: optionalText(50),
   employmentType: enumOf(EMPLOYMENT_TYPE_LABELS, "雇用形態"),
   hireDate: requiredDate("入社日"),
+  workPatternId: selectableId,
   email: optionalEmail,
   phone: optionalPhone,
   notes: optionalText(1000),

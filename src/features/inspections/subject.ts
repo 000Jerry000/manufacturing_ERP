@@ -7,8 +7,9 @@ import { defaultWarehouse } from "@/server/stock";
 export type InspectionSubject = {
   type: InspectionType;
   targetId: string;
-  operationId?: string;
   itemId: string;
+  /** 工程内検査の工程 */
+  processId: string | null;
   unit: string;
   available: string;
   warehouseId: string;
@@ -39,6 +40,7 @@ export async function findInspectionSubject(query: {
         type: "FINAL",
         targetId: order.id,
         itemId: order.itemId,
+        processId: null,
         unit: order.item.unit,
         available: order.operations[0]!.goodQuantity.toString(),
         warehouseId: (await defaultWarehouse(db, "PRODUCT")).id,
@@ -58,8 +60,8 @@ export async function findInspectionSubject(query: {
       operation && {
         type: "IN_PROCESS",
         targetId: operation.id,
-        operationId: operation.id,
         itemId: operation.productionOrder.itemId,
+        processId: operation.processId,
         unit: operation.productionOrder.item.unit,
         available: operation.goodQuantity.toString(),
         warehouseId: "",
@@ -81,6 +83,7 @@ export async function findInspectionSubject(query: {
     type: "RECEIVING",
     targetId: line.id,
     itemId: item.id,
+    processId: null,
     unit: item.unit,
     available: line.acceptedQuantity.toString(),
     warehouseId: line.goodsReceipt.warehouseId,

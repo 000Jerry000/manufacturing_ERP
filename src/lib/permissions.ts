@@ -36,7 +36,7 @@ export const MODULES = {
   processes: { label: "工程管理", actions: ["view", "edit"] },
   workLogs: { label: "作業実績", actions: ["view", "edit"] },
   inspections: { label: "品質検査", actions: ["view", "edit", "approve"] },
-  costs: { label: "製造原価", actions: ["view"] },
+  costs: { label: "製造原価", actions: ["view", "edit"] },
   purchaseRequests: { label: "購買依頼", actions: ["view", "edit", "approve"] },
   purchaseOrders: { label: "発注", actions: ["view", "edit", "approve"] },
   goodsReceipts: { label: "入荷", actions: ["view", "edit"] },
@@ -128,9 +128,9 @@ export const ROLE_DEFAULTS: Record<RoleCode, RoleDefault> = {
     description: "生産計画、製造指示、工程・品質・原価の管理",
     permissions: [
       ...full("products", "materials", "productionPlans", "productionOrders", "processes"),
-      ...full("workLogs", "inspections"),
+      ...full("workLogs", "inspections", "costs"),
       ...withoutApprove("purchaseRequests"),
-      ...view("costs", "salesOrders", "shipments", "purchaseOrders", "goodsReceipts"),
+      ...view("salesOrders", "shipments", "purchaseOrders", "goodsReceipts"),
       ...view("inventory", "employees"),
     ],
   },
@@ -153,11 +153,11 @@ export const ROLE_DEFAULTS: Record<RoleCode, RoleDefault> = {
   },
   ACCOUNTING: {
     name: "経理",
-    description: "売上の確定、請求、入金消込、原価の確認",
+    description: "売上の確定、請求、入金消込、原価の管理",
     permissions: [
-      ...full("sales", "invoices", "payments"),
+      ...full("sales", "invoices", "payments", "costs"),
       ...view("customers", "suppliers", "salesOrders", "shipments", "purchaseRequests", "purchaseOrders"),
-      ...view("goodsReceipts", "costs", "reports", "settings"),
+      ...view("goodsReceipts", "reports", "settings"),
     ],
   },
   WAREHOUSE: {

@@ -5,6 +5,7 @@ export type NavItem = { label: string; href: string; permission: Permission };
 export type NavGroupKey =
   | "sales"
   | "production"
+  | "quality"
   | "purchasing"
   | "stock"
   | "finance"
@@ -35,9 +36,18 @@ export const NAV_GROUPS: readonly NavGroup[] = [
       { label: "生産進捗", href: "/production-progress", permission: "productionOrders.view" },
       { label: "工程管理", href: "/processes", permission: "processes.view" },
       { label: "作業実績", href: "/work-logs", permission: "workLogs.view" },
-      { label: "品質検査", href: "/inspections", permission: "inspections.view" },
       { label: "生産の完成", href: "/production-completions", permission: "productionOrders.view" },
       { label: "製造原価", href: "/costs", permission: "costs.view" },
+    ],
+  },
+  {
+    key: "quality",
+    label: "品質管理",
+    items: [
+      { label: "品質検査", href: "/inspections", permission: "inspections.view" },
+      { label: "不適合と対策", href: "/defect-reports", permission: "inspections.view" },
+      { label: "検査基準", href: "/inspection-standards", permission: "inspections.view" },
+      { label: "不良の分類", href: "/defect-categories", permission: "inspections.view" },
     ],
   },
   {
@@ -73,6 +83,8 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     label: "人事・勤怠",
     items: [
       { label: "勤怠", href: "/attendance", permission: "attendance.view" },
+      { label: "休暇", href: "/leaves", permission: "attendance.view" },
+      { label: "勤務予定", href: "/schedules", permission: "attendance.view" },
       { label: "社員", href: "/employees", permission: "employees.view" },
     ],
   },
@@ -93,7 +105,14 @@ export const NAV_GROUPS: readonly NavGroup[] = [
   {
     key: "analysis",
     label: "経営分析",
-    items: [{ label: "レポート", href: "/reports", permission: "reports.view" }],
+    items: [
+      { label: "経営ダッシュボード", href: "/management", permission: "reports.view" },
+      { label: "レポート", href: "/reports", permission: "reports.view" },
+      { label: "労務の分析", href: "/analysis/labor", permission: "costs.view" },
+      { label: "原価の分析", href: "/analysis/costs", permission: "costs.view" },
+      { label: "勤怠の分析", href: "/analysis/attendance", permission: "attendance.view" },
+      { label: "品質の分析", href: "/analysis/quality", permission: "inspections.view" },
+    ],
   },
   {
     key: "system",

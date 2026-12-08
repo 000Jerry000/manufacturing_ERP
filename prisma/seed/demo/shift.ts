@@ -8,15 +8,11 @@ export const clockText = (minute: number) =>
 
 /** 作業者 1 人の 1 日。記録する時間が重ならないよう、昼休みを除いて、前の作業に続けて割り当てる */
 export class Shift {
-  private readonly end: number;
-
-  /** minute は作業を始められる時刻、minutes は 1 日に作業できる時間 */
+  /** minute は作業を始められる時刻、end は作業を終える時刻 */
   constructor(
     private minute: number,
-    minutes: number,
-  ) {
-    this.end = minutes > 0 ? minute + minutes + LUNCH_MINUTES : minute;
-  }
+    private readonly end: number,
+  ) {}
 
   private startFrom(earliest: number) {
     const start = Math.max(this.minute, earliest);

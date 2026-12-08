@@ -3,6 +3,8 @@ import { MonthNav } from "@/components/common/month-nav";
 import { Notice } from "@/components/common/notice";
 import { PageHeader } from "@/components/common/page-header";
 import { ClockCard } from "@/features/attendance/clock-card";
+import { RequestLeaveButton } from "@/features/attendance/leave-actions";
+import { findLeaveAccount } from "@/features/attendance/leave-queries";
 import { AttendanceMonthActions, AttendanceMonthBadge, AttendanceMonthView } from "@/features/attendance/month-view";
 import { getMonthlyAttendance } from "@/features/attendance/queries";
 import { monthParams } from "@/features/attendance/schema";
@@ -29,6 +31,7 @@ export default async function MyAttendancePage({ searchParams }: PageProps<"/my-
     );
   }
 
+  const { balance } = await findLeaveAccount(attendance.employee.id);
   return (
     <>
       <PageHeader
@@ -39,6 +42,7 @@ export default async function MyAttendancePage({ searchParams }: PageProps<"/my-
           <>
             <MonthNav path="/my-attendance" month={month} />
             <AttendanceMonthActions attendance={attendance} user={user} />
+            <RequestLeaveButton employee={attendance.employee} remaining={balance.remaining} />
           </>
         }
       />

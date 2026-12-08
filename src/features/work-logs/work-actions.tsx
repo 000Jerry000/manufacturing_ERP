@@ -1,6 +1,7 @@
 import { Ban, Check, Play, RotateCcw, Square } from "lucide-react";
 import Link from "next/link";
 import { ActionButton, type ActionField } from "@/components/common/action-button";
+import { listDefectOptions } from "@/features/categories/queries";
 import {
   cancelWorkAction,
   completeOperationAction,
@@ -9,20 +10,20 @@ import {
   startWorkAction,
 } from "@/features/work-logs/actions";
 import type { WorkLogRow } from "@/features/work-logs/queries";
-import { DEFECT_TYPE_LABELS, WORK_TYPE_LABELS } from "@/features/work-logs/schema";
-import { optionsOf } from "@/lib/fields";
+import { WORK_TYPE_LABELS } from "@/features/work-logs/schema";
+import { NOT_SELECTED, optionsOf } from "@/lib/fields";
 import { formatDateTime, formatDecimal } from "@/lib/format";
 
 /** 作業の登録と終了で共通の、出来高の入力欄 */
-const resultFields = (unit: string): ActionField[] => [
+const resultFields = (unit: string, defects: { id: string; name: string }[]): ActionField[] => [
   { name: "goodQuantity", label: "良品数", type: "decimal", suffix: unit, hint: "できた分だけ入力します。段取りだけなら空欄にします" },
   { name: "defectQuantity", label: "不良数", type: "decimal", suffix: unit },
   {
-    name: "defectType",
-    label: "不良の種類",
+    name: "defectCategoryId",
+    label: "不良の分類",
     type: "select",
-    defaultValue: "NONE",
-    options: [{ value: "NONE", label: "不良なし" }, ...optionsOf(DEFECT_TYPE_LABELS)],
+    defaultValue: NOT_SELECTED,
+    options: [{ value: NOT_SELECTED, label: "不良なし" }, ...defects.map((row) => ({ value: row.id, label: row.name }))],
   },
   {
     name: "complete",
@@ -129,8 +130,9 @@ export function CancelWorkButton({ log }: { log: Pick<WorkLogRow, "id" | "versio
 }
 
 /** ログイン中の利用者が進めている作業。終了するまで、現場の画面の先頭に表示する */
-export function CurrentWork({ log }: { log: WorkLogRow | null }) {
+export async function CurrentWork({ log }: { log: WorkLogRow | null }) {
   if (!log) return null;
+  const defects = await listDefectOptions();
   const { productionOrder, process } = log.operation;
   return (
     <section
@@ -166,7 +168,7 @@ export function CurrentWork({ log }: { log: WorkLogRow | null }) {
             confirmLabel: "終了して登録",
             fields: [
               { name: "breakMinutes", label: "休憩時間", type: "decimal", required: true, defaultValue: "0", suffix: "分" },
-              ...resultFields(productionOrder.item.unit),
+              ...resultFields(productionOrder.item.unit, defects),
             ],
           }}
         >

@@ -23,7 +23,7 @@ const LIMIT = 20;
 const schema = z.object({ query: z.string().trim().max(50) });
 
 export const lookupCustomersAction = authorizedAction({
-  permission: ["customers.view", "products.edit"],
+  permission: ["customers.view", "products.edit", "inspections.edit"],
   schema,
   handler: async (_context, { query }): Promise<LookupOption[]> =>
     db.customer.findMany({
@@ -70,7 +70,14 @@ export const lookupStocktakeItemsAction = authorizedAction({
 });
 
 export const lookupSuppliersAction = authorizedAction({
-  permission: ["suppliers.view", "materials.edit", "processes.edit", "purchaseOrders.edit", "purchaseRequests.edit"],
+  permission: [
+    "suppliers.view",
+    "materials.edit",
+    "processes.edit",
+    "purchaseOrders.edit",
+    "purchaseRequests.edit",
+    "inspections.edit",
+  ],
   schema,
   handler: async (_context, { query }): Promise<LookupOption[]> =>
     db.supplier.findMany({

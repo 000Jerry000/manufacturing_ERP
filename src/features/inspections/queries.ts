@@ -1,5 +1,6 @@
 import "server-only";
-import type { InspectionListParams } from "@/features/inspections/schema";
+import { findCurrentStandard } from "@/features/inspection-standards/queries";
+import type { InspectionListParams, MeasurementListParams } from "@/features/inspections/schema";
 import type { Prisma } from "@/generated/prisma/client";
 import type { InspectionType } from "@/generated/prisma/enums";
 import { businessToday, fromIsoDate } from "@/lib/format";
@@ -31,7 +32,8 @@ export const inspectionInclude = {
     include: { goodsReceipt: { select: { id: true, number: true, supplier: { select: { name: true } } } } },
   },
   measurements: { orderBy: { lineNumber: "asc" } },
-  defects: { orderBy: { lineNumber: "asc" } },
+  defects: { orderBy: { lineNumber: "asc" }, include: { defectCategory: { select: { name: true } } } },
+  standard: { include: { items: { orderBy: { lineNumber: "asc" } } } },
 } satisfies Prisma.InspectionInclude;
 
 export type InspectionDetail = Prisma.InspectionGetPayload<{ include: typeof inspectionInclude }>;
@@ -50,7 +52,7 @@ function whereOf({ q, type, status, result, from, to }: InspectionListParams): P
     }),
     ...(type !== "ALL" && { type }),
     ...(status !== "ALL" && { status }),
-    ...(result !== "ALL" && { defectQuantity: result === "DEFECT" ? { gt: 0 } : 0 }),
+    ...(result !== "ALL" && { result }),
     inspectionDate: dateRange(from, to),
   };
 }
@@ -88,17 +90,19 @@ export async function listInspectionsOf(where: { productionOrderId: string } | {
   });
 }
 
-/** 同じ品目・同じ種類の前回の検査から、検査項目と規格を引き継ぐ */
-export async function previousMeasurements(itemId: string, type: InspectionType, operationId?: string) {
-  const operation = operationId
-    ? await db.productionOrderOperation.findUnique({ where: { id: operationId }, select: { processId: true } })
-    : null;
+type MeasurementTarget = { itemId: string; type: InspectionType; processId: string | null };
+
+/** 検査を登録するときの検査基準 */
+export const getStandardFor = (target: MeasurementTarget) => findCurrentStandard(db, target);
+
+/** 検査基準を決めていない品目では、同じ品目・同じ種類の前回の検査から、検査項目と規格を引き継ぐ */
+export async function previousMeasurements({ itemId, type, processId }: MeasurementTarget) {
   const previous = await db.inspection.findFirst({
     where: {
       itemId,
       type,
       status: { not: "CANCELLED" },
-      ...(operation && { operation: { processId: operation.processId } }),
+      ...(processId && { operation: { processId } }),
     },
     orderBy: { number: "desc" },
     include: { measurements: { orderBy: { lineNumber: "asc" } } },
@@ -122,9 +126,9 @@ export async function listOrdersToInspect() {
 /** 受入検査を促す期間(日) */
 const RECEIVING_DAYS = 30;
 
-/** 最近入荷した材料のうち、受入検査をまだ登録していないもの */
+/** 最近入荷した材料のうち、受入検査をまだ登録していないもの。検査基準のある材料を先に並べる */
 export async function listReceiptsToInspect() {
-  return db.goodsReceiptLine.findMany({
+  const rows = await db.goodsReceiptLine.findMany({
     where: {
       acceptedQuantity: { gt: 0 },
       purchaseOrderLine: { itemId: { not: null } },
@@ -136,8 +140,93 @@ export async function listReceiptsToInspect() {
     },
     include: {
       goodsReceipt: { select: { id: true, number: true, receiptDate: true, supplier: { select: { name: true } } } },
-      purchaseOrderLine: { include: { item: { select: { code: true, name: true } } } },
+      purchaseOrderLine: {
+        include: {
+          item: {
+            select: {
+              code: true,
+              name: true,
+              inspectionStandards: { where: { type: "RECEIVING", retiredAt: null }, select: { id: true, revision: true } },
+            },
+          },
+        },
+      },
     },
     orderBy: [{ goodsReceipt: { receiptDate: "asc" } }, { id: "asc" }],
   });
+  return rows
+    .map((row) => ({ ...row, standard: row.purchaseOrderLine.item!.inspectionStandards[0] ?? null }))
+    .toSorted((a, b) => Number(b.standard !== null) - Number(a.standard !== null));
 }
+
+// ---- 測定の記録 --------------------------------------------
+
+const measurementInclude = {
+  inspection: {
+    include: {
+      item: { select: { id: true, code: true, name: true } },
+      inspector: { select: { name: true } },
+      operation: { select: { process: { select: { name: true } } } },
+      productionOrder: { select: { number: true } },
+      goodsReceiptLine: { select: { goodsReceipt: { select: { number: true } } } },
+      standard: { select: { id: true, revision: true } },
+    },
+  },
+} satisfies Prisma.InspectionMeasurementInclude;
+
+export type MeasurementHistoryRow = Prisma.InspectionMeasurementGetPayload<{ include: typeof measurementInclude }>;
+
+/** 取り消した検査の測定は含めない */
+function measurementWhere(params: MeasurementListParams): Prisma.InspectionMeasurementWhereInput {
+  const { q, name, type, judgement, from, to } = params;
+  const halfWidth = q.normalize("NFKC");
+  return {
+    ...(name && { name: { contains: name, mode: "insensitive" } }),
+    ...(judgement !== "ALL" && { isPassed: judgement === "PASS" }),
+    inspection: {
+      status: { not: "CANCELLED" },
+      ...(type !== "ALL" && { type }),
+      inspectionDate: dateRange(from, to),
+      ...(q && {
+        OR: [
+          { number: { contains: halfWidth, mode: "insensitive" } },
+          { item: { code: { contains: halfWidth, mode: "insensitive" } } },
+          { item: { name: { contains: q, mode: "insensitive" } } },
+          { productionOrder: { number: { contains: halfWidth, mode: "insensitive" } } },
+        ],
+      }),
+    },
+  };
+}
+
+function measurementOrder({ sort, dir }: MeasurementListParams): Prisma.InspectionMeasurementOrderByWithRelationInput[] {
+  const first = {
+    inspectionDate: { inspection: { inspectionDate: dir } },
+    number: { inspection: { number: dir } },
+    item: { inspection: { item: { code: dir } } },
+    name: { name: dir },
+  }[sort];
+  return [first, { inspection: { number: "desc" } }, { lineNumber: "asc" }];
+}
+
+export async function listMeasurements(params: MeasurementListParams) {
+  const where = measurementWhere(params);
+  const [total, failed, rows] = await Promise.all([
+    db.inspectionMeasurement.count({ where }),
+    db.inspectionMeasurement.count({ where: { AND: [where, { isPassed: false }] } }),
+    db.inspectionMeasurement.findMany({
+      where,
+      include: measurementInclude,
+      orderBy: measurementOrder(params),
+      ...pageOf(params),
+    }),
+  ]);
+  return { total, failed, rows };
+}
+
+export const listMeasurementsForExport = (params: MeasurementListParams) =>
+  db.inspectionMeasurement.findMany({
+    where: measurementWhere(params),
+    include: measurementInclude,
+    orderBy: measurementOrder(params),
+  });

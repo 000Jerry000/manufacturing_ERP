@@ -7,6 +7,28 @@ const orderBy = [{ sortOrder: "asc" as const }, { code: "asc" as const }];
 export const listProductCategories = () => db.productCategory.findMany({ orderBy });
 export const listMaterialCategories = () => db.materialCategory.findMany({ orderBy });
 
+/** 不良の分類と、使った回数 */
+export const listDefectCategories = () =>
+  db.defectCategory.findMany({
+    include: { _count: { select: { workLogs: true, inspectionDefects: true, defectReports: true } } },
+    orderBy,
+  });
+
+export type DefectCategoryRow = Awaited<ReturnType<typeof listDefectCategories>>[number];
+
+/** 使ったことのある分類は、削除できない */
+export const defectUsage = ({ _count }: DefectCategoryRow) =>
+  _count.workLogs + _count.inspectionDefects + _count.defectReports;
+
+/** 不良を記録する画面の選択肢。使用停止の分類は、いま選んでいるものだけを含める */
+export async function listDefectOptions(currentIds: string[] = []) {
+  return db.defectCategory.findMany({
+    where: { OR: [{ isActive: true }, { id: { in: currentIds } }] },
+    select: { id: true, name: true },
+    orderBy,
+  });
+}
+
 type Category = { id: string; code: string; name: string; isActive: boolean };
 
 /** 登録画面の選択肢。使用停止の区分は、いま選んでいるものだけを含める */

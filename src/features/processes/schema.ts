@@ -18,8 +18,6 @@ const fields = z.object({
   name: requiredText("工程名", 50),
   type: z.enum(["INTERNAL", "OUTSOURCED"], "区分を選択してください"),
   supplierId: optionalId,
-  laborRate: rate("労務費の単価"),
-  overheadRate: rate("経費の単価"),
   dailyCapacityMinutes: integer("1日の能力", 100_000).pipe(
     z.number().min(1, "1以上で入力してください"),
   ),
@@ -27,7 +25,12 @@ const fields = z.object({
   notes: optionalText(1000),
 });
 
-export const createProcessSchema = fields.extend({ code: masterCode(20) });
+/** 時間単価は、適用する日ごとに原価の画面で登録する。ここで入力するのは、最初の単価だけ */
+export const createProcessSchema = fields.extend({
+  code: masterCode(20),
+  laborRate: rate("労務費の単価"),
+  overheadRate: rate("経費の単価"),
+});
 export const updateProcessSchema = versionedInput(fields);
 
 export type ProcessFormValues = z.input<typeof createProcessSchema>;

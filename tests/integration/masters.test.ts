@@ -114,6 +114,7 @@ const newEmployee = async (hireDate = "2020-04-01") => {
       departmentId: department!.id,
       position: "",
       employmentType: "REGULAR",
+      workPatternId: "NONE",
       hireDate,
       email: "",
       phone: "",

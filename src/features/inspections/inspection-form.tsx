@@ -19,16 +19,23 @@ import { StatusBadge } from "@/components/common/status-badge";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { limitsText } from "@/features/inspection-standards/columns";
 import { createInspectionAction, updateInspectionAction } from "@/features/inspections/actions";
-import { type InspectionFormValues, inspectionSchema, judgeMeasurement } from "@/features/inspections/schema";
+import type { StandardNotice } from "@/features/inspections/form-values";
+import {
+  type InspectionFormValues,
+  JUDGEMENT_LABELS,
+  inspectionSchema,
+  judgeMeasurement,
+} from "@/features/inspections/schema";
 import { lookupEmployeesAction } from "@/features/lookup/actions";
 import type { LookupOption } from "@/features/lookup/types";
-import { DEFECT_TYPE_LABELS } from "@/features/work-logs/schema";
 import { optionsOf } from "@/lib/fields";
 import { applyActionErrors } from "@/lib/form-errors";
 import { formatDecimal } from "@/lib/format";
 
-export const EMPTY_MEASUREMENT: InspectionFormValues["measurements"][number] = {
+const EMPTY_MEASUREMENT: InspectionFormValues["measurements"][number] = {
+  standardItemId: "",
   name: "",
   lowerLimit: "",
   upperLimit: "",
@@ -46,6 +53,10 @@ type InspectionFormProps = {
   /** 検査できる上限。最終検査では、この全数を検査する */
   available: string;
   warehouses: { value: string; label: string }[];
+  /** 不良の分類 */
+  defects: { id: string; name: string }[];
+  /** 検査基準を決めている品目だけで渡す。その項目と規格は変えられない */
+  standard: StandardNotice | null;
   cancelHref: string;
 };
 
@@ -58,6 +69,8 @@ export function InspectionForm({
   unit,
   available,
   warehouses,
+  defects: categories,
+  standard,
   cancelHref,
 }: InspectionFormProps) {
   const router = useRouter();
@@ -117,7 +130,7 @@ export function InspectionForm({
           hint={
             type === "FINAL"
               ? "最後の工程の良品の全数が対象です"
-              : `${formatDecimal(available)}${unit}のうち、検査した数`
+              : `${formatDecimal(available)}${unit}のうち、検査した数${standard ? `(${samplingHint(standard, unit)})` : ""}`
           }
         />
       </FormSection>
@@ -126,7 +139,9 @@ export function InspectionForm({
         <div className="px-6 pt-6 pb-3">
           <h2 className="font-bold">測定の結果</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            規格と測定値を入力すると、自動で判定します。外観など数値で測らない項目は、規格を空欄にして判定を選びます。
+            {standard
+              ? `検査基準の第${standard.revision}版の項目です。不良率が${formatDecimal(standard.allowedDefectRate)}%以下で、すべての項目が合格なら、検査を合格にします。`
+              : "規格と測定値を入力すると、自動で判定します。外観など数値で測らない項目は、規格を空欄にして判定を選びます。"}
           </p>
         </div>
         <Table>
@@ -145,25 +160,69 @@ export function InspectionForm({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {measurements.fields.map((field, index) => (
-              <TableRow key={field.id} className="hover:bg-transparent">
-                <Cell control={control} name={`measurements.${index}.name`} label={`${index + 1}行目の検査項目`} />
-                <Cell control={control} name={`measurements.${index}.lowerLimit`} label={`${index + 1}行目の下限`} numeric />
-                <Cell control={control} name={`measurements.${index}.upperLimit`} label={`${index + 1}行目の上限`} numeric />
-                <Cell control={control} name={`measurements.${index}.unit`} label={`${index + 1}行目の単位`} />
-                <Cell
-                  control={control}
-                  name={`measurements.${index}.measuredValue`}
-                  label={`${index + 1}行目の測定値`}
-                  numeric
-                />
-                <JudgementCell control={control} index={index} />
-                <Cell control={control} name={`measurements.${index}.notes`} label={`${index + 1}行目の備考`} />
-                <TableCell className="align-top">
-                  <RemoveButton label={`検査項目の${index + 1}行目を削除`} onClick={() => measurements.remove(index)} />
-                </TableCell>
-              </TableRow>
-            ))}
+            {measurements.fields.map((field, index) => {
+              const item = standard?.items.find((row) => row.id === field.standardItemId);
+              const hasLimit = field.lowerLimit !== "" || field.upperLimit !== "";
+              return (
+                <TableRow key={field.id} className="hover:bg-transparent">
+                  {item ? (
+                    <TableCell colSpan={4} className="whitespace-normal">
+                      <span className="font-medium">{field.name}</span>
+                      {item.method && <span className="ml-2 text-xs text-muted-foreground">{item.method}</span>}
+                      <span className="block text-sm text-muted-foreground">
+                        {[
+                          limitsText({
+                            lowerLimit: field.lowerLimit || null,
+                            upperLimit: field.upperLimit || null,
+                            unit: field.unit,
+                          }),
+                          item.criteria,
+                        ]
+                          .filter(Boolean)
+                          .join(" / ")}
+                      </span>
+                    </TableCell>
+                  ) : (
+                    <>
+                      <Cell control={control} name={`measurements.${index}.name`} label={`${index + 1}行目の検査項目`} />
+                      <Cell
+                        control={control}
+                        name={`measurements.${index}.lowerLimit`}
+                        label={`${index + 1}行目の下限`}
+                        numeric
+                      />
+                      <Cell
+                        control={control}
+                        name={`measurements.${index}.upperLimit`}
+                        label={`${index + 1}行目の上限`}
+                        numeric
+                      />
+                      <Cell control={control} name={`measurements.${index}.unit`} label={`${index + 1}行目の単位`} />
+                    </>
+                  )}
+                  {item && !hasLimit ? (
+                    <TableCell className="text-right text-muted-foreground">–</TableCell>
+                  ) : (
+                    <Cell
+                      control={control}
+                      name={`measurements.${index}.measuredValue`}
+                      label={`${index + 1}行目の測定値`}
+                      numeric
+                    />
+                  )}
+                  <JudgementCell control={control} index={index} />
+                  <Cell control={control} name={`measurements.${index}.notes`} label={`${index + 1}行目の備考`} />
+                  <TableCell className="align-top">
+                    {!item && (
+                      <RemoveButton
+                        label={`検査項目の${index + 1}行目を削除`}
+                        onClick={() => measurements.remove(index)}
+                      />
+                    )}
+                  </TableCell>
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
         <div className="border-t p-4">
@@ -192,7 +251,7 @@ export function InspectionForm({
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-44 min-w-44">不良の種類</TableHead>
+                <TableHead className="w-44 min-w-44">不良の分類</TableHead>
                 <TableHead className="w-36 min-w-36">数量({unit})</TableHead>
                 <TableHead className="min-w-60">内容</TableHead>
                 <TableHead className="w-12 min-w-12">
@@ -206,9 +265,9 @@ export function InspectionForm({
                   <TableCell className="align-top">
                     <CellSelect
                       control={control}
-                      name={`defects.${index}.type`}
-                      label={`${index + 1}行目の不良の種類`}
-                      options={optionsOf(DEFECT_TYPE_LABELS)}
+                      name={`defects.${index}.defectCategoryId`}
+                      label={`${index + 1}行目の不良の分類`}
+                      options={categories.map((row) => ({ value: row.id, label: row.name }))}
                     />
                   </TableCell>
                   <Cell control={control} name={`defects.${index}.quantity`} label={`${index + 1}行目の不合格数`} numeric />
@@ -225,7 +284,10 @@ export function InspectionForm({
           <Button
             type="button"
             variant="outline"
-            onClick={() => defects.append({ type: "DIMENSION", quantity: "", notes: "" }, { shouldFocus: false })}
+            disabled={categories.length === 0}
+            onClick={() =>
+              defects.append({ defectCategoryId: categories[0]!.id, quantity: "", notes: "" }, { shouldFocus: false })
+            }
           >
             <Plus />
             不合格を追加
@@ -237,13 +299,18 @@ export function InspectionForm({
           control={control}
           name="notes"
           label="備考"
-          hint={type === "FINAL" ? "検査成績書に印刷されます" : undefined}
+          hint={`規格を外れたものをそのまま使うときは、特別採用とする理由を入力します${type === "FINAL" ? "。検査成績書に印刷されます" : ""}`}
           className="sm:col-span-2"
         />
       </FormSection>
     </EntityForm>
   );
 }
+
+const samplingHint = (standard: StandardNotice, unit: string) =>
+  standard.sampleSize
+    ? `検査基準では${formatDecimal(standard.sampleSize)}${unit}を抜き取ります`
+    : "検査基準では全数を検査します";
 
 function RemoveButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
@@ -279,10 +346,7 @@ function JudgementCell({ control, index }: { control: FormControl; index: number
           control={control}
           name={`measurements.${index}.judgement`}
           label={`${index + 1}行目の判定`}
-          options={[
-            { value: "PASS", label: "合格" },
-            { value: "FAIL", label: "不合格" },
-          ]}
+          options={optionsOf(JUDGEMENT_LABELS)}
         />
       )}
     </TableCell>

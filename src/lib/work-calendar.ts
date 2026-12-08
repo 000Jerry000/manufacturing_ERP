@@ -1,4 +1,4 @@
-import { fromIsoDate, toIsoDate } from "@/lib/format";
+import { fromIsoDate, startOfBusinessDay, toIsoDate } from "@/lib/format";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -29,6 +29,15 @@ export const monthRange = (month: string) => ({
 export const monthLabel = (month: string) => `${month.slice(0, 4)}年${Number(month.slice(5))}月`;
 
 export const weekdayOf = (isoDate: string) => fromIsoDate(isoDate).getUTCDay();
+
+/** 月・火・水… */
+export const weekdayLabel = (isoDate: string) => "日月火水木金土"[weekdayOf(isoDate)]!;
+
+/** 「HH:MM」を、その日(nextDay なら翌日)の時刻にする */
+export function timeOn(isoDate: string, time: string, nextDay = false): Date {
+  const [hours = 0, minutes = 0] = time.split(":").map(Number);
+  return new Date(startOfBusinessDay(isoDate).getTime() + (hours * 60 + minutes) * 60_000 + (nextDay ? DAY : 0));
+}
 
 /** その日を含む週の月曜日 */
 export const mondayOf = (isoDate: string) => addCalendarDays(isoDate, -((weekdayOf(isoDate) + 6) % 7));

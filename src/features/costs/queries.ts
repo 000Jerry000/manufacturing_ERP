@@ -1,10 +1,10 @@
 import "server-only";
-import type { CostListParams } from "@/features/costs/schema";
+import type { CostHistoryParams, CostListParams, ProductCostParams } from "@/features/costs/schema";
 import { type CostBreakdown, roundYen, totalCost } from "@/features/production/cost";
 import { productionOrderInclude } from "@/features/production/queries";
 import type { Prisma } from "@/generated/prisma/client";
 import { endOfBusinessDay, startOfBusinessDay } from "@/lib/format";
-import { Decimal, sum, toDecimal } from "@/lib/money";
+import { Decimal, lineAmount, marginOf, percentOf, salesAmount, sum, toDecimal } from "@/lib/money";
 import { db } from "@/server/db";
 import { pageOf } from "@/server/list-query";
 
@@ -22,7 +22,8 @@ type CostRow = {
  * 製造指示ごとの実際原価を、伝票から集計する。
  *
  * - 材料費: 出庫した部材の金額(戻した分を引く)
- * - 労務費と経費: 作業実績の時間 × 登録時の時間単価
+ * - 労務費: 作業実績の時間 × 作業日の時間単価(時間外は割増を加える)
+ * - 経費(製造間接費): 作業日か出庫日に適用していた配賦方法で計算する
  * - 外注費: 外注工程の入荷金額(税抜)
  */
 export async function calculateActualCosts(
@@ -36,7 +37,14 @@ export async function calculateActualCosts(
         WHERE m.production_order_id = o.id AND m.type IN ('ISSUE', 'RETURN')
       ), 0) AS material,
       COALESCE(w.labor, 0) AS labor,
-      COALESCE(w.overhead, 0) AS overhead,
+      COALESCE(w.overhead, 0) + COALESCE((
+        SELECT -SUM(m.amount * p.overhead_rate / 100) FROM stock_movements m
+        CROSS JOIN LATERAL (
+          SELECT overhead_method, overhead_rate FROM cost_policies
+          WHERE effective_from <= m.moved_on ORDER BY effective_from DESC LIMIT 1
+        ) p
+        WHERE m.production_order_id = o.id AND m.type IN ('ISSUE', 'RETURN') AND p.overhead_method = 'MATERIAL_COST'
+      ), 0) AS overhead,
       COALESCE((
         SELECT SUM(rl.amount) FROM goods_receipt_lines rl
         JOIN goods_receipts r ON r.id = rl.goods_receipt_id AND r.cancelled_at IS NULL
@@ -115,8 +123,29 @@ const standardCostOf = (order: {
   costs: { standardCost: Prisma.Decimal }[];
 }) => order.costs[0]?.standardCost ?? order.item.standardCost;
 
+/**
+ * 完成した数量の販売金額(税抜)。受注のための製造は受注の単価で計算する。
+ * 在庫のための製造は売る相手が決まっていないため、標準販売単価による見積りとする。単価がなければ求めない。
+ */
+export function salesValueOf(order: {
+  completedQuantity: Prisma.Decimal;
+  salesOrderLine: { unitPrice: Prisma.Decimal; discountRate: Prisma.Decimal } | null;
+  item: { product: { standardPrice: Prisma.Decimal } | null };
+}): { amount: Decimal; isEstimate: boolean } | null {
+  const { completedQuantity, salesOrderLine, item } = order;
+  if (completedQuantity.lte(0)) return null;
+  if (salesOrderLine) return { amount: salesAmount(completedQuantity, salesOrderLine), isEstimate: false };
+  const price = item.product?.standardPrice;
+  return price && price.gt(0) ? { amount: lineAmount(completedQuantity, price), isEstimate: true } : null;
+}
+
+const unitCostOf = (total: Decimal, quantity: Prisma.Decimal | Decimal) =>
+  toDecimal(quantity).gt(0) ? total.div(toDecimal(quantity)).toDecimalPlaces(0, Decimal.ROUND_HALF_UP) : null;
+
+const productPrice = { product: { select: { standardPrice: true } } } as const;
+
 const listInclude = {
-  item: { select: { id: true, code: true, name: true, unit: true, standardCost: true } },
+  item: { select: { id: true, code: true, name: true, unit: true, standardCost: true, ...productPrice } },
   salesOrderLine: {
     select: {
       unitPrice: true,
@@ -135,7 +164,7 @@ const STATUS_FILTERS = {
   ALL: { startedAt: { not: null } },
 } satisfies Record<CostListParams["status"], Prisma.ProductionOrderWhereInput>;
 
-function whereOf({ q, status, from, to }: CostListParams): Prisma.ProductionOrderWhereInput {
+function whereOf({ q, status, from, to }: Pick<CostListParams, "q" | "status" | "from" | "to">): Prisma.ProductionOrderWhereInput {
   const halfWidth = q.normalize("NFKC");
   return {
     ...STATUS_FILTERS[status],
@@ -153,13 +182,12 @@ function whereOf({ q, status, from, to }: CostListParams): Prisma.ProductionOrde
   };
 }
 
-const orderOf = ({ sort, dir }: CostListParams): Prisma.ProductionOrderOrderByWithRelationInput[] => [
-  sort === "completedAt" ? { completedAt: { sort: dir, nulls: "last" } } : { number: dir },
-  { number: "desc" },
-];
-
-async function withCosts(where: Prisma.ProductionOrderWhereInput, args: Prisma.ProductionOrderFindManyArgs) {
-  const rows = await db.productionOrder.findMany({ ...args, where, include: listInclude });
+async function withCosts(where: Prisma.ProductionOrderWhereInput) {
+  const rows = await db.productionOrder.findMany({
+    where,
+    include: listInclude,
+    orderBy: [{ completedAt: { sort: "desc", nulls: "last" } }, { number: "desc" }],
+  });
   const actuals = await getActualCosts(
     db,
     rows.map((row) => row.id),
@@ -168,39 +196,216 @@ async function withCosts(where: Prisma.ProductionOrderWhereInput, args: Prisma.P
     const planned = plannedCostOf(row);
     const actual = actuals.get(row.id)!;
     const total = totalCost(actual);
+    const plannedTotal = totalCost(planned);
+    const sales = salesValueOf(row);
     return {
       ...row,
       planned,
       actual,
-      plannedTotal: totalCost(planned),
+      plannedTotal,
       actualTotal: total,
+      variance: total.sub(plannedTotal),
       standardCost: standardCostOf(row),
-      /** 完成品 1 単位あたりの実際原価 */
-      unitCost: row.completedQuantity.gt(0)
-        ? total.div(toDecimal(row.completedQuantity)).toDecimalPlaces(0, Decimal.ROUND_HALF_UP)
-        : null,
+      /** 完成品 1 単位あたりの、見込みと実際の原価 */
+      plannedUnitCost: unitCostOf(plannedTotal, row.quantity),
+      unitCost: unitCostOf(total, row.completedQuantity),
+      sales,
+      // 製造中は原価が出そろっていないため、粗利を示さない
+      profit: sales && row.status === "COMPLETED" ? sales.amount.sub(total) : null,
     };
   });
 }
 
 export type CostListRow = Awaited<ReturnType<typeof withCosts>>[number];
 
+/** 値のない行は、並びの向きにかかわらず最後に置く */
+function sortBy<Row>(rows: Row[], dir: "asc" | "desc", valueOf: (row: Row) => Decimal | null): Row[] {
+  const direction = dir === "asc" ? 1 : -1;
+  return rows.toSorted((a, b) => {
+    const [left, right] = [valueOf(a), valueOf(b)];
+    if (!left || !right) return left ? -1 : right ? 1 : 0;
+    return direction * left.comparedTo(right);
+  });
+}
+
+const marginRateOf = (row: CostListRow) => row.profit && percentOf(row.profit, row.sales!.amount);
+
+const COST_SORTS = {
+  actualTotal: (row) => row.actualTotal,
+  variance: (row) => row.variance,
+  unitCost: (row) => row.unitCost,
+  profit: (row) => row.profit,
+  margin: marginRateOf,
+} satisfies Record<string, (row: CostListRow) => Decimal | null>;
+
+/** 原価は伝票から集計するため、すべて読み込んでから並べ替える */
+export async function listCostsForExport(params: CostListParams) {
+  const { sort, dir } = params;
+  const rows = await withCosts(whereOf(params));
+  if (sort === "number" || sort === "completedAt") {
+    const direction = dir === "asc" ? 1 : -1;
+    const keyOf = (row: CostListRow) => (sort === "number" ? row.number : (row.completedAt?.toISOString() ?? ""));
+    return rows.toSorted((a, b) => {
+      const [left, right] = [keyOf(a), keyOf(b)];
+      if (!left || !right) return left ? -1 : right ? 1 : 0;
+      return left < right ? -direction : left > right ? direction : 0;
+    });
+  }
+  return sortBy(rows, dir, COST_SORTS[sort]);
+}
+
+/** 粗利を求められる製造だけで、販売金額と粗利を合計する */
+export const profitTotals = (rows: CostListRow[]) => {
+  const sold = rows.filter((row) => row.profit);
+  return {
+    sales: sum(sold.map((row) => row.sales!.amount)),
+    profit: sum(sold.map((row) => row.profit!)),
+    hasEstimate: sold.some((row) => row.sales!.isEstimate),
+  };
+};
+
 export async function listCosts(params: CostListParams) {
-  const where = whereOf(params);
-  const total = await db.productionOrder.count({ where });
-  const rows = await withCosts(where, { orderBy: orderOf(params), ...pageOf(params) });
+  const rows = await listCostsForExport(params);
+  return {
+    total: rows.length,
+    rows: rows.slice((params.page - 1) * params.size, params.page * params.size),
+    /** 検索条件に一致する全件の合計 */
+    summary: {
+      planned: sum(rows.map((row) => row.plannedTotal)),
+      actual: sum(rows.map((row) => row.actualTotal)),
+      ...profitTotals(rows),
+    },
+  };
+}
+
+// ---- 製品ごとの原価 ----------------------------------------
+
+const ELEMENTS = ["material", "labor", "overhead", "outsourcing"] as const;
+
+export const addBreakdowns = (rows: CostBreakdown[]): CostBreakdown =>
+  Object.fromEntries(ELEMENTS.map((key) => [key, sum(rows.map((row) => row[key]))])) as CostBreakdown;
+
+/** 完成した製造をまとめる。途中で中止した製造は、完成品の原価に含めない */
+function summarizeProduct(orders: CostListRow[]) {
+  const quantity = sum(orders.map((row) => row.completedQuantity));
+  const actual = addBreakdowns(orders.map((row) => row.actual));
+  const planned = addBreakdowns(orders.map((row) => row.planned));
+  const actualTotal = totalCost(actual);
+  const plannedTotal = totalCost(planned);
+  const unitCosts = orders.flatMap((row) => row.unitCost ?? []);
+  const [latest] = orders;
+  return {
+    item: latest!.item,
+    orders: orders.length,
+    quantity,
+    planned,
+    actual,
+    plannedTotal,
+    actualTotal,
+    variance: actualTotal.sub(plannedTotal),
+    /** 完成数で加重した平均 */
+    unitCost: unitCostOf(actualTotal, quantity),
+    plannedUnitCost: unitCostOf(plannedTotal, sum(orders.map((row) => row.quantity))),
+    minUnitCost: unitCosts.length > 0 ? Decimal.min(...unitCosts) : null,
+    maxUnitCost: unitCosts.length > 0 ? Decimal.max(...unitCosts) : null,
+    latestUnitCost: latest!.unitCost,
+    ...profitTotals(orders),
+  };
+}
+
+export type ProductCostRow = ReturnType<typeof summarizeProduct>;
+
+const completedIn = ({ from, to }: { from: string; to: string }): Prisma.ProductionOrderWhereInput =>
+  whereOf({ q: "", status: "COMPLETED", from, to });
+
+const PRODUCT_SORTS = {
+  quantity: (row) => row.quantity,
+  unitCost: (row) => row.unitCost,
+  actualTotal: (row) => row.actualTotal,
+  variance: (row) => row.variance,
+  profit: (row) => (row.sales.isZero() ? null : row.profit),
+  margin: (row) => percentOf(row.profit, row.sales),
+} satisfies Record<string, (row: ProductCostRow) => Decimal | null>;
+
+export async function listProductCosts({ q, from, to, sort, dir }: ProductCostParams) {
+  const rows = await withCosts({
+    ...completedIn({ from, to }),
+    ...(q && {
+      item: {
+        OR: [
+          { code: { contains: q.normalize("NFKC"), mode: "insensitive" } },
+          { name: { contains: q, mode: "insensitive" } },
+        ],
+      },
+    }),
+  });
+  const products = [...Map.groupBy(rows, (row) => row.itemId).values()].map(summarizeProduct);
+  const byCode = products.toSorted((a, b) => (a.item.code < b.item.code ? -1 : 1));
+  return sort === "code" ? (dir === "asc" ? byCode : byCode.toReversed()) : sortBy(byCode, dir, PRODUCT_SORTS[sort]);
+}
+
+/** 期間内に完成した製造の原価。分析で使う */
+export const listCompletedCosts = (dates: { from: string; to: string }) => withCosts(completedIn(dates));
+
+/** 1 つの製品の、製造ごとの原価の推移。完成の新しい順に返す */
+export async function getProductCost(itemId: string) {
+  const orders = await withCosts({ ...completedIn({ from: "", to: "" }), itemId });
+  return orders.length > 0 ? { ...summarizeProduct(orders), history: orders } : null;
+}
+
+// ---- 確定した原価の記録 ------------------------------------
+
+const historyInclude = {
+  confirmedBy: { select: { name: true } },
+  productionOrder: {
+    select: {
+      id: true,
+      number: true,
+      status: true,
+      item: { select: { id: true, code: true, name: true, unit: true } },
+    },
+  },
+} satisfies Prisma.ProductionCostInclude;
+
+export type CostHistoryRow = Prisma.ProductionCostGetPayload<{ include: typeof historyInclude }>;
+
+const historyWhere = ({ q, state, from, to }: CostHistoryParams): Prisma.ProductionCostWhereInput => ({
+  ...(state === "VALID" && { cancelledAt: null }),
+  ...(state === "CANCELLED" && { cancelledAt: { not: null } }),
+  ...(q && {
+    productionOrder: {
+      OR: [
+        { number: { contains: q.normalize("NFKC"), mode: "insensitive" } },
+        { item: { code: { contains: q.normalize("NFKC"), mode: "insensitive" } } },
+        { item: { name: { contains: q, mode: "insensitive" } } },
+      ],
+    },
+  }),
+  ...((from || to) && {
+    confirmedAt: { ...(from && { gte: startOfBusinessDay(from) }), ...(to && { lt: endOfBusinessDay(to) }) },
+  }),
+});
+
+const historyOrder = ({ sort, dir }: CostHistoryParams): Prisma.ProductionCostOrderByWithRelationInput[] => [
+  sort === "number" ? { productionOrder: { number: dir } } : { [sort]: dir },
+  { id: "desc" },
+];
+
+export async function listCostHistory(params: CostHistoryParams) {
+  const where = historyWhere(params);
+  const [total, rows] = await Promise.all([
+    db.productionCost.count({ where }),
+    db.productionCost.findMany({ where, include: historyInclude, orderBy: historyOrder(params), ...pageOf(params) }),
+  ]);
   return { total, rows };
 }
 
-/** 検索条件に一致する全件の合計 */
-export async function summarizeCosts(params: CostListParams) {
-  const rows = await withCosts(whereOf(params), {});
-  return { planned: sum(rows.map((row) => row.plannedTotal)), actual: sum(rows.map((row) => row.actualTotal)) };
-}
+export const listCostHistoryForExport = (params: CostHistoryParams) =>
+  db.productionCost.findMany({ where: historyWhere(params), include: historyInclude, orderBy: historyOrder(params) });
 
-export async function listCostsForExport(params: CostListParams) {
-  return withCosts(whereOf(params), { orderBy: orderOf(params) });
-}
+/** 確定した記録の、完成品 1 単位あたりの原価 */
+export const confirmedUnitCost = (row: { totalCost: Prisma.Decimal; completedQuantity: Prisma.Decimal }) =>
+  unitCostOf(toDecimal(row.totalCost), row.completedQuantity);
 
 /** 1 件の製造指示について、費目・工程・部材ごとに見込みと実績を比べる */
 export async function getCostDetail(id: string) {
@@ -208,6 +413,7 @@ export async function getCostDetail(id: string) {
     where: { id, startedAt: { not: null } },
     include: {
       ...productionOrderInclude,
+      item: { include: productPrice },
       costs: confirmedCost,
       salesOrderLine: {
         include: { salesOrder: { select: { id: true, number: true, customer: { select: { name: true } } } } },
@@ -233,12 +439,17 @@ export async function getCostDetail(id: string) {
     _sum: { amount: true },
   });
   const planned = plannedCostOf(order);
+  const actualTotal = totalCost(actual);
+  const sales = salesValueOf(order);
   return {
     order,
     planned,
     actual,
     plannedTotal: totalCost(planned),
-    actualTotal: totalCost(actual),
+    actualTotal,
+    unitCost: unitCostOf(actualTotal, order.completedQuantity),
+    sales,
+    margin: sales && marginOf(sales.amount, actualTotal),
     standardCost: standardCostOf(order),
     operations: order.operations.map((operation) => {
       const row = operations.find((item) => item.id === operation.id)!;

@@ -4,7 +4,7 @@ import { RankedBars } from "@/components/common/ranked-bars";
 import { SectionCard } from "@/components/common/section-card";
 import { StatTiles } from "@/components/common/stat-tiles";
 import { monthTick } from "@/features/reports/display";
-import { defectsByType, percentOf, productionByMonth, productionByProcess } from "@/features/reports/queries";
+import { defectRateOf, defectsByType, percentOf, productionByMonth, productionByProcess } from "@/features/reports/queries";
 import { ReportPage, ReportTable, loadReportContext } from "@/features/reports/report-page";
 import { formatCount, formatDecimal } from "@/lib/format";
 import { sum } from "@/lib/money";
@@ -36,7 +36,7 @@ export default async function ProductionReportPage({ searchParams }: PageProps<"
           },
           {
             label: "不良率",
-            value: percent(percentOf(defectTotal, processed)),
+            value: percent(defectRateOf(defectTotal, processed)),
             note: `不良 ${formatDecimal(defectTotal)} / 延べ加工数 ${formatDecimal(processed)}`,
           },
           { label: "作業時間", value: `${formatCount(Math.round(count("minutes") / 60))}時間` },

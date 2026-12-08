@@ -5,22 +5,18 @@ import { Notice } from "@/components/common/notice";
 import { PageHeader } from "@/components/common/page-header";
 import { Quantity } from "@/components/common/quantity";
 import { StatusBadge } from "@/components/common/status-badge";
-import { passedQuantity } from "@/features/inspections/columns";
+import { DefectReportsCard } from "@/features/defect-reports/defect-reports-card";
+import { limitsText } from "@/features/inspection-standards/columns";
+import { defectRateText, passedQuantity } from "@/features/inspections/columns";
 import { InspectionActions } from "@/features/inspections/inspection-actions";
-import { InspectionStatusBadge } from "@/features/inspections/inspection-status";
+import { InspectionResultBadge, InspectionStatusBadge } from "@/features/inspections/inspection-status";
 import { getInspection } from "@/features/inspections/queries";
 import { INSPECTION_TYPE_LABELS } from "@/features/inspections/schema";
-import { DEFECT_TYPE_LABELS } from "@/features/work-logs/schema";
 import { formatDate, formatDateTime, formatDecimal } from "@/lib/format";
 import { findByRouteId } from "@/lib/route-params";
 import { requirePermission } from "@/server/auth/session";
 
 export const metadata: Metadata = { title: "検査の詳細" };
-
-const limits = (line: { lowerLimit: unknown; upperLimit: unknown; unit: string }) =>
-  line.lowerLimit === null && line.upperLimit === null
-    ? "–"
-    : `${line.lowerLimit ?? ""} 〜 ${line.upperLimit ?? ""} ${line.unit}`;
 
 export default async function InspectionDetailPage({ params }: PageProps<"/inspections/[id]">) {
   const user = await requirePermission("inspections.view");
@@ -36,7 +32,7 @@ export default async function InspectionDetailPage({ params }: PageProps<"/inspe
         title={inspection.number}
         description={`${INSPECTION_TYPE_LABELS[type]} ${item.code} ${item.name}`}
         badge={<InspectionStatusBadge status={inspection.status} />}
-        trail={[{ label: "生産管理" }, { label: "品質検査", href: "/inspections" }]}
+        trail={[{ label: "品質管理" }, { label: "品質検査", href: "/inspections" }]}
         actions={<InspectionActions inspection={inspection} user={user} />}
       />
       {inspection.status === "DRAFT" && inspection.rejectionReason && (
@@ -91,13 +87,25 @@ export default async function InspectionDetailPage({ params }: PageProps<"/inspe
         <DetailCard
           title="結果と承認"
           items={[
+            ["判定", <InspectionResultBadge key="result" result={inspection.result} />],
             ["検査数", quantity(inspection.quantity)],
             ["合格", quantity(passedQuantity(inspection))],
             [
               "不合格",
               <span key="defect" className={inspection.defectQuantity.gt(0) ? "font-bold text-destructive" : undefined}>
-                {quantity(inspection.defectQuantity)}
+                {quantity(inspection.defectQuantity)}(不良率 {defectRateText(inspection)}、合格とする上限{" "}
+                {formatDecimal(inspection.allowedDefectRate)}%)
               </span>,
+            ],
+            [
+              "検査基準",
+              inspection.standard ? (
+                <RelatedLink key="standard" href={`/inspection-standards/${inspection.standard.id}`} allowed>
+                  第{inspection.standard.revision}版
+                </RelatedLink>
+              ) : (
+                "決めていない品目"
+              ),
             ],
             ["登録者", inspection.createdBy?.name],
             ["承認の申請者", inspection.requestedBy?.name],
@@ -116,8 +124,20 @@ export default async function InspectionDetailPage({ params }: PageProps<"/inspe
         rowKey={(line) => line.id}
         empty="検査項目はありません。"
         columns={[
-          { label: "検査項目", value: (line) => line.name },
-          { label: "規格", value: limits },
+          {
+            label: "検査項目",
+            value: (line) => (
+              <>
+                {line.name}
+                {line.method && <span className="block text-xs text-muted-foreground">{line.method}</span>}
+              </>
+            ),
+          },
+          {
+            label: "規格・合格の基準",
+            className: "whitespace-normal",
+            value: (line) => [limitsText(line), line.criteria].filter(Boolean).join(" / ") || "–",
+          },
           {
             label: "測定値",
             align: "right",
@@ -140,12 +160,21 @@ export default async function InspectionDetailPage({ params }: PageProps<"/inspe
           rowKey={(line) => line.id}
           empty=""
           columns={[
-            { label: "不良の種類", value: (line) => DEFECT_TYPE_LABELS[line.type] },
+            { label: "不良の分類", value: (line) => line.defectCategory.name },
             { label: "数量", align: "right", value: (line) => <Quantity value={line.quantity} unit={item.unit} /> },
             { label: "内容", value: (line) => line.notes || "–" },
           ]}
         />
       )}
+      <DefectReportsCard
+        className="mt-5"
+        where={{ inspectionId: inspection.id }}
+        create={
+          permissions.has("inspections.edit") && inspection.status !== "CANCELLED" && inspection.result !== "PASSED"
+            ? `/defect-reports/new?inspection=${inspection.id}`
+            : null
+        }
+      />
     </>
   );
 }

@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { PageHeader } from "@/components/common/page-header";
+import { listDefectOptions } from "@/features/categories/queries";
 import { inspectionTarget } from "@/features/inspections/columns";
-import { inspectionFormValues } from "@/features/inspections/form-values";
+import { inspectionFormValues, standardNotice } from "@/features/inspections/form-values";
 import { InspectionForm } from "@/features/inspections/inspection-form";
 import { getInspection } from "@/features/inspections/queries";
 import { INSPECTION_TYPE_LABELS } from "@/features/inspections/schema";
@@ -17,7 +18,10 @@ export default async function EditInspectionPage({ params }: PageProps<"/inspect
   const inspection = await findByRouteId(params, getInspection);
   const path = `/inspections/${inspection.id}`;
   if (inspection.status !== "DRAFT") redirect(path);
-  const warehouses = await listActiveWarehouses();
+  const [warehouses, defects] = await Promise.all([
+    listActiveWarehouses(),
+    listDefectOptions(inspection.defects.map((line) => line.defectCategoryId)),
+  ]);
   const available =
     inspection.goodsReceiptLine?.acceptedQuantity ?? inspection.operation?.goodQuantity ?? inspection.quantity;
 
@@ -27,7 +31,7 @@ export default async function EditInspectionPage({ params }: PageProps<"/inspect
         title={`${INSPECTION_TYPE_LABELS[inspection.type]}の編集`}
         description={`${inspectionTarget(inspection)} / ${inspection.item.code} ${inspection.item.name}`}
         trail={[
-          { label: "生産管理" },
+          { label: "品質管理" },
           { label: "品質検査", href: "/inspections" },
           { label: inspection.number, href: path },
         ]}
@@ -38,6 +42,8 @@ export default async function EditInspectionPage({ params }: PageProps<"/inspect
         inspector={inspection.inspector}
         unit={inspection.item.unit}
         available={available.toString()}
+        defects={defects}
+        standard={inspection.standard && standardNotice(inspection.standard)}
         warehouses={warehouses.map((row) => ({ value: row.id, label: row.name }))}
         cancelHref={path}
       />

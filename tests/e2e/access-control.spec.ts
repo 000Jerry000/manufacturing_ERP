@@ -47,9 +47,21 @@ const SCREENS = [
   { path: "/processes", title: "工程管理", permission: "processes.view" },
   { path: "/work-logs", title: "作業実績", permission: "workLogs.view" },
   { path: "/work-logs/new", title: "作業実績の入力", permission: "workLogs.edit" },
+  { path: "/work-logs/summary", title: "作業時間の集計", permission: "workLogs.view" },
   { path: "/costs", title: "製造原価", permission: "costs.view" },
+  { path: "/costs/products", title: "製品ごとの原価", permission: "costs.view" },
+  { path: "/costs/history", title: "原価の確定の記録", permission: "costs.view" },
+  { path: "/costs/rates", title: "単価と配賦", permission: "costs.view" },
+  { path: "/costs/rates/history", title: "単価の履歴", permission: "costs.view" },
   { path: "/inspections", title: "品質検査", permission: "inspections.view" },
   { path: "/inspections/waiting", title: "品質検査", permission: "inspections.view" },
+  { path: "/inspections/history", title: "測定の記録", permission: "inspections.view" },
+  { path: "/inspection-standards", title: "検査基準", permission: "inspections.view" },
+  { path: "/inspection-standards/new", title: "検査基準の登録", permission: "inspections.edit" },
+  { path: "/defect-reports", title: "不適合と対策", permission: "inspections.view" },
+  { path: "/defect-reports/actions", title: "対策の一覧", permission: "inspections.view" },
+  { path: "/defect-reports/new", title: "不適合の報告", permission: "inspections.edit" },
+  { path: "/defect-categories", title: "不良の分類", permission: "inspections.view" },
   { path: "/purchase-requests", title: "購買依頼", permission: "purchaseRequests.view" },
   { path: "/purchase-requests/suggestions", title: "手配の提案", permission: "purchaseRequests.view" },
   { path: "/purchase-requests/waiting", title: "発注待ちの購買依頼", permission: "purchaseRequests.view" },
@@ -71,12 +83,23 @@ const SCREENS = [
   { path: "/stocktakes", title: "棚卸", permission: "stocktakes.view" },
   { path: "/stocktakes/new", title: "棚卸の開始", permission: "stocktakes.edit" },
   { path: "/attendance", title: "勤怠", permission: "attendance.view" },
+  { path: "/attendance/daily", title: "日ごとの勤怠", permission: "attendance.view" },
+  { path: "/attendance/corrections", title: "勤怠の修正", permission: "attendance.view" },
+  { path: "/leaves", title: "休暇の申請", permission: "attendance.view" },
+  { path: "/leaves/balances", title: "有給休暇の残日数", permission: "attendance.view" },
+  { path: "/schedules", title: "勤務予定", permission: "attendance.view" },
+  { path: "/schedules/patterns", title: "勤務パターン", permission: "attendance.view" },
+  { path: "/management", title: "経営ダッシュボード", permission: "reports.view" },
   { path: "/reports", title: "売上の分析", permission: "reports.view" },
   { path: "/reports/orders", title: "受注の分析", permission: "reports.view" },
   { path: "/reports/production", title: "生産の分析", permission: "reports.view" },
   { path: "/reports/purchasing", title: "購買の分析", permission: "reports.view" },
   { path: "/reports/inventory", title: "在庫の分析", permission: "reports.view" },
   { path: "/reports/receivables", title: "売掛金の分析", permission: "reports.view" },
+  { path: "/analysis/labor", title: "労務の分析", permission: "costs.view" },
+  { path: "/analysis/costs", title: "原価の分析", permission: "costs.view" },
+  { path: "/analysis/attendance", title: "勤怠の分析", permission: "attendance.view" },
+  { path: "/analysis/quality", title: "品質の分析", permission: "inspections.view" },
   { path: "/employees", title: "社員", permission: "employees.view" },
   { path: "/employees/new", title: "社員の登録", permission: "employees.edit" },
   { path: "/employees/departments", title: "部署の設定", permission: "employees.edit" },
@@ -111,8 +134,18 @@ const EXPORTS = [
   ["production-completions", "productionOrders.view"],
   ["processes", "processes.view"],
   ["work-logs", "workLogs.view"],
+  ["work-logs/summary", "workLogs.view"],
   ["costs", "costs.view"],
+  ["costs/products", "costs.view"],
+  ["costs/history", "costs.view"],
+  ["costs/rates", "costs.view"],
+  ["costs/rates/history", "costs.view"],
   ["inspections", "inspections.view"],
+  ["inspections/history", "inspections.view"],
+  ["inspection-standards", "inspections.view"],
+  ["defect-reports", "inspections.view"],
+  ["defect-reports/actions", "inspections.view"],
+  ["defect-categories", "inspections.view"],
   ["purchase-requests", "purchaseRequests.view"],
   ["purchase-requests/suggestions", "purchaseRequests.view"],
   ["purchase-requests/waiting", "purchaseRequests.view"],
@@ -128,6 +161,12 @@ const EXPORTS = [
   ["inventory/movements", "inventory.view"],
   ["stocktakes", "stocktakes.view"],
   ["attendance", "attendance.view"],
+  ["attendance/daily", "attendance.view"],
+  ["attendance/corrections", "attendance.view"],
+  ["leaves", "attendance.view"],
+  ["leaves/balances", "attendance.view"],
+  ["schedules", "attendance.view"],
+  ["schedules/patterns", "attendance.view"],
 ] as const;
 
 for (const account of DEMO_ACCOUNTS) {
@@ -164,6 +203,16 @@ for (const account of DEMO_ACCOUNTS) {
     const canExportSales = permissions.has("reports.view") || permissions.has("sales.view");
     expect(await report("sales-by-month")).toBe(canExportSales ? 200 : 403);
     expect(await report("receivable-aging")).toBe(permissions.has("reports.view") ? 200 : 403);
+    expect(await report("management-by-month")).toBe(permissions.has("reports.view") ? 200 : 403);
+    // 原価・勤怠・品質の表は、それぞれの業務を見られる人だけが出力できる
+    for (const [table, permission] of [
+      ["labor-by-employee", "costs.view"],
+      ["costs-by-product", "costs.view"],
+      ["attendance-by-employee", "attendance.view"],
+      ["quality-by-item", "inspections.view"],
+    ] as const) {
+      expect(await report(table), table).toBe(permissions.has(permission) ? 200 : 403);
+    }
 
     // 自分の勤怠は、どのロールでも使える
     expect((await page.goto("/my-attendance"))?.status()).toBe(200);

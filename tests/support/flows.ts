@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { timeOn } from "@/features/attendance/calc";
 import { goodsReceiptSchema } from "@/features/goods-receipts/schema";
 import { createGoodsReceipt } from "@/features/goods-receipts/service";
 import { getPositions } from "@/features/inventory/positions";
@@ -17,7 +16,7 @@ import { shipmentSchema } from "@/features/shipments/schema";
 import { createShipment } from "@/features/shipments/service";
 import type { Prisma } from "@/generated/prisma/client";
 import { businessToday, formatTime } from "@/lib/format";
-import { addCalendarDays } from "@/lib/work-calendar";
+import { addCalendarDays, timeOn } from "@/lib/work-calendar";
 import type { ServiceContext } from "@/server/context";
 import { db } from "@/server/db";
 import { contextFor, customerByCode, itemByCode } from "./actors";

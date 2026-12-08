@@ -6,6 +6,8 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Line,
+  LineChart,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -20,9 +22,15 @@ import { formatCount } from "@/lib/format";
  * 値は描画と目安の表示だけに使うため数値で受け取る。正確な金額は、同じ画面の表で確認できるようにすること。
  */
 
-export type ChartUnit = "円" | "件" | "個" | "時間";
-export type ChartPoint = { label: string } & Record<string, number | string>;
-export type ChartSeries = { key: string; label: string };
+export type ChartUnit = "円" | "件" | "個" | "時間" | "%";
+/** 値が null の点は、線をつながずに空ける */
+export type ChartPoint = { label: string } & Record<string, number | string | null>;
+export type ChartSeries = {
+  key: string;
+  label: string;
+  /** 不合格のように、悪い結果を表す系列だけに指定する */
+  isCritical?: boolean;
+};
 
 type ChartProps = {
   /** グラフの内容を表す名前(画面読み上げ用) */
@@ -33,8 +41,11 @@ type ChartProps = {
 };
 
 const COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)"];
+const colorOf = (series: ChartSeries, index: number) => (series.isCritical ? "var(--destructive)" : COLORS[index]);
 const HEIGHT = 260;
 const compact = new Intl.NumberFormat("ja-JP", { notation: "compact", maximumFractionDigits: 1 });
+/** 測定値は小数第 4 位まで記録する */
+const decimals = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 4 });
 const axisText = { fontSize: 11, fill: "var(--muted-foreground)" };
 
 const tickText = (value: number) => (Math.abs(value) < 10_000 ? formatCount(value) : compact.format(value));
@@ -49,7 +60,7 @@ const axesOf = (unit: ChartUnit) => (
       axisLine={false}
       tick={axisText}
       width={52}
-      allowDecimals={unit === "時間"}
+      allowDecimals={unit === "時間" || unit === "%"}
       tickFormatter={tickText}
     />
   </>
@@ -57,20 +68,21 @@ const axesOf = (unit: ChartUnit) => (
 
 function ChartTooltip({ active, payload, label, series, unit }: Partial<TooltipContentProps<number, string>> & {
   series: readonly ChartSeries[];
-  unit: ChartUnit;
+  unit: string;
 }) {
   if (!active || !payload?.length) return null;
+  const textOf = (key: string) => {
+    const value = payload[0]?.payload?.[key] as number | null | undefined;
+    return typeof value === "number" ? `${decimals.format(value)}${unit}` : "–";
+  };
   return (
     <div className="rounded-md border bg-popover px-3 py-2 text-xs shadow-md">
       <p className="mb-1 text-muted-foreground">{label}</p>
-      {series.map(({ key, label: name }, index) => (
-        <p key={key} className="flex items-center gap-2">
-          <span className="h-0.5 w-3 shrink-0" style={{ background: COLORS[index] }} aria-hidden />
-          <strong className="tabular-nums">
-            {formatCount(Number(payload.find((item) => item.dataKey === key)?.value ?? 0))}
-            {unit}
-          </strong>
-          <span className="text-muted-foreground">{name}</span>
+      {series.map((row, index) => (
+        <p key={row.key} className="flex items-center gap-2">
+          <span className="h-0.5 w-3 shrink-0" style={{ background: colorOf(row, index) }} aria-hidden />
+          <strong className="tabular-nums">{textOf(row.key)}</strong>
+          <span className="text-muted-foreground">{row.label}</span>
         </p>
       ))}
     </div>
@@ -82,10 +94,10 @@ function Legend({ series }: { series: readonly ChartSeries[] }) {
   if (series.length < 2) return null;
   return (
     <ul className="mb-2 flex flex-wrap gap-4 text-xs text-muted-foreground">
-      {series.map(({ key, label }, index) => (
-        <li key={key} className="flex items-center gap-1.5">
-          <span className="size-2.5 rounded-xs" style={{ background: COLORS[index] }} aria-hidden />
-          {label}
+      {series.map((row, index) => (
+        <li key={row.key} className="flex items-center gap-1.5">
+          <span className="size-2.5 rounded-xs" style={{ background: colorOf(row, index) }} aria-hidden />
+          {row.label}
         </li>
       ))}
     </ul>
@@ -105,13 +117,13 @@ export function ColumnChart({ title, data, series, unit, stacked = false }: Char
             isAnimationActive={false}
             content={<ChartTooltip series={series} unit={unit} />}
           />
-          {series.map(({ key, label }, index) => (
+          {series.map((row, index) => (
             <Bar
-              key={key}
-              dataKey={key}
-              name={label}
+              key={row.key}
+              dataKey={row.key}
+              name={row.label}
               stackId={stacked ? "stack" : undefined}
-              fill={COLORS[index]}
+              fill={colorOf(row, index)}
               maxBarSize={24}
               radius={!stacked || index === series.length - 1 ? [4, 4, 0, 0] : 0}
               // 積み上げた部分の境目に、背景色のすき間を空ける
@@ -153,6 +165,84 @@ export function TrendChart({ title, data, series, unit }: ChartProps) {
             />
           ))}
         </AreaChart>
+      </ResponsiveContainer>
+    </figure>
+  );
+}
+
+type LevelChartProps = Omit<ChartProps, "unit"> & {
+  /** 測定値の単位など */
+  unit: string;
+  /** 規格の上限や目標。横線で示す */
+  limits?: { value: number; label: string }[];
+  /** 割合のように、0 を基準に比べる値で指定する */
+  fromZero?: boolean;
+};
+
+/** low から high までを、切りのよい間隔で区切る */
+function niceTicks(low: number, high: number): number[] {
+  if (!(high > low)) return [low, low + 1];
+  const rough = (high - low) / 4;
+  const unit = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 2.5, 5, 10].map((value) => value * unit).find((value) => value >= rough * 0.999)!;
+  const [first, last] = [Math.floor(low / step + 0.001), Math.ceil(high / step - 0.001)];
+  return Array.from({ length: last - first + 1 }, (_, index) => Number(((first + index) * step).toPrecision(8)));
+}
+
+/** 率や測定値のように、高さを読み取る値の推移 */
+export function LevelChart({ title, data, series, unit, limits = [], fromZero = false }: LevelChartProps) {
+  const values = [
+    ...data.flatMap((point) => series.map(({ key }) => point[key]).filter((value) => typeof value === "number")),
+    ...limits.map((limit) => limit.value),
+  ];
+  const [low, high] = [Math.min(...values), Math.max(...values)];
+  const margin = (high - low || Math.abs(high) || 1) * 0.15;
+  const ticks = values.length === 0 ? [0, 1] : fromZero ? niceTicks(0, high) : niceTicks(low - margin, high + margin);
+  return (
+    <figure aria-label={title}>
+      <Legend series={series} />
+      <ResponsiveContainer width="100%" height={HEIGHT}>
+        {/* 線の上に規格や目標の名前を書くため、上を空ける */}
+        <LineChart data={data} margin={{ top: limits.length > 0 ? 20 : 8, right: 12, bottom: 0, left: 0 }}>
+          <CartesianGrid vertical={false} stroke="var(--border)" />
+          <XAxis dataKey="label" tickLine={false} axisLine={false} tick={axisText} tickMargin={6} interval="equidistantPreserveEnd" />
+          <YAxis
+            tickLine={false}
+            axisLine={false}
+            tick={axisText}
+            width={60}
+            domain={[ticks[0]!, ticks.at(-1)!]}
+            ticks={ticks}
+            tickFormatter={(value: number) => decimals.format(value)}
+          />
+          {limits.map((limit) => (
+            <ReferenceLine
+              key={limit.label}
+              y={limit.value}
+              stroke="var(--muted-foreground)"
+              strokeDasharray="4 4"
+              label={{ value: limit.label, position: "insideBottomRight", ...axisText }}
+            />
+          ))}
+          <Tooltip
+            cursor={{ stroke: "var(--input)" }}
+            isAnimationActive={false}
+            content={<ChartTooltip series={series} unit={unit} />}
+          />
+          {series.map(({ key, label }, index) => (
+            <Line
+              key={key}
+              dataKey={key}
+              name={label}
+              type="linear"
+              stroke={COLORS[index]}
+              strokeWidth={2}
+              dot={{ r: 4, fill: COLORS[index], stroke: "var(--card)", strokeWidth: 2 }}
+              activeDot={{ r: 5, stroke: "var(--card)", strokeWidth: 2 }}
+              isAnimationActive={false}
+            />
+          ))}
+        </LineChart>
       </ResponsiveContainer>
     </figure>
   );

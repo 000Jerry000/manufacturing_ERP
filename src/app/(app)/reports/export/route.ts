@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { REPORTS, type ReportTableDefinition } from "@/features/reports/definition";
 import { periodParams, rangeOf } from "@/features/reports/period";
-import { REPORTS, REPORT_TABLES, type ReportTableDefinition, type ReportTableKey } from "@/features/reports/tables";
+import { REPORT_TABLES, type ReportTableKey } from "@/features/reports/tables";
 import { getCompanySetting } from "@/features/settings/service";
 import { searchParamsOf } from "@/lib/list-params";
 import { authorizedRoute } from "@/server/authorized";
@@ -8,7 +9,10 @@ import { exportTable } from "@/server/table-export";
 
 const tableKey = z.enum(Object.keys(REPORT_TABLES) as [ReportTableKey, ...ReportTableKey[]]);
 
-export const GET = authorizedRoute(["reports.view", "sales.view"], async (context, request) => {
+/** どの表を出力できるかは、表ごとの分析の権限(REPORTS)で決まる */
+const PERMISSIONS = ["reports.view", "sales.view", "costs.view", "attendance.view", "inspections.view"] as const;
+
+export const GET = authorizedRoute([...PERMISSIONS], async (context, request) => {
   const params = searchParamsOf(request);
   const key = tableKey.safeParse(params.table);
   if (!key.success) return new Response("対象の表が見つかりません", { status: 404 });

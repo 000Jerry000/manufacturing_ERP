@@ -69,7 +69,7 @@ describe("製造から完成まで", () => {
           breakMinutes: "10",
           goodQuantity: "",
           defectQuantity: "",
-          defectType: "NONE",
+          defectCategoryId: "",
           complete: "NO",
           notes: "",
           ...values,
@@ -273,7 +273,7 @@ describe("作業実績", () => {
       ...(await workSlot(plannerId, 30)),
       goodQuantity: "10",
       defectQuantity: "",
-      defectType: "NONE",
+      defectCategoryId: "",
       complete: "NO",
       notes: "",
     });
@@ -309,7 +309,7 @@ describe("作業実績", () => {
       breakMinutes: "0",
       goodQuantity: "",
       defectQuantity: "",
-      defectType: "NONE",
+      defectCategoryId: "",
       complete: "NO",
       notes: "",
     });
@@ -385,10 +385,11 @@ describe("品質検査", () => {
       warehouseId: "",
       inspectionDate: today,
       inspectorId: "01900000-0000-7000-8000-000000000000",
+      standardId: "",
       quantity: "1",
       notes: "",
       measurements: [
-        { name: "外径", lowerLimit: "1", upperLimit: "2", unit: "mm", measuredValue: "3", judgement: "PASS", notes: "" },
+        { standardItemId: "", name: "外径", lowerLimit: "1", upperLimit: "2", unit: "mm", measuredValue: "3", judgement: "PASS", notes: "" },
       ],
       defects: [],
     };

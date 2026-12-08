@@ -7,6 +7,7 @@ import type { CustomerFormValues } from "@/features/customers/schema";
 import type { EmployeeFormValues } from "@/features/employees/schema";
 import type { MaterialFormValues } from "@/features/materials/schema";
 import type { ProductFormValues } from "@/features/products/schema";
+import type { CreatePatternInput } from "@/features/schedules/schema";
 import type { SupplierFormValues } from "@/features/suppliers/schema";
 
 export const DEPARTMENTS = [
@@ -21,12 +22,23 @@ export const DEPARTMENTS = [
   "総務人事部",
 ] as const;
 
+type PatternSeed = Pick<CreatePatternInput, "code" | "name" | "startTime" | "endTime">;
+
+/** 会社の所定の勤務時間(8:30〜17:30)のほかに使う勤務。休憩は、どれも昼の 1 時間 */
+export const WORK_PATTERNS: PatternSeed[] = [
+  { code: "EARLY", name: "早番", startTime: "07:30", endTime: "16:30" },
+  { code: "LATE", name: "遅番", startTime: "10:30", endTime: "19:30" },
+  { code: "PART", name: "パート", startTime: "09:00", endTime: "15:00" },
+];
+
 type EmployeeSeed = Pick<EmployeeFormValues, "code" | "name" | "nameKana" | "position" | "hireDate"> & {
   department: (typeof DEPARTMENTS)[number];
   employmentType?: EmployeeFormValues["employmentType"];
   /** ログインできる社員。デモ用アカウントのメールアドレスと一致させる */
   account?: string;
   retirementDate?: string;
+  /** いつもの勤務パターン。省略すると、会社の所定の勤務時間になる */
+  workPattern?: string;
 };
 
 export const EMPLOYEES: EmployeeSeed[] = [
@@ -46,7 +58,7 @@ export const EMPLOYEES: EmployeeSeed[] = [
   { code: "E0014", name: "平野 亮", nameKana: "ヒラノ リョウ", department: "製造部", position: "マシニング担当", hireDate: "2013-04-01" },
   { code: "E0015", name: "グエン ヴァン ミン", nameKana: "グエン ヴァン ミン", department: "製造部", position: "マシニング担当", hireDate: "2021-10-01", employmentType: "CONTRACT" },
   { code: "E0016", name: "川端 千尋", nameKana: "カワバタ チヒロ", department: "製造部", position: "研削担当", hireDate: "2018-04-01" },
-  { code: "E0017", name: "西尾 和子", nameKana: "ニシオ カズコ", department: "製造部", position: "組立担当", hireDate: "2016-09-01", employmentType: "PART_TIME" },
+  { code: "E0017", name: "西尾 和子", nameKana: "ニシオ カズコ", department: "製造部", position: "組立担当", hireDate: "2016-09-01", employmentType: "PART_TIME", workPattern: "PART" },
   { code: "E0018", name: "藤代 慎也", nameKana: "フジシロ シンヤ", department: "品質保証部", position: "課長", hireDate: "2006-04-01" },
   { code: "E0019", name: "岸本 真央", nameKana: "キシモト マオ", department: "品質保証部", position: "検査担当", hireDate: "2020-04-01" },
   { code: "E0020", name: "戸田 隆", nameKana: "トダ タカシ", department: "物流部", position: "出荷担当", hireDate: "2023-06-01", employmentType: "TEMPORARY" },
