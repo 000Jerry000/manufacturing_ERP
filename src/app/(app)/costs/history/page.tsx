@@ -21,12 +21,13 @@ export default async function CostHistoryPage({ searchParams }: PageProps<"/cost
     <DataList
       title="原価の確定の記録"
       description="製造の完成か中止のときに確定した原価です。あとから単価を変えても、ここに記録した金額は変わりません。"
-      trail={[{ label: "生産管理" }, { label: "製造原価", href: "/costs" }]}
+      trail={[{ label: "製造原価", href: "/costs" }]}
       path="/costs/history"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.id}
+      rowName={(row) => row.productionOrder.number}
       rowClassName={(row) => (row.cancelledAt ? "text-muted-foreground" : undefined)}
       empty="条件に一致する記録はありません。検索条件を変えてお試しください。"
       filters={[
@@ -42,6 +43,17 @@ export default async function CostHistoryPage({ searchParams }: PageProps<"/cost
           sortKey: "number",
           value: ({ productionOrder }) => (
             <PrimaryLink href={`/costs/${productionOrder.id}`}>{productionOrder.number}</PrimaryLink>
+          ),
+        },
+        {
+          label: "状態",
+          value: (row) => (
+            <>
+              <StatusBadge tone={row.cancelledAt ? "neutral" : "success"}>{COST_HISTORY_STATES[costStateOf(row)]}</StatusBadge>
+              {row.cancelledAt && (
+                <span className="block text-xs text-muted-foreground">{formatDateTime(row.cancelledAt)}</span>
+              )}
+            </>
           ),
         },
         {
@@ -71,17 +83,6 @@ export default async function CostHistoryPage({ searchParams }: PageProps<"/cost
               </>
             );
           },
-        },
-        {
-          label: "状態",
-          value: (row) => (
-            <>
-              <StatusBadge tone={row.cancelledAt ? "neutral" : "success"}>{COST_HISTORY_STATES[costStateOf(row)]}</StatusBadge>
-              {row.cancelledAt && (
-                <span className="block text-xs text-muted-foreground">{formatDateTime(row.cancelledAt)}</span>
-              )}
-            </>
-          ),
         },
       ]}
     >

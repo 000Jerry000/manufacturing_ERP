@@ -13,14 +13,14 @@ type DetailCardProps = {
 export function DetailCard({ title, aside, items }: DetailCardProps) {
   return (
     <Card>
-      <CardHeader className="flex items-center justify-between">
+      <CardHeader className="flex items-center justify-between gap-3">
         <CardTitle>{title}</CardTitle>
         {aside}
       </CardHeader>
       <CardContent>
-        <dl className="divide-y text-sm">
+        <dl className="divide-y text-[13px] leading-5">
           {items.map(([label, value]) => (
-            <div key={label} className="grid grid-cols-[9rem_1fr] gap-2 py-2.5 first:pt-0 last:pb-0">
+            <div key={label} className="grid grid-cols-[8.5rem_1fr] gap-3 py-2 first:pt-0 last:pb-0 max-sm:grid-cols-[7rem_1fr]">
               <dt className="text-muted-foreground">{label}</dt>
               <dd className="min-w-0 break-words whitespace-pre-wrap tabular-nums">{value || "–"}</dd>
             </div>
@@ -43,7 +43,7 @@ export function RelatedLink({
 }) {
   if (!allowed) return children;
   return (
-    <Link href={href} className="text-primary hover:underline">
+    <Link href={href} className="text-link hover:underline">
       {children}
     </Link>
   );
@@ -66,12 +66,12 @@ export function RelatedCard({ title, emptyText, rows, aside }: RelatedCardProps)
       </CardHeader>
       <CardContent>
         {rows.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{emptyText}</p>
+          <p className="text-[13px] text-muted-foreground">{emptyText}</p>
         ) : (
-          <ul className="divide-y text-sm">
+          <ul className="divide-y text-[13px] leading-5">
             {rows.map((row) => (
-              <li key={row.id} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
-                <Link href={row.href} className="min-w-0 flex-1 truncate text-primary hover:underline">
+              <li key={row.id} className="flex items-center gap-3 py-2 first:pt-0 last:pb-0">
+                <Link href={row.href} className="min-w-0 flex-1 truncate text-link hover:underline">
                   <span className="mr-2 tabular-nums">{row.code}</span>
                   {row.name}
                 </Link>

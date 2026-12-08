@@ -56,7 +56,7 @@ export function WorkLogForm({ defaultValues, operation, returnTo, ...shared }: W
   return (
     <EntityForm
       onSubmit={onSubmit}
-      isSubmitting={formState.isSubmitting}
+      state={formState}
       submitLabel="実績を登録"
       cancelHref={returnTo}
     >
@@ -110,7 +110,7 @@ export function CorrectWorkForm({ log, unit, defaultValues, ...shared }: Correct
   });
 
   return (
-    <EntityForm onSubmit={onSubmit} isSubmitting={formState.isSubmitting} submitLabel="訂正を保存" cancelHref={back}>
+    <EntityForm onSubmit={onSubmit} state={formState} submitLabel="訂正を保存" cancelHref={back}>
       <WorkFields control={control as unknown as Control<SharedValues>} unit={unit} {...shared} />
       <FormSection title="訂正の理由">
         <TextareaField

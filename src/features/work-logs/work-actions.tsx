@@ -38,18 +38,20 @@ const resultFields = (unit: string, defects: { id: string; name: string }[]): Ac
   { name: "notes", label: "備考" },
 ];
 
-export function StartWorkButton({ operationId, label, hasStarted }: {
+export function StartWorkButton({ operationId, label, hasStarted, isReady = true }: {
   operationId: string;
   label: string;
   /** 作業を始めたことがある工程では、加工を初期値にする */
   hasStarted: boolean;
+  /** 前の工程を待っているものは、目立たせない */
+  isReady?: boolean;
 }) {
   return (
     <ActionButton
       action={startWorkAction}
       input={{ operationId }}
       size="sm"
-      variant="default"
+      variant={isReady ? "default" : "outline"}
       success="作業を始めました"
       dialog={{
         title: "作業を始める",
@@ -137,14 +139,14 @@ export async function CurrentWork({ log }: { log: WorkLogRow | null }) {
   return (
     <section
       aria-label="作業中"
-      className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#ecd29b] bg-[#fdf5e2] px-4 py-3"
+      className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning-border bg-warning-surface px-4 py-3"
     >
       <div>
-        <p className="text-xs font-bold text-[#805600]">
+        <p className="text-xs font-bold text-warning">
           作業中({WORK_TYPE_LABELS[log.workType]})
         </p>
         <p className="mt-0.5 font-medium">
-          <Link href={`/production-orders/${productionOrder.id}`} className="text-primary hover:underline">
+          <Link href={`/production-orders/${productionOrder.id}`} className="text-link hover:underline">
             {productionOrder.number}
           </Link>{" "}
           {productionOrder.item.name} / {process.name}

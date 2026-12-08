@@ -20,12 +20,12 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/invoice
     <DataList
       title="請求"
       description="締日までの売上をまとめた締め請求と、選んだ売上だけの都度請求です。"
-      trail={[{ label: "請求・入金" }]}
       path="/invoices"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.id}
+      rowName={(row) => `${row.number} ${row.customer.name}`}
       create={permissions.has("invoices.edit") && { href: "/invoices/closing", label: "締め処理" }}
       empty="条件に一致する請求はありません。検索条件を変えてお試しください。"
       filters={[
@@ -46,6 +46,7 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/invoice
           sortKey: "number",
           value: (row) => <PrimaryLink href={`/invoices/${row.id}`}>{row.number}</PrimaryLink>,
         },
+        { label: "状態", value: (row) => <InvoiceStatusBadge invoice={row} /> },
         { label: "得意先", value: (row) => row.customer.name },
         { label: "請求の種類", sortKey: "closingDate", value: billingLabel },
         { label: "請求日", value: (row) => formatDate(row.issueDate) },
@@ -57,16 +58,17 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/invoice
           align: "right",
           value: (row) => (row.cancelledAt ? "–" : formatYen(row.totalAmount.sub(row.paidAmount))),
         },
-        { label: "状態", value: (row) => <InvoiceStatusBadge invoice={row} /> },
       ]}
+      summary={
+        <ListTotals
+          items={[
+            ["請求額", formatYen(billed)],
+            ["未入金", formatYen(outstanding)],
+          ]}
+        />
+      }
     >
       <InvoiceNav current="/invoices" permissions={permissions} />
-      <ListTotals
-        items={[
-          ["請求額", formatYen(billed)],
-          ["未入金", formatYen(outstanding)],
-        ]}
-      />
     </DataList>
   );
 }

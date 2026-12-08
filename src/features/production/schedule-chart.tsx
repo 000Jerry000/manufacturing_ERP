@@ -19,7 +19,7 @@ const monthDay = (isoDate: string) => `${Number(isoDate.slice(5, 7))}/${Number(i
 /** 日付を横に並べた枠。日程、負荷、予定と実績の比較で使う */
 export function Timeline({ dates, calendar, today, label, children }: TimelineProps & { label: string; children: ReactNode }) {
   return (
-    <div className="overflow-x-auto rounded-lg border bg-card">
+    <div className="overflow-x-auto rounded-lg border bg-card shadow-panel">
       <div className="min-w-[58rem] text-xs [--label-width:11rem] sm:min-w-[64rem] sm:[--label-width:17rem]">
         <div className="sticky top-0 grid border-b bg-muted" style={gridStyle(dates)}>
           <div className="sticky left-0 z-10 border-r bg-muted px-3 py-2 font-medium">{label}</div>
@@ -47,10 +47,10 @@ export function Timeline({ dates, calendar, today, label, children }: TimelinePr
 }
 
 const BAR_COLORS = {
-  PLANNED: "border border-dashed border-[#5f83ad] bg-[#e3ecf6] text-[#1d3f66]",
-  RELEASED: "bg-[#3c6ea5] text-white",
-  IN_PROGRESS: "bg-[#1c3a66] text-white",
-  INSPECTION: "bg-[#1c3a66] text-white",
+  PLANNED: "border border-dashed border-chart-1/70 bg-info-surface text-info",
+  RELEASED: "bg-chart-1 text-white",
+  IN_PROGRESS: "bg-sidebar-accent text-white",
+  INSPECTION: "bg-sidebar-accent text-white",
 } as const;
 
 /** 計画と製造指示の日程。1 本の帯が 1 つの工程を表す */
@@ -75,7 +75,7 @@ export function ScheduleChart({ orders, ...timeline }: TimelineProps & { orders:
             <div key={order.id} className="relative grid border-b last:border-b-0" style={gridStyle(dates)}>
               <div className="sticky left-0 z-10 row-start-1 border-r bg-card px-3 py-2" style={{ gridColumn: 1 }}>
                 <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-                  <Link href={`/production-orders/${order.id}`} className="font-medium text-primary hover:underline">
+                  <Link href={`/production-orders/${order.id}`} className="font-medium text-link hover:underline">
                     {order.number}
                   </Link>
                   <ProductionStatusBadge status={order.status} />
@@ -115,9 +115,9 @@ export function ScheduleChart({ orders, ...timeline }: TimelineProps & { orders:
                     className={cn(
                       "row-start-1 mx-px self-center truncate rounded px-1 py-1.5 text-center text-[11px]",
                       isDone
-                        ? "bg-[#d5dbe3] text-[#4a5666]"
+                        ? "bg-neutral-border text-neutral"
                         : BAR_COLORS[order.status as keyof typeof BAR_COLORS],
-                      operation.isOutsourced && !isDone && "bg-[#8a6d1f] text-white",
+                      operation.isOutsourced && !isDone && "bg-warning text-white",
                     )}
                   >
                     {operation.process.name}
@@ -133,8 +133,8 @@ export function ScheduleChart({ orders, ...timeline }: TimelineProps & { orders:
           ["計画", BAR_COLORS.PLANNED],
           ["指示済", BAR_COLORS.RELEASED],
           ["製造中", BAR_COLORS.IN_PROGRESS],
-          ["外注", "bg-[#8a6d1f]"],
-          ["完了した工程", "bg-[#d5dbe3]"],
+          ["外注", "bg-warning"],
+          ["完了した工程", "bg-neutral-border"],
         ].map(([label, color]) => (
           <li key={label} className="flex items-center gap-1.5">
             <span className={cn("h-3 w-5 rounded", color)} aria-hidden />
@@ -171,9 +171,9 @@ export function LoadChart({ loads, ...timeline }: TimelineProps & { loads: Proce
                 className={cn(
                   "border-r py-2 text-center tabular-nums last:border-r-0",
                   !calendar.isWorking(date) && "bg-muted/70",
-                  percent > 0 && "bg-[#e3ecf6]",
-                  percent > 60 && "bg-[#b9cfe6]",
-                  percent > 100 && "bg-[#fcedec] font-bold text-[#9c221b]",
+                  percent > 0 && "bg-chart-1/12",
+                  percent > 60 && "bg-chart-1/30",
+                  percent > 100 && "bg-danger-surface font-bold text-danger",
                 )}
               >
                 {percent > 0 && percent}

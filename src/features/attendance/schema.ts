@@ -137,9 +137,17 @@ export const attendanceListSchema = monthParams.extend({
   q: listParams.text,
   department: listParams.id,
   status: listParams.choice(["ALL", ...statuses] as ["ALL", ...AttendanceMonthStatus[]], "ALL"),
+  sort: listParams.choice(["code", "worked", "overtime"], "code"),
+  dir: listParams.direction("asc"),
+  page: listParams.page,
+  size: listParams.size,
 });
 
-export type AttendanceListParams = z.output<typeof attendanceListSchema>;
+type AttendanceListParams = z.output<typeof attendanceListSchema>;
+
+/** 社員を絞り込む条件だけを渡すと、社員番号の順に返す */
+export type AttendanceFilter = Pick<AttendanceListParams, "month" | "q" | "department" | "status"> &
+  Partial<Pick<AttendanceListParams, "sort" | "dir">>;
 
 const day = listParams.date.transform((value) => value || businessToday());
 

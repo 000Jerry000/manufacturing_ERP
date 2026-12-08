@@ -55,7 +55,7 @@ export function Kanban({ open, completed, user, department }: KanbanProps) {
       >
         {completed.slice(0, COLUMN_LIMIT).map((order) => (
           <li key={order.id} className="rounded-md border bg-card p-3 text-sm">
-            <Link href={`/production-orders/${order.id}`} className="font-medium text-primary hover:underline">
+            <Link href={`/production-orders/${order.id}`} className="font-medium text-link hover:underline">
               {order.number}
             </Link>
             <p className="mt-1 truncate">{order.item.name}</p>
@@ -96,7 +96,7 @@ function Column({
         {children}
       </ul>
       {count > COLUMN_LIMIT && (
-        <Link href={href} className="mt-2 block px-1 text-sm text-primary hover:underline">
+        <Link href={href} className="mt-2 block px-1 text-sm text-link hover:underline">
           ほか{count - COLUMN_LIMIT}件を一覧で見る
         </Link>
       )}
@@ -110,7 +110,7 @@ function OrderCard({ order, user }: { order: KanbanOrder; user: CurrentUser }) {
   return (
     <li className="rounded-md border bg-card p-3 text-sm">
       <p className="flex flex-wrap items-center gap-1.5">
-        <Link href={`/production-orders/${order.id}`} className="font-medium text-primary hover:underline">
+        <Link href={`/production-orders/${order.id}`} className="font-medium text-link hover:underline">
           {order.number}
         </Link>
         <PriorityBadge priority={order.priority} />

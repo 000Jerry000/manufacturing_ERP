@@ -32,7 +32,6 @@ export default async function LedgerPage({ params, searchParams }: PageProps<"/i
         title={customer.name}
         description={`売掛金元帳(${formatPaymentTerms(customer)})`}
         trail={[
-          { label: "請求・入金" },
           { label: "請求", href: "/invoices" },
           { label: "売掛金", href: "/invoices/receivables" },
         ]}

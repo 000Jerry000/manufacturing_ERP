@@ -30,6 +30,7 @@ export const GET = authorizedRoute(REPORT_PERMISSIONS, async (context, request) 
     title: definition.title,
     columns,
     rows,
+    rowKey: null,
     total: totalCells(definition, columns, rows),
     conditions: reportConditions(range, definition.scope),
   });

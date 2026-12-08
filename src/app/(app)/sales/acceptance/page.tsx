@@ -24,10 +24,10 @@ export default async function AcceptancePage() {
   return (
     <>
       <PageHeader
-        title="売上"
+        title="検収待ち"
         description="検収基準の得意先に出荷し、検収の連絡を待っている分です。検収日を登録すると、売上に計上されます。"
-        trail={[{ label: "販売管理" }]}
-      />
+      trail={[{ label: "売上", href: "/sales" }]}
+        />
       <SalesNav current="/sales/acceptance" />
       <TableCard
         title={`検収待ち(${shipments.length}件、${formatYen(sum(shipments.map((row) => row.amount)))})`}
@@ -65,8 +65,8 @@ export default async function AcceptancePage() {
           },
           { label: "金額(税抜)", align: "right", value: (row) => formatYen(row.amount) },
           permissions.has("sales.edit") && {
-            label: "登録",
-            align: "right",
+            label: "操作",
+            align: "action",
             value: (row) => <AcceptShipmentButton shipment={row} size="sm" />,
           },
         ]}

@@ -31,7 +31,6 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/no
       <PageHeader
         title="通知"
         description="自分に届いた通知です。件名を選ぶと、関係する画面を開けます。"
-        trail={[]}
         actions={
           <>
             <Button variant="outline" asChild>
@@ -75,7 +74,7 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/no
           />
         </FilterField>
       </FilterBar>
-      <div className="rounded-b-lg border bg-card">
+      <div className="rounded-lg border bg-card shadow-panel">
         <DataTable
           rows={rows}
           rowKey={(row) => row.id}
@@ -94,7 +93,7 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/no
             { label: "内容", className: "min-w-64 whitespace-normal", value: (row) => row.body || "–" },
             {
               label: "操作",
-              align: "right",
+              align: "action",
               value: (row) =>
                 !row.readAt && (
                   <ActionButton

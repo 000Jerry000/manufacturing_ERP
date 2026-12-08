@@ -14,7 +14,7 @@ export default async function NewStocktakePage() {
     <>
       <PageHeader
         title="棚卸の開始"
-        trail={[{ label: "在庫管理" }, { label: "棚卸", href: "/stocktakes" }]}
+        trail={[{ label: "棚卸", href: "/stocktakes" }]}
       />
       <StocktakeForm
         warehouses={warehouses.map((row) => ({ value: row.id, label: row.name }))}

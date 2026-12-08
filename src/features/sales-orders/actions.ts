@@ -4,6 +4,7 @@ import { salesOrderSchema, updateSalesOrderSchema } from "@/features/sales-order
 import * as service from "@/features/sales-orders/service";
 import { reasonInput, versionedId } from "@/lib/fields";
 import { authorizedMutation } from "@/server/authorized";
+import { bulk } from "@/server/bulk";
 
 const permission = "salesOrders.edit";
 
@@ -50,6 +51,8 @@ export const approveSalesOrderAction = authorizedMutation({
   schema: versionedId,
   handler: service.approveSalesOrder,
 });
+
+export const approveSalesOrdersAction = authorizedMutation(bulk("salesOrders.approve", service.approveSalesOrder));
 
 export const rejectSalesOrderAction = authorizedMutation({
   permission: "salesOrders.approve",

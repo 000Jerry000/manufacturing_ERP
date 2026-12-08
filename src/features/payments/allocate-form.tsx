@@ -34,7 +34,7 @@ export function AllocateForm({ id, version, unapplied, invoices }: AllocateFormP
   return (
     <EntityForm
       onSubmit={onSubmit}
-      isSubmitting={formState.isSubmitting}
+      state={formState}
       submitLabel="消込を登録"
       cancelHref={`/payments/${id}`}
       className="max-w-6xl"

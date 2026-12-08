@@ -18,7 +18,6 @@ export default async function ProductCategoriesPage() {
     <CategoryPage
       title="製品の区分"
       description="製品の登録で選ぶ区分です。製品の一覧の絞り込みと、区分ごとの売上や在庫の集計に使います。"
-      trail={[{ label: "マスタ管理" }]}
       path="/product-categories"
       rows={await listProductCategoryUsage()}
       usages={[

@@ -1,3 +1,4 @@
+import { Send } from "lucide-react";
 import type { Metadata } from "next";
 import { DataList, PrimaryLink } from "@/components/common/data-list";
 import { RelatedLink } from "@/components/common/detail-card";
@@ -5,6 +6,7 @@ import { Quantity } from "@/components/common/quantity";
 import { ProgressBar } from "@/components/common/progress-bar";
 import { loadCalendar } from "@/features/calendar/service";
 import { listDepartments } from "@/features/departments/service";
+import { releaseProductionOrdersAction } from "@/features/production/actions";
 import { assessDelay, toSteps } from "@/features/production/delay";
 import { DelayBadge, PriorityBadge, ProductionStatusBadge } from "@/features/production/production-status";
 import { listProductionOrders } from "@/features/production/queries";
@@ -31,12 +33,21 @@ export default async function ProductionOrdersPage({ searchParams }: PageProps<"
     <DataList
       title="製造指示"
       description="生産計画から発行した製造指示の、進み具合と予定を確認します。"
-      trail={[{ label: "生産管理" }]}
       path="/production-orders"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.id}
+      rowName={(row) => `${row.number} ${row.item.name}`}
+      bulkActions={[
+        permissions.has("productionOrders.approve") && {
+          label: "発行",
+          icon: <Send />,
+          action: releaseProductionOrdersAction,
+          description: "製造指示を発行し、材料の出庫と作業を始められるようにします。担当者に通知します。",
+          target: ({ id, version, status }) => (status === "PLANNED" ? { id, version } : null),
+        },
+      ]}
       empty="条件に一致する製造指示はありません。検索条件を変えてお試しください。"
       filters={[
         { type: "text", name: "q", label: "製造番号・製品・受注番号・得意先" },
@@ -77,6 +88,7 @@ export default async function ProductionOrdersPage({ searchParams }: PageProps<"
             </span>
           ),
         },
+        { label: "状態", value: (row) => <ProductionStatusBadge status={row.status} /> },
         {
           label: "製品・受注",
           value: (row) => (
@@ -143,7 +155,6 @@ export default async function ProductionOrdersPage({ searchParams }: PageProps<"
             );
           },
         },
-        { label: "状態", value: (row) => <ProductionStatusBadge status={row.status} /> },
       ]}
     />
   );

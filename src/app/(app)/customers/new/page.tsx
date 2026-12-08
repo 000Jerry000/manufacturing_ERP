@@ -11,7 +11,7 @@ export default async function NewCustomerPage() {
     <>
       <PageHeader
         title="得意先の登録"
-        trail={[{ label: "マスタ管理" }, { label: "得意先", href: "/customers" }]}
+        trail={[{ label: "得意先", href: "/customers" }]}
       />
       <CustomerForm
         defaultValues={{

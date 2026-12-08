@@ -29,7 +29,7 @@ export default async function NewInspectionStandardPage({ searchParams }: PagePr
     <>
       <PageHeader
         title="検査基準の登録"
-        trail={[{ label: "品質管理" }, { label: "検査基準", href: "/inspection-standards" }]}
+        trail={[{ label: "検査基準", href: "/inspection-standards" }]}
       />
       <StandardForm
         item={item}

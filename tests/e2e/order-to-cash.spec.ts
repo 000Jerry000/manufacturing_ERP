@@ -89,13 +89,13 @@ test("受注から出荷、検収、請求、入金まで", async ({ page }) => 
   // 振込手数料 440 円を差し引いた入金で、請求の全額を消し込む
   await page.goto(invoiceUrl);
   await page.getByRole("link", { name: "入金を登録" }).click();
-  await expect(page.getByLabel("入金額")).toHaveValue("49500");
+  await expect(page.getByLabel("入金額")).toHaveValue("49,500");
   await page.getByLabel("入金額").fill("49,060");
   await page.getByRole("button", { name: "入金を登録" }).click();
   await expect(page.getByText("消込額の合計が、入金額と振込手数料の合計を超えています")).toBeVisible();
   await page.getByLabel("振込手数料").fill("440");
   await page.getByRole("button", { name: "期限の早い請求から充てる" }).click();
-  await expect(page.getByLabel(`${invoiceNumber}の消込額`)).toHaveValue("49500");
+  await expect(page.getByLabel(`${invoiceNumber}の消込額`)).toHaveValue("49,500");
   await page.getByRole("button", { name: "入金を登録" }).click();
   await expect(page.getByRole("heading", { level: 1, name: /^RC/ })).toBeVisible();
   await expect(page.getByText("消込済", { exact: true })).toBeVisible();

@@ -6,9 +6,10 @@ import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { CellInput } from "@/components/common/cell-input";
 import { EntityForm, FormSection, SelectField, TextField, TextareaField } from "@/components/common/form-controls";
+import { FormBody, FormCell, FormHead, FormRow, FormTable } from "@/components/common/form-table";
 import { Quantity } from "@/components/common/quantity";
 import { UnitPrice } from "@/components/common/unit-price";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableHead } from "@/components/ui/table";
 import { createSalesReturnAction } from "@/features/sales/actions";
 import { SCRAP, type SalesReturnFormValues, salesReturnSchema } from "@/features/sales/schema";
 import { applyActionErrors } from "@/lib/form-errors";
@@ -46,7 +47,7 @@ export function ReturnForm({ defaultValues, lines, warehouses }: ReturnFormProps
   return (
     <EntityForm
       onSubmit={onSubmit}
-      isSubmitting={formState.isSubmitting}
+      state={formState}
       submitLabel="返品を登録"
       cancelHref={`/sales/${defaultValues.originalId}`}
       className="max-w-6xl"
@@ -66,41 +67,39 @@ export function ReturnForm({ defaultValues, lines, warehouses }: ReturnFormProps
         />
       </FormSection>
       <section className="border-b">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="min-w-48">製品</TableHead>
-              <TableHead className="text-right">単価</TableHead>
-              <TableHead className="text-right">売上の数</TableHead>
-              <TableHead className="text-right">返品できる数</TableHead>
-              <TableHead className="w-36 min-w-36">返品数</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
+        <FormTable>
+          <FormHead>
+            <TableHead className="min-w-48">製品</TableHead>
+            <TableHead className="text-right">単価</TableHead>
+            <TableHead className="text-right">売上の数</TableHead>
+            <TableHead className="text-right">返品できる数</TableHead>
+            <TableHead className="w-36 min-w-36">返品数</TableHead>
+          </FormHead>
+          <FormBody>
             {lines.map((line, index) => (
-              <TableRow key={line.id} className="hover:bg-transparent">
-                <TableCell className="pt-3.5 align-top whitespace-normal">
+              <FormRow key={line.id}>
+                <FormCell span="main" className="pt-3.5 whitespace-normal">
                   {line.name}
                   {line.specification && (
                     <span className="block text-xs text-muted-foreground">{line.specification}</span>
                   )}
-                </TableCell>
-                <TableCell className="pt-3.5 text-right align-top tabular-nums">
+                </FormCell>
+                <FormCell label="単価" className="pt-3.5 text-right tabular-nums">
                   <UnitPrice line={line} />
-                </TableCell>
-                <TableCell className="pt-3.5 text-right align-top">
+                </FormCell>
+                <FormCell label="売上の数" className="pt-3.5 text-right">
                   <Quantity value={line.sold} unit={line.unit} />
-                </TableCell>
-                <TableCell className="pt-3.5 text-right align-top">
+                </FormCell>
+                <FormCell label="返品できる数" className="pt-3.5 text-right">
                   <Quantity value={line.returnable} unit={line.unit} />
-                </TableCell>
-                <TableCell className="align-top">
+                </FormCell>
+                <FormCell label="返品数">
                   <CellInput control={control} name={`lines.${index}.quantity`} label={`${line.name}の返品数`} numeric />
-                </TableCell>
-              </TableRow>
+                </FormCell>
+              </FormRow>
             ))}
-          </TableBody>
-        </Table>
+          </FormBody>
+        </FormTable>
         {listError && (
           <p role="alert" className="border-t px-6 py-3 text-xs text-destructive">
             {listError}

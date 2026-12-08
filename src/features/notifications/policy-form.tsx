@@ -1,9 +1,9 @@
 "use client";
 
-import { Loader2 } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { SaveBar } from "@/components/common/form-controls";
+import { Panel } from "@/components/common/panel";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { saveNotificationPoliciesAction } from "@/features/notifications/actions";
 import { NOTIFICATION_CATEGORIES } from "@/features/notifications/schema";
@@ -36,12 +36,12 @@ export function PolicyForm({ policies, canEdit }: { policies: Policy[]; canEdit:
     });
 
   return (
-    <div className="max-w-4xl rounded-lg border bg-card">
+    <Panel className="max-w-4xl">
       <ul className="divide-y">
         {rows.map((row, index) => {
           const { label, description } = NOTIFICATION_CATEGORIES[row.category];
           return (
-            <li key={row.category} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-6 py-3 text-sm">
+            <li key={row.category} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-sm sm:px-6">
               <span className="min-w-56 flex-1">
                 <span className="block font-medium">{label}</span>
                 <span className="block text-xs text-muted-foreground">{description}</span>
@@ -54,7 +54,7 @@ export function PolicyForm({ policies, canEdit }: { policies: Policy[]; canEdit:
                   setRows(rows.map((item, at) => (at === index ? { ...item, isEnabled, isRequired } : item)));
                 }}
               >
-                <SelectTrigger className="w-72" aria-label={`${label}の通知`}>
+                <SelectTrigger className="w-72 max-sm:w-full" aria-label={`${label}の通知`}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -70,16 +70,8 @@ export function PolicyForm({ policies, canEdit }: { policies: Policy[]; canEdit:
         })}
       </ul>
       {canEdit && (
-        <div className="flex justify-end gap-2 border-t bg-muted/40 px-6 py-3">
-          <Button variant="outline" disabled={!isDirty || isPending} onClick={() => setRows(policies)}>
-            元に戻す
-          </Button>
-          <Button disabled={!isDirty || isPending} onClick={save}>
-            {isPending && <Loader2 className="animate-spin" />}
-            変更を保存
-          </Button>
-        </div>
+        <SaveBar isDirty={isDirty} isPending={isPending} onReset={() => setRows(policies)} onSave={save} />
       )}
-    </div>
+    </Panel>
   );
 }

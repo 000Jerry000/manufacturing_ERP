@@ -6,10 +6,11 @@ import { type Control, useController, useForm, useWatch } from "react-hook-form"
 import { toast } from "sonner";
 import { CellInput } from "@/components/common/cell-input";
 import { EntityForm, FormSection, TextField } from "@/components/common/form-controls";
+import { FormBody, FormCell, FormHead, FormRow, FormTable } from "@/components/common/form-table";
 import { CellError } from "@/components/common/lines-editor";
 import { Quantity } from "@/components/common/quantity";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableHead } from "@/components/ui/table";
 import { moveMaterialsAction } from "@/features/production/actions";
 import { type MaterialMovementFormValues, materialMovementSchema } from "@/features/production/material-schema";
 import { applyActionErrors } from "@/lib/form-errors";
@@ -50,7 +51,7 @@ export function MaterialForm({ defaultValues, materials }: MaterialFormProps) {
   return (
     <EntityForm
       onSubmit={onSubmit}
-      isSubmitting={formState.isSubmitting}
+      state={formState}
       submitLabel={isIssue ? "出庫を登録" : "戻しを登録"}
       cancelHref={back}
       className="max-w-6xl"
@@ -59,39 +60,39 @@ export function MaterialForm({ defaultValues, materials }: MaterialFormProps) {
         <TextField control={control} name="movedOn" label="日付" required type="date" />
       </FormSection>
       <section className="border-b">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="min-w-36 sm:min-w-56">部材</TableHead>
-              <TableHead className="text-right">必要数</TableHead>
-              <TableHead className="text-right">出庫済</TableHead>
-              <TableHead className="min-w-52">{isIssue ? "出庫元の倉庫" : "戻し先の倉庫"}</TableHead>
-              <TableHead className="w-44 min-w-44">{isIssue ? "出庫する数" : "戻す数"}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
+        <FormTable>
+          <FormHead>
+            <TableHead className="min-w-36 sm:min-w-56">部材</TableHead>
+            <TableHead className="text-right">必要数</TableHead>
+            <TableHead className="text-right">出庫済</TableHead>
+            <TableHead className="min-w-52">{isIssue ? "出庫元の倉庫" : "戻し先の倉庫"}</TableHead>
+            <TableHead className="w-44 min-w-44">{isIssue ? "出庫する数" : "戻す数"}</TableHead>
+          </FormHead>
+          <FormBody>
             {materials.map((material, index) => (
-              <TableRow key={material.id} className="hover:bg-transparent">
-                <TableCell className="pt-3.5 align-top whitespace-normal">
+              <FormRow key={material.id}>
+                <FormCell span="main" className="pt-3.5 whitespace-normal">
                   <span className="mr-2 tabular-nums">{material.code}</span>
                   {material.name}
-                </TableCell>
-                <TableCell className="pt-3.5 text-right align-top">
+                </FormCell>
+                <FormCell label="必要数" className="pt-3.5 text-right">
                   <Quantity value={material.required} unit={material.unit} />
-                </TableCell>
-                <TableCell className="pt-3.5 text-right align-top">
+                </FormCell>
+                <FormCell label="出庫済" className="pt-3.5 text-right">
                   <Quantity value={material.issued} unit={material.unit} />
-                </TableCell>
+                </FormCell>
                 <MaterialCells
                   control={control as unknown as Control<MaterialLines>}
                   index={index}
                   material={material}
                   quantityLabel={isIssue ? "出庫数" : "戻す数"}
+                  warehouseHead={isIssue ? "出庫元の倉庫" : "戻し先の倉庫"}
+                  quantityHead={isIssue ? "出庫する数" : "戻す数"}
                 />
-              </TableRow>
+              </FormRow>
             ))}
-          </TableBody>
-        </Table>
+          </FormBody>
+        </FormTable>
         <div className="border-t px-6 py-3 text-sm text-muted-foreground">
           {isIssue
             ? "予定より多く使うときは、必要数を超えて出庫できます。今回使わない部材は、数を空欄にしてください。"
@@ -116,11 +117,16 @@ export function MaterialCells({
   index,
   material,
   quantityLabel,
+  warehouseHead,
+  quantityHead,
 }: {
   control: Control<MaterialLines>;
   index: number;
   material: MovableMaterial;
   quantityLabel: string;
+  /** 表の見出しと同じ項目名 */
+  warehouseHead: string;
+  quantityHead: string;
 }) {
   const {
     field: { ref, value, onChange },
@@ -128,7 +134,7 @@ export function MaterialCells({
   } = useController({ control, name: `lines.${index}.warehouseId` });
   return (
     <>
-      <TableCell className="align-top">
+      <FormCell label={warehouseHead}>
         <Select value={value} onValueChange={onChange}>
           <SelectTrigger ref={ref} aria-label={`${material.name}の倉庫`} className="w-full">
             <SelectValue placeholder="選択してください" />
@@ -142,8 +148,8 @@ export function MaterialCells({
           </SelectContent>
         </Select>
         <CellError message={fieldState.error?.message} />
-      </TableCell>
-      <TableCell className="align-top">
+      </FormCell>
+      <FormCell label={quantityHead}>
         <span className="flex gap-1.5">
           <span className="flex-1">
             <CellInput
@@ -155,7 +161,7 @@ export function MaterialCells({
           </span>
           <span className="w-6 shrink-0 pt-2.5 text-xs text-muted-foreground">{material.unit}</span>
         </span>
-      </TableCell>
+      </FormCell>
     </>
   );
 }

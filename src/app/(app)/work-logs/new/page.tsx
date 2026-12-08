@@ -27,7 +27,7 @@ export default async function NewWorkLogPage({ searchParams }: PageProps<"/work-
       <PageHeader
         title="作業実績の入力"
         description="終わった作業を、あとから入力します。作業の開始と終了を画面で記録する場合は、工程管理の「開始」を使います。"
-        trail={[{ label: "生産管理" }, { label: "作業実績", href: "/work-logs" }]}
+        trail={[{ label: "作業実績", href: "/work-logs" }]}
       />
       {!employee && !canChooseEmployee ? (
         <Notice tone="warning">

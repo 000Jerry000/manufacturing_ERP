@@ -14,5 +14,6 @@ export const GET = authorizedRoute("purchaseRequests.view", async (context, requ
     title: "手配の提案",
     columns: suggestionColumns(showPrice),
     rows: await listSuggestions(params),
+    rowKey: null,
   });
 });

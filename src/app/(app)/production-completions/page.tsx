@@ -35,12 +35,12 @@ export default async function ProductionCompletionsPage({ searchParams }: PagePr
           ? "全工程が終わった製造指示です。最終検査の合格を確かめて完成を登録すると、部材の消費と完成品の入庫を行います。"
           : "完成した製造指示の、完成数と実績です。"
       }
-      trail={[{ label: "生産管理" }]}
       path="/production-completions"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.id}
+      rowName={(row) => row.number}
       empty={
         isWaiting
           ? "完成を待つ製造指示はありません。全工程が完了すると、ここに表示されます。"
@@ -156,6 +156,7 @@ export default async function ProductionCompletionsPage({ searchParams }: PagePr
         isWaiting &&
           (permissions.has("inspections.edit") || permissions.has("inspections.approve")) && {
             label: "操作",
+            align: "action",
             value: (row) =>
               row.inspection ? (
                 canApproveInspection(row.inspection, user) && (

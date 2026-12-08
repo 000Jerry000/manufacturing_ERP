@@ -12,7 +12,6 @@ import { SectionCard } from "@/components/common/section-card";
 import { StatusBadge } from "@/components/common/status-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { TableCell, TableRow } from "@/components/ui/table";
 import { BomTree } from "@/features/boms/bom-tree";
 import { shortageOf } from "@/features/boms/columns";
 import { materialCostOf } from "@/features/boms/explosion";
@@ -42,7 +41,7 @@ export default async function BomDetailPage({ params, searchParams }: PageProps<
       <PageHeader
         title={item.name}
         description={`${item.code}${drawingNumber && ` / 図番 ${drawingNumber}`} の部品構成`}
-        trail={[{ label: "マスタ管理" }, { label: "部品構成", href: "/boms" }]}
+        trail={[{ label: "部品構成", href: "/boms" }]}
         actions={
           <>
             <Button variant="outline" asChild>
@@ -59,7 +58,7 @@ export default async function BomDetailPage({ params, searchParams }: PageProps<
           </>
         }
       />
-      <div className="space-y-5">
+      <div className="space-y-4">
         <VersionTable productId={item.id} versions={versions} shownId={root?.id ?? null} canEdit={canEdit} />
         {versions.length > 0 && (
           <SectionCard
@@ -93,8 +92,8 @@ export default async function BomDetailPage({ params, searchParams }: PageProps<
         )}
         {root && (
           <>
-            <section className="overflow-hidden rounded-lg border bg-card">
-              <h2 className="px-4 py-3 text-base font-medium">構成の木({amount})</h2>
+            <section className="overflow-hidden rounded-lg border bg-card shadow-panel">
+              <h2 className="px-4 py-3 text-[15px] leading-snug font-bold">構成の木({amount})</h2>
               <BomTree
                 root={{ ...item, quantity: condition.quantity, revision: root.revision }}
                 nodes={tree}
@@ -108,7 +107,7 @@ export default async function BomDetailPage({ params, searchParams }: PageProps<
               title={`必要な材料と半製品の合計(${amount})`}
               aside={
                 <span className="flex flex-wrap gap-2">
-                  <ExportButtons path={`/boms/${item.id}/export`} params={condition} />
+                  <ExportButtons size="sm" path={`/boms/${item.id}/export`} params={condition} />
                 </span>
               }
               rows={totals}
@@ -163,16 +162,7 @@ export default async function BomDetailPage({ params, searchParams }: PageProps<
                   value: (row) => (row.component.type === "MATERIAL" ? formatYen(materialCostOf([row])) : "–"),
                 },
               ]}
-              footer={
-                showCost && (
-                  <TableRow>
-                    <TableCell colSpan={7} className="text-right">
-                      材料費の合計
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">{formatYen(materialCostOf(totals))}</TableCell>
-                  </TableRow>
-                )
-              }
+              totals={showCost && [{ label: "材料費の合計", value: formatYen(materialCostOf(totals)), isStrong: true }]}
             />
           </>
         )}

@@ -7,10 +7,10 @@ type SectionCardProps = { title: string; description?: string; aside?: ReactNode
 export function SectionCard({ title, description, aside, children }: SectionCardProps) {
   return (
     <Card className="min-w-0">
-      <CardHeader className="flex items-start justify-between gap-3">
-        <div>
+      <CardHeader className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+        <div className="min-w-0">
           <CardTitle>{title}</CardTitle>
-          {description && <p className="mt-1 text-xs text-muted-foreground">{description}</p>}
+          {description && <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>}
         </div>
         {aside}
       </CardHeader>

@@ -14,11 +14,12 @@ import {
   TextField,
   TextareaField,
 } from "@/components/common/form-controls";
+import { FormBody, FormCell, FormHead, FormRow, FormTable } from "@/components/common/form-table";
 import { CellError } from "@/components/common/lines-editor";
 import { StatusBadge } from "@/components/common/status-badge";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableHead } from "@/components/ui/table";
 import { limitsText } from "@/features/inspection-standards/columns";
 import { createInspectionAction, updateInspectionAction } from "@/features/inspections/actions";
 import type { StandardNotice } from "@/features/inspections/form-values";
@@ -94,7 +95,7 @@ export function InspectionForm({
   return (
     <EntityForm
       onSubmit={onSubmit}
-      isSubmitting={formState.isSubmitting}
+      state={formState}
       submitLabel={editing ? "保存する" : "登録する"}
       cancelHref={cancelHref}
       className="max-w-6xl"
@@ -144,29 +145,27 @@ export function InspectionForm({
               : "規格と測定値を入力すると、自動で判定します。外観など数値で測らない項目は、規格を空欄にして判定を選びます。"}
           </p>
         </div>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="min-w-44">検査項目</TableHead>
-              <TableHead className="w-28 min-w-28">下限</TableHead>
-              <TableHead className="w-28 min-w-28">上限</TableHead>
-              <TableHead className="w-20 min-w-20">単位</TableHead>
-              <TableHead className="w-28 min-w-28">測定値</TableHead>
-              <TableHead className="w-32 min-w-32">判定</TableHead>
-              <TableHead className="min-w-36">備考</TableHead>
-              <TableHead className="w-12 min-w-12">
-                <span className="sr-only">行の操作</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
+        <FormTable>
+          <FormHead>
+            <TableHead className="min-w-44">検査項目</TableHead>
+            <TableHead className="w-28 min-w-28">下限</TableHead>
+            <TableHead className="w-28 min-w-28">上限</TableHead>
+            <TableHead className="w-20 min-w-20">単位</TableHead>
+            <TableHead className="w-28 min-w-28">測定値</TableHead>
+            <TableHead className="w-32 min-w-32">判定</TableHead>
+            <TableHead className="min-w-36">備考</TableHead>
+            <TableHead className="w-12 min-w-12">
+              <span className="sr-only">行の操作</span>
+            </TableHead>
+          </FormHead>
+          <FormBody>
             {measurements.fields.map((field, index) => {
               const item = standard?.items.find((row) => row.id === field.standardItemId);
               const hasLimit = field.lowerLimit !== "" || field.upperLimit !== "";
               return (
-                <TableRow key={field.id} className="hover:bg-transparent">
+                <FormRow key={field.id}>
                   {item ? (
-                    <TableCell colSpan={4} className="whitespace-normal">
+                    <FormCell span="main" colSpan={4} className="whitespace-normal">
                       <span className="font-medium">{field.name}</span>
                       {item.method && <span className="ml-2 text-xs text-muted-foreground">{item.method}</span>}
                       <span className="block text-sm text-muted-foreground">
@@ -181,50 +180,70 @@ export function InspectionForm({
                           .filter(Boolean)
                           .join(" / ")}
                       </span>
-                    </TableCell>
+                    </FormCell>
                   ) : (
                     <>
-                      <Cell control={control} name={`measurements.${index}.name`} label={`${index + 1}行目の検査項目`} />
+                      <Cell
+                        control={control}
+                        name={`measurements.${index}.name`}
+                        head="検査項目"
+                        wide
+                        label={`${index + 1}行目の検査項目`}
+                      />
                       <Cell
                         control={control}
                         name={`measurements.${index}.lowerLimit`}
+                        head="下限"
                         label={`${index + 1}行目の下限`}
                         numeric
                       />
                       <Cell
                         control={control}
                         name={`measurements.${index}.upperLimit`}
+                        head="上限"
                         label={`${index + 1}行目の上限`}
                         numeric
                       />
-                      <Cell control={control} name={`measurements.${index}.unit`} label={`${index + 1}行目の単位`} />
+                      <Cell
+                        control={control}
+                        name={`measurements.${index}.unit`}
+                        head="単位"
+                        label={`${index + 1}行目の単位`}
+                      />
                     </>
                   )}
                   {item && !hasLimit ? (
-                    <TableCell className="text-right text-muted-foreground">–</TableCell>
+                    <FormCell label="測定値" className="text-right text-muted-foreground">–</FormCell>
                   ) : (
                     <Cell
                       control={control}
                       name={`measurements.${index}.measuredValue`}
+                      head="測定値"
                       label={`${index + 1}行目の測定値`}
                       numeric
                     />
                   )}
                   <JudgementCell control={control} index={index} />
-                  <Cell control={control} name={`measurements.${index}.notes`} label={`${index + 1}行目の備考`} />
-                  <TableCell className="align-top">
+                  <Cell
+                    control={control}
+                    name={`measurements.${index}.notes`}
+                    head="備考"
+                    wide
+                    label={`${index + 1}行目の備考`}
+                  />
+                  <FormCell span="corner">
                     {!item && (
                       <RemoveButton
                         label={`検査項目の${index + 1}行目を削除`}
                         onClick={() => measurements.remove(index)}
                       />
                     )}
-                  </TableCell>
-                </TableRow>
+                  </FormCell>
+                </FormRow>
               );
             })}
-          </TableBody>
-        </Table>
+          </FormBody>
+        </FormTable>
         <div className="border-t p-4">
           <Button
             type="button"
@@ -248,37 +267,47 @@ export function InspectionForm({
           <p className="mt-1 text-sm text-muted-foreground">すべて合格の場合は、入力しません。</p>
         </div>
         {defects.fields.length > 0 && (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-44 min-w-44">不良の分類</TableHead>
-                <TableHead className="w-36 min-w-36">数量({unit})</TableHead>
-                <TableHead className="min-w-60">内容</TableHead>
-                <TableHead className="w-12 min-w-12">
-                  <span className="sr-only">行の操作</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
+          <FormTable>
+            <FormHead>
+              <TableHead className="w-44 min-w-44">不良の分類</TableHead>
+              <TableHead className="w-36 min-w-36">数量({unit})</TableHead>
+              <TableHead className="min-w-60">内容</TableHead>
+              <TableHead className="w-12 min-w-12">
+                <span className="sr-only">行の操作</span>
+              </TableHead>
+            </FormHead>
+            <FormBody>
               {defects.fields.map((field, index) => (
-                <TableRow key={field.id} className="hover:bg-transparent">
-                  <TableCell className="align-top">
+                <FormRow key={field.id}>
+                  <FormCell label="不良の分類">
                     <CellSelect
                       control={control}
                       name={`defects.${index}.defectCategoryId`}
                       label={`${index + 1}行目の不良の分類`}
                       options={categories.map((row) => ({ value: row.id, label: row.name }))}
                     />
-                  </TableCell>
-                  <Cell control={control} name={`defects.${index}.quantity`} label={`${index + 1}行目の不合格数`} numeric />
-                  <Cell control={control} name={`defects.${index}.notes`} label={`${index + 1}行目の不良の内容`} />
-                  <TableCell className="align-top">
+                  </FormCell>
+                  <Cell
+                    control={control}
+                    name={`defects.${index}.quantity`}
+                    head="数量"
+                    label={`${index + 1}行目の不合格数`}
+                    numeric
+                  />
+                  <Cell
+                    control={control}
+                    name={`defects.${index}.notes`}
+                    head="内容"
+                    wide
+                    label={`${index + 1}行目の不良の内容`}
+                  />
+                  <FormCell span="corner">
                     <RemoveButton label={`不合格の${index + 1}行目を削除`} onClick={() => defects.remove(index)} />
-                  </TableCell>
-                </TableRow>
+                  </FormCell>
+                </FormRow>
               ))}
-            </TableBody>
-          </Table>
+            </FormBody>
+          </FormTable>
         )}
         <div className="border-t p-4">
           <Button
@@ -332,7 +361,7 @@ function JudgementCell({ control, index }: { control: FormControl; index: number
   const hasLimit = line.lowerLimit !== "" || line.upperLimit !== "";
   const passed = judgeMeasurement({ ...values, judgement: line.judgement });
   return (
-    <TableCell className="align-top">
+    <FormCell label="判定">
       {hasLimit ? (
         <span className="inline-flex h-9 items-center">
           {values.measuredValue === null ? (
@@ -349,17 +378,17 @@ function JudgementCell({ control, index }: { control: FormControl; index: number
           options={optionsOf(JUDGEMENT_LABELS)}
         />
       )}
-    </TableCell>
+    </FormCell>
   );
 }
 
 type CellProps = { control: FormControl; name: FieldPath<InspectionFormValues>; label: string };
 
-function Cell(props: CellProps & { numeric?: boolean }) {
+function Cell({ head, wide = false, ...props }: CellProps & { numeric?: boolean; head: string; wide?: boolean }) {
   return (
-    <TableCell className="align-top">
+    <FormCell label={head} span={wide ? "wide" : "normal"}>
       <CellInput {...props} />
-    </TableCell>
+    </FormCell>
   );
 }
 

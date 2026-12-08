@@ -1,4 +1,5 @@
 import "server-only";
+import { z } from "zod";
 import { type AuditLogListParams, NO_ACTOR } from "@/features/audit-logs/schema";
 import { PAGE_REMAINS_AFTER_DELETE } from "@/features/audit-logs/targets";
 import type { Prisma } from "@/generated/prisma/client";
@@ -78,20 +79,21 @@ export async function listAuditActors() {
   return db.user.findMany({ orderBy: [{ name: "asc" }, { id: "asc" }], select: { id: true, name: true, email: true } });
 }
 
-export async function listAuditLogsForExport(params: AuditLogListParams) {
-  const total = await db.auditLog.count({ where: whereOf(params) });
+/** 一覧で選んだ行だけを出力するときは、条件に一致する件数が多くても出力できるように、ids で絞り込む */
+export async function listAuditLogsForExport(params: AuditLogListParams, ids?: readonly string[]) {
+  const where = { ...whereOf(params), ...(ids && { id: { in: ids.filter((id) => z.uuid().safeParse(id).success) } }) };
+  const total = await db.auditLog.count({ where });
   if (total > AUDIT_EXPORT_LIMIT) {
     const limit = formatCount(AUDIT_EXPORT_LIMIT);
     throw new BusinessError(`一度に出力できるのは${limit}件までです。期間などで絞り込んでください。`);
   }
-  return db.auditLog.findMany({
-    where: whereOf(params),
-    orderBy: orderOf(params),
-  });
+  return db.auditLog.findMany({ where, orderBy: orderOf(params) });
 }
 
+/** ホームに表示する最近の操作。件数の多い通常のログインとログアウトは除き、ログインの失敗は残す */
 export async function listRecentAuditLogs(limit: number) {
   return db.auditLog.findMany({
+    where: { action: { notIn: ["LOGIN", "LOGOUT"] } },
     orderBy: { occurredAt: "desc" },
     take: limit,
     select: { id: true, occurredAt: true, actorName: true, action: true, summary: true },

@@ -54,7 +54,7 @@ export default async function CustomerDetailPage({ params }: PageProps<"/custome
       <PageHeader
         title={customer.name}
         description={customer.nameKana}
-        trail={[{ label: "マスタ管理" }, { label: "得意先", href: "/customers" }]}
+        trail={[{ label: "得意先", href: "/customers" }]}
         actions={
           user.permissions.has("customers.edit") && (
             <MasterActions
@@ -70,8 +70,8 @@ export default async function CustomerDetailPage({ params }: PageProps<"/custome
           )
         }
       />
-      <div className="grid items-start gap-5 xl:grid-cols-2">
-        <div className="space-y-5">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
+        <div className="min-w-0 space-y-4">
           <DetailCard
             title="基本情報"
             aside={
@@ -139,7 +139,7 @@ export default async function CustomerDetailPage({ params }: PageProps<"/custome
             />
           )}
         </div>
-        <div className="space-y-5">
+        <div className="min-w-0 space-y-4">
           <DetailCard
             title="取引条件"
             items={[

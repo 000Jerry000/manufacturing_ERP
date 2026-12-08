@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Loader2 } from "lucide-react";
+import { CircleAlert, Loader2 } from "lucide-react";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
@@ -67,7 +67,7 @@ export function LoginForm({ demoAccounts }: { demoAccounts: { email: string; lab
     <form
       onSubmit={onSubmit}
       noValidate
-      className="space-y-5 rounded-lg border bg-card p-6 shadow-sm"
+      className="space-y-4 rounded-lg border bg-card p-6 shadow-panel"
     >
       {demoAccounts.length > 0 && (
         <Controller
@@ -114,7 +114,11 @@ export function LoginForm({ demoAccounts }: { demoAccounts: { email: string; lab
         />
       </FormField>
       {error && (
-        <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <p
+          role="alert"
+          className="flex items-start gap-2 rounded-md border border-danger-border bg-danger-surface px-3 py-2 text-[13px] leading-5 text-danger"
+        >
+          <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           {error}
         </p>
       )}

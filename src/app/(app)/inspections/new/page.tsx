@@ -50,7 +50,7 @@ export default async function NewInspectionPage({ searchParams }: PageProps<"/in
       <PageHeader
         title={`${INSPECTION_TYPE_LABELS[subject.type]}の登録`}
         description={subject.description}
-        trail={[{ label: "品質管理" }, { label: "品質検査", href: "/inspections" }]}
+        trail={[{ label: "品質検査", href: "/inspections" }]}
       />
       {!standard && (
         <Notice>
@@ -58,7 +58,7 @@ export default async function NewInspectionPage({ searchParams }: PageProps<"/in
           {previous.length > 0 && "前回の検査の項目を引き継いでいます。"}
           <Link
             href={`/inspection-standards/new?item=${itemId}&type=${type}${processId ? `&process=${processId}` : ""}`}
-            className="ml-1 text-primary hover:underline"
+            className="ml-1 text-link hover:underline"
           >
             検査基準を登録する
           </Link>

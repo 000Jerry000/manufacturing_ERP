@@ -18,7 +18,6 @@ export default async function MaterialCategoriesPage() {
     <CategoryPage
       title="材料の区分"
       description="材料の登録で選ぶ区分です。材料の一覧の絞り込みと、区分ごとの使用額や在庫の集計に使います。"
-      trail={[{ label: "マスタ管理" }]}
       path="/material-categories"
       rows={await listMaterialCategoryUsage()}
       usages={[

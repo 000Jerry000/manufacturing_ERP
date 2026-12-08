@@ -6,8 +6,9 @@ import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { CellInput } from "@/components/common/cell-input";
 import { EntityForm, FormSection, SelectField, TextField, TextareaField } from "@/components/common/form-controls";
+import { FormBody, FormCell, FormHead, FormRow, FormTable } from "@/components/common/form-table";
 import { Quantity } from "@/components/common/quantity";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableHead } from "@/components/ui/table";
 import { createPurchaseReturnAction } from "@/features/purchase-returns/actions";
 import {
   type PurchaseReturnFormValues,
@@ -52,7 +53,7 @@ export function PurchaseReturnForm({ defaultValues, lines, warehouses }: Purchas
   return (
     <EntityForm
       onSubmit={onSubmit}
-      isSubmitting={formState.isSubmitting}
+      state={formState}
       submitLabel="返品を登録"
       cancelHref={`/goods-receipts/${defaultValues.goodsReceiptId}`}
       className="max-w-6xl"
@@ -77,43 +78,41 @@ export function PurchaseReturnForm({ defaultValues, lines, warehouses }: Purchas
         />
       </FormSection>
       <section className="border-b">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="min-w-56">材料</TableHead>
-              <TableHead className="text-right">受入数</TableHead>
-              <TableHead className="text-right">返品できる数</TableHead>
-              <TableHead className="w-40 min-w-40">返品数</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
+        <FormTable>
+          <FormHead>
+            <TableHead className="min-w-56">材料</TableHead>
+            <TableHead className="text-right">受入数</TableHead>
+            <TableHead className="text-right">返品できる数</TableHead>
+            <TableHead className="w-40 min-w-40">返品数</TableHead>
+          </FormHead>
+          <FormBody>
             {lines.map((line, index) => (
-              <TableRow key={line.id} className="hover:bg-transparent">
-                <TableCell className="align-top whitespace-normal">
+              <FormRow key={line.id}>
+                <FormCell span="main" className="whitespace-normal">
                   <span className="mr-2 tabular-nums">{line.code}</span>
                   {line.name}
                   {line.specification && (
                     <span className="block text-xs text-muted-foreground">{line.specification}</span>
                   )}
-                </TableCell>
-                <TableCell className="pt-3.5 text-right align-top">
+                </FormCell>
+                <FormCell label="受入数" className="pt-3.5 text-right">
                   <Quantity value={line.accepted} unit={line.unit} />
-                </TableCell>
-                <TableCell className="pt-3.5 text-right align-top">
+                </FormCell>
+                <FormCell label="返品できる数" className="pt-3.5 text-right">
                   <Quantity value={line.returnable} unit={line.unit} />
-                </TableCell>
-                <TableCell className="align-top">
+                </FormCell>
+                <FormCell label="返品数">
                   <CellInput
                     control={control}
                     name={`lines.${index}.quantity`}
                     label={`${line.name}の返品数`}
                     numeric
                   />
-                </TableCell>
-              </TableRow>
+                </FormCell>
+              </FormRow>
             ))}
-          </TableBody>
-        </Table>
+          </FormBody>
+        </FormTable>
         <div className="border-t px-6 py-3 text-sm text-muted-foreground">
           返品しない明細は空欄にしてください。受入検査で不合格にした分は、既に在庫から除いているため含みません。
           {listError && (

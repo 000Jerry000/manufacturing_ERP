@@ -48,7 +48,7 @@ export function PaymentForm({ defaultValues, customer, invoices, cancelHref }: P
   return (
     <EntityForm
       onSubmit={onSubmit}
-      isSubmitting={formState.isSubmitting}
+      state={formState}
       submitLabel="入金を登録"
       cancelHref={cancelHref}
       className="max-w-6xl"

@@ -15,13 +15,13 @@ type Activity = {
 
 export function ActivityList({ activities }: { activities: Activity[] }) {
   if (activities.length === 0) {
-    return <p className="text-sm text-muted-foreground">操作の記録はありません。</p>;
+    return <p className="text-[13px] text-muted-foreground">操作の記録はありません。</p>;
   }
   return (
-    <ul className="divide-y">
+    <ul className="divide-y text-[13px] leading-5">
       {activities.map((activity) => (
-        <li key={activity.id} className="flex items-start gap-3 py-2.5 text-sm first:pt-0 last:pb-0">
-          <span className="w-28 shrink-0">
+        <li key={activity.id} className="flex items-start gap-3 py-2 first:pt-0 last:pb-0">
+          <span className="w-20 shrink-0">
             <ActionBadge action={activity.action} />
           </span>
           <span className="min-w-0 flex-1">

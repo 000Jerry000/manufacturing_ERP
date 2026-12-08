@@ -1,6 +1,6 @@
 import "server-only";
 import { type AttendanceTotals, dayTotals, isComplete, sumTotals } from "@/features/attendance/calc";
-import type { AttendanceListParams, CorrectionListParams, DailyListParams } from "@/features/attendance/schema";
+import type { AttendanceFilter, CorrectionListParams, DailyListParams } from "@/features/attendance/schema";
 import { isEmployedOn, loadScheduleRules, scheduleInclude } from "@/features/schedules/queries";
 import { type ScheduleRules, scheduledMinutes, schedulerOf } from "@/features/schedules/schedule";
 import type { Prisma } from "@/generated/prisma/client";
@@ -110,7 +110,7 @@ const employeeWhere = (params: EmployeeFilter, from: string, to: string): Prisma
 });
 
 /** その月に在籍した社員の勤怠を、社員番号の順に返す */
-export async function listMonthlyAttendance(params: AttendanceListParams): Promise<MonthlyAttendance[]> {
+export async function listMonthlyAttendance(params: AttendanceFilter): Promise<MonthlyAttendance[]> {
   const { from, to } = monthRange(params.month);
   const [employees, rules] = await Promise.all([
     db.employee.findMany({
@@ -120,9 +120,17 @@ export async function listMonthlyAttendance(params: AttendanceListParams): Promi
     }),
     loadRules(db),
   ]);
-  return employees
+  const rows = employees
     .map((employee) => summarize(employee, params.month, rules))
     .filter((row) => params.status === "ALL" || row.status === params.status);
+  // 集計した値は、データベースでは並べ替えられない
+  const { sort } = params;
+  if (sort === "worked" || sort === "overtime") {
+    const minutesOf = ({ totals }: MonthlyAttendance) =>
+      sort === "worked" ? totals.workedMinutes : totals.overtimeMinutes;
+    rows.sort((a, b) => minutesOf(a) - minutesOf(b));
+  }
+  return params.dir === "desc" ? rows.reverse() : rows;
 }
 
 /** 1 日分の勤怠。在籍している全員の予定と実績を、社員番号の順に返す */

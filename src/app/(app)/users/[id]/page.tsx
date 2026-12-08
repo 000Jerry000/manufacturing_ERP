@@ -46,7 +46,7 @@ export default async function UserDetailPage({ params }: PageProps<"/users/[id]"
     <>
       <PageHeader
         title={user.name}
-        trail={[{ label: "システム管理" }, { label: "利用者", href: "/users" }]}
+        trail={[{ label: "利用者", href: "/users" }]}
         actions={
           viewer.permissions.has("users.edit") && (
             <UserActions
@@ -58,7 +58,7 @@ export default async function UserDetailPage({ params }: PageProps<"/users/[id]"
           )
         }
       />
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         <DetailCard title="登録内容" aside={<UserStatus {...user} />} items={details} />
         {history && (
           <Card>

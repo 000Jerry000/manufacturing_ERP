@@ -5,12 +5,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
+import { FormBody, FormCell, FormHead, FormRow, FormTable } from "@/components/common/form-table";
 import { EmptyRow, SortableHead } from "@/components/common/list-controls";
 import { LookupSelect } from "@/components/common/lookup-select";
 import { Quantity } from "@/components/common/quantity";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableHead } from "@/components/ui/table";
 import { lookupSuppliersAction } from "@/features/lookup/actions";
 import type { LookupOption } from "@/features/lookup/types";
 import { orderRequestLinesAction } from "@/features/purchase-requests/actions";
@@ -83,7 +84,7 @@ export function WaitingForm({ rows, canOrder, sorting }: WaitingFormProps) {
   };
 
   return (
-    <section className="overflow-hidden rounded-b-lg border bg-card">
+    <section className="overflow-hidden rounded-lg border bg-card shadow-panel">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
         <h2 className="font-bold">発注を待っている明細({rows.length}件)</h2>
         {canOrder && rows.length > 0 && (
@@ -94,74 +95,74 @@ export function WaitingForm({ rows, canOrder, sorting }: WaitingFormProps) {
           </Button>
         )}
       </div>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            {canOrder && (
-              <TableHead className="w-10 min-w-10">
-                <Checkbox
-                  aria-label="すべての明細を選択"
-                  checked={rows.length > 0 && targets.length === rows.length}
-                  onCheckedChange={(checked) =>
-                    setSelected(new Set(checked === true ? rows.map((row) => row.id) : []))
-                  }
-                />
-              </TableHead>
-            )}
-            <SortableHead pathname={sorting.path} state={sorting.state} sortKey="number">
-              依頼番号
-            </SortableHead>
-            <TableHead>材料・品名</TableHead>
-            <TableHead>使い道・理由</TableHead>
-            <TableHead className="text-right">数量</TableHead>
-            {showPrice && <TableHead className="text-right">見込みの金額</TableHead>}
-            <SortableHead pathname={sorting.path} state={sorting.state} sortKey="desiredDate">
-              希望納期
-            </SortableHead>
-            <TableHead className={canOrder ? "w-64 min-w-56" : undefined}>
-              {canOrder ? "発注する仕入先" : "希望の仕入先"}
+      <FormTable>
+        <FormHead>
+          {canOrder && (
+            <TableHead className="w-10 min-w-10">
+              <Checkbox
+                aria-label="すべての明細を選択"
+                checked={rows.length > 0 && targets.length === rows.length}
+                onCheckedChange={(checked) =>
+                  setSelected(new Set(checked === true ? rows.map((row) => row.id) : []))
+                }
+              />
             </TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
+          )}
+          <SortableHead pathname={sorting.path} state={sorting.state} sortKey="number">
+            依頼番号
+          </SortableHead>
+          <TableHead>材料・品名</TableHead>
+          <TableHead>使い道・理由</TableHead>
+          <TableHead className="text-right">数量</TableHead>
+          {showPrice && <TableHead className="text-right">見込みの金額</TableHead>}
+          <SortableHead pathname={sorting.path} state={sorting.state} sortKey="desiredDate">
+            希望納期
+          </SortableHead>
+          <TableHead className={canOrder ? "w-64 min-w-56" : undefined}>
+            {canOrder ? "発注する仕入先" : "希望の仕入先"}
+          </TableHead>
+        </FormHead>
+        <FormBody>
           {rows.length === 0 && <EmptyRow colSpan={8}>発注を待っている購買依頼はありません。</EmptyRow>}
           {rows.map((row) => (
-            <TableRow key={row.id}>
+            <FormRow key={row.id}>
               {canOrder && (
-                <TableCell>
+                <FormCell span="corner">
                   <Checkbox
                     aria-label={`${row.requestNumber} ${row.name}を選択`}
                     checked={selected.has(row.id)}
                     onCheckedChange={(checked) => toggle(row.id, checked === true)}
                   />
-                </TableCell>
+                </FormCell>
               )}
-              <TableCell>
+              <FormCell span="main">
                 <Link
                   href={`/purchase-requests/${row.requestId}`}
-                  className="font-medium text-primary hover:underline"
+                  className="font-medium text-link hover:underline"
                 >
                   {row.requestNumber}
                 </Link>
                 <p className="text-xs text-muted-foreground">{row.requestedBy}</p>
-              </TableCell>
-              <TableCell>
+              </FormCell>
+              <FormCell label="材料・品名">
                 {row.itemCode && <span className="mr-2 tabular-nums">{row.itemCode}</span>}
                 {row.name}
                 <p className="text-xs text-muted-foreground">{row.specification}</p>
-              </TableCell>
-              <TableCell>{row.purpose}</TableCell>
-              <TableCell className="text-right">
+              </FormCell>
+              <FormCell label="使い道・理由" span="wide">{row.purpose}</FormCell>
+              <FormCell label="数量" className="text-right">
                 <Quantity value={row.quantity} unit={row.unit} />
-              </TableCell>
+              </FormCell>
               {showPrice && (
-                <TableCell className="text-right tabular-nums">{row.amount && formatYen(row.amount)}</TableCell>
+                <FormCell label="見込みの金額" className="text-right tabular-nums">
+                  {row.amount && formatYen(row.amount)}
+                </FormCell>
               )}
-              <TableCell>
+              <FormCell label="希望納期">
                 {row.desiredDate}
                 {row.isLate && <p className="text-xs text-destructive">調達日数では間に合わない見込み</p>}
-              </TableCell>
-              <TableCell>
+              </FormCell>
+              <FormCell label={canOrder ? "発注する仕入先" : "希望の仕入先"} span="wide">
                 {canOrder ? (
                   <LookupSelect
                     aria-label={`${row.requestNumber} ${row.name}の仕入先`}
@@ -175,11 +176,11 @@ export function WaitingForm({ rows, canOrder, sorting }: WaitingFormProps) {
                 ) : (
                   (row.supplier?.name ?? "–")
                 )}
-              </TableCell>
-            </TableRow>
+              </FormCell>
+            </FormRow>
           ))}
-        </TableBody>
-      </Table>
+        </FormBody>
+      </FormTable>
     </section>
   );
 }

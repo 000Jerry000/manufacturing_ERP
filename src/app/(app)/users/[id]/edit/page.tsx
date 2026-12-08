@@ -17,7 +17,6 @@ export default async function EditUserPage({ params }: PageProps<"/users/[id]/ed
       <PageHeader
         title="利用者の編集"
         trail={[
-          { label: "システム管理" },
           { label: "利用者", href: "/users" },
           { label: user.name, href: `/users/${user.id}` },
         ]}

@@ -16,7 +16,6 @@ export default async function RolesPage({ searchParams }: PageProps<"/roles">) {
       <PageHeader
         title="ロール・権限"
         description="ロールごとに、利用できる機能と操作を設定します。変更は該当する利用者の次の操作から反映されます。"
-        trail={[{ label: "システム管理" }]}
         actions={<ExportButtons path="/roles/export" />}
       />
       <RolePermissionEditor

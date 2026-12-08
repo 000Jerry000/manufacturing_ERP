@@ -65,7 +65,6 @@ export default async function ProductionProgressPage({ searchParams }: PageProps
       <PageHeader
         title="生産進捗"
         description="製造の進み具合と遅れ、毎日の出来高を、計画と比べて確認します。"
-        trail={[{ label: "生産管理" }]}
       />
       <ProgressNav current="/production-progress" department={department} />
       <DepartmentFilter path="/production-progress" params={params}>
@@ -126,7 +125,7 @@ export default async function ProductionProgressPage({ searchParams }: PageProps
         ]}
       />
       <DelayTable
-        className="mb-5"
+        className="mb-4"
         title={`遅れている生産と、遅れる見込みの生産(${delays.length}件)`}
         rows={delays.slice(0, DELAY_LIMIT)}
         canViewSalesOrders={permissions.has("salesOrders.view")}
@@ -134,14 +133,14 @@ export default async function ProductionProgressPage({ searchParams }: PageProps
           delays.length > DELAY_LIMIT && (
             <Link
               href={`/production-progress/orders?state=DELAYED${scope}`}
-              className="text-sm text-primary hover:underline"
+              className="text-sm text-link hover:underline"
             >
               すべて見る
             </Link>
           )
         }
       />
-      <div className="grid gap-5 xl:grid-cols-2">
+      <div className="grid gap-4 xl:grid-cols-2">
         <SectionCard title="毎日の出来高" description="最後の工程の良品数と、その日に完了する予定だった製造数">
           <ColumnChart title="毎日の出来高と計画" data={toChart(days)} series={SERIES} unit="個" />
         </SectionCard>
@@ -150,13 +149,9 @@ export default async function ProductionProgressPage({ searchParams }: PageProps
         </SectionCard>
       </div>
       <TableCard
-        className="mt-5"
+        className="mt-4"
         title={`工程ごとの予定と実績(${PERIODS[params.period]})`}
-        aside={
-          <div className="flex gap-2">
-            <ExportButtons path="/production-progress/export" params={params} />
-          </div>
-        }
+        aside={<ExportButtons size="sm" path="/production-progress/export" params={params} />}
         rows={processes}
         rowKey={(row) => row.id}
         empty="この期間に予定も実績もありません。"

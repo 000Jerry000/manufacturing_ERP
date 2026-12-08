@@ -27,7 +27,7 @@ export default async function NewDefectReportPage({ searchParams }: PageProps<"/
       <PageHeader
         title="不適合の報告"
         description={description}
-        trail={[{ label: "品質管理" }, { label: "不適合と対策", href: "/defect-reports" }]}
+        trail={[{ label: "不適合と対策", href: "/defect-reports" }]}
       />
       <DefectReportForm
         defaultValues={values}

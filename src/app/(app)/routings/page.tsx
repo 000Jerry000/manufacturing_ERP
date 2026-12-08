@@ -24,12 +24,12 @@ export default async function RoutingsPage({ searchParams }: PageProps<"/routing
     <DataList
       title="工程順序"
       description="製品ごとに、作業する工程の順番と標準の時間を管理します。"
-      trail={[{ label: "マスタ管理" }]}
       path="/routings"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.itemId}
+      rowName={(row) => `${row.item.code} ${row.item.name}`}
       empty="条件に一致する製品はありません。検索条件を変えてお試しください。"
       filters={[
         { type: "text", name: "q", label: "製品コード・品名・図番" },

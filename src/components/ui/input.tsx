@@ -1,18 +1,22 @@
-import * as React from "react"
-import { cn } from "cn"
+import type { ComponentProps } from "react"
+import { InputBase } from "@/components/ui/input-base"
+import { DateInput, MonthInput, NumberInput, TimeInput } from "@/components/ui/typed-input"
 
-function Input({ className, type, ...props }: React.ComponentProps<"input">) {
-  return (
-    <input
-      type={type}
-      data-slot="input"
-      className={cn(
-        "h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base transition-colors outline-none file:inline-flex file:h-6 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm dark:bg-input/30 dark:disabled:bg-input/80 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40",
-        className
-      )}
-      {...props}
-    />
-  )
+/**
+ * 入力欄。日付・月・時刻と、数値(inputMode が decimal か numeric)は、ブラウザーの設定に左右されない専用の欄にする。
+ * 専用の欄は React の値で動くため、React Hook Form の register ではなく、useController の field を渡すこと。
+ */
+export function Input({ type, ...props }: ComponentProps<"input">) {
+  switch (type) {
+    case "date":
+      return <DateInput {...props} />
+    case "month":
+      return <MonthInput {...props} />
+    case "time":
+      return <TimeInput {...props} />
+    case undefined:
+    case "text":
+      if (props.inputMode === "decimal" || props.inputMode === "numeric") return <NumberInput {...props} />
+  }
+  return <InputBase type={type} {...props} />
 }
-
-export { Input }

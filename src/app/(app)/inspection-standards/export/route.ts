@@ -11,5 +11,6 @@ export const GET = authorizedRoute("inspections.view", async (context, request) 
     title: "検査基準",
     columns: STANDARD_ITEM_COLUMNS,
     rows: await listStandardItemsForExport(standardListSchema.parse(searchParamsOf(request))),
+    rowKey: ({ standard }) => standard.id,
   }),
 );

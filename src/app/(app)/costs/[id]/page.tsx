@@ -36,12 +36,12 @@ export default async function CostDetailPage({ params }: PageProps<"/costs/[id]"
         title={order.number}
         description={`${item.code} ${item.name}`}
         badge={<ProductionStatusBadge status={order.status} />}
-        trail={[{ label: "生産管理" }, { label: "製造原価", href: "/costs" }]}
+        trail={[{ label: "製造原価", href: "/costs" }]}
       />
       {!isCompleted && order.status !== "CANCELLED" && (
         <Notice>製造が終わっていないため、実際原価はこれまでに登録された分だけです。</Notice>
       )}
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         <TableCard
           title="費目ごとの比較"
           rows={breakdown}
@@ -116,13 +116,13 @@ export default async function CostDetailPage({ params }: PageProps<"/costs/[id]"
         />
       </div>
       <TableCard
-        className="mt-5"
+        className="mt-4"
         title="工程ごとの時間と金額"
         rows={operations}
         rowKey={(row) => row.operation.id}
         empty="工程はありません。"
         columns={[
-          { label: "順", align: "right", value: (row) => row.operation.sequence },
+          { label: "順", align: "index", value: (row) => row.operation.sequence },
           {
             label: "工程",
             value: ({ operation }) => operation.process.name + (operation.isOutsourced ? "(外注)" : ""),
@@ -154,7 +154,7 @@ export default async function CostDetailPage({ params }: PageProps<"/costs/[id]"
         ]}
       />
       <TableCard
-        className="mt-5"
+        className="mt-4"
         title="部材ごとの数量と金額"
         rows={materials}
         rowKey={(row) => row.material.id}

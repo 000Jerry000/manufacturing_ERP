@@ -22,12 +22,12 @@ export default async function CostsPage({ searchParams }: PageProps<"/costs">) {
     <DataList
       title="製造原価"
       description="製造指示ごとに、計画したときの見込み原価と、実際にかかった原価を比べます。「*」は、標準販売単価で計算した粗利です。"
-      trail={[{ label: "生産管理" }]}
       path="/costs"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.id}
+      rowName={(row) => row.number}
       empty="条件に一致する製造指示はありません。検索条件を変えてお試しください。"
       filters={[
         { type: "text", name: "q", label: "製造番号・製品・得意先" },
@@ -41,6 +41,7 @@ export default async function CostsPage({ searchParams }: PageProps<"/costs">) {
           sortKey: "number",
           value: (row) => <PrimaryLink href={`/costs/${row.id}`}>{row.number}</PrimaryLink>,
         },
+        { label: "状態", value: (row) => <ProductionStatusBadge status={row.status} /> },
         { label: "製品", className: "max-w-52 truncate", value: (row) => `${row.item.code} ${row.item.name}` },
         {
           label: "完成日",
@@ -73,21 +74,22 @@ export default async function CostsPage({ searchParams }: PageProps<"/costs">) {
           value: ({ sales, profit }) =>
             sales && profit ? <Profit sales={sales.amount} profit={profit} isEstimate={sales.isEstimate} /> : "–",
         },
-        { label: "状態", value: (row) => <ProductionStatusBadge status={row.status} /> },
       ]}
+      summary={
+        <ListTotals
+          items={[
+            ["見込み", formatYen(summary.planned)],
+            ["実際", formatYen(summary.actual)],
+            ["差異", <Variance key="variance" planned={summary.planned} actual={summary.actual} withRate />],
+            !summary.sales.isZero() && [
+              "粗利",
+              <Profit key="profit" sales={summary.sales} profit={summary.profit} isEstimate={summary.hasEstimate} />,
+            ],
+          ]}
+        />
+      }
     >
       <CostNav current="/costs" />
-      <ListTotals
-        items={[
-          ["見込み", formatYen(summary.planned)],
-          ["実際", formatYen(summary.actual)],
-          ["差異", <Variance key="variance" planned={summary.planned} actual={summary.actual} withRate />],
-          !summary.sales.isZero() && [
-            "粗利",
-            <Profit key="profit" sales={summary.sales} profit={summary.profit} isEstimate={summary.hasEstimate} />,
-          ],
-        ]}
-      />
     </DataList>
   );
 }

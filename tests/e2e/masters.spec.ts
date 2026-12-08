@@ -150,7 +150,7 @@ test("仕入先と材料: 登録し、材料から仕入先をたどる", async 
   await expect(page.getByText("1,980.75円/m(税抜)")).toBeVisible();
 
   await page.getByRole("link", { name: "編集" }).click();
-  await expect(page.getByLabel("標準仕入単価(税抜)")).toHaveValue("1980.75");
+  await expect(page.getByLabel("標準仕入単価(税抜)")).toHaveValue("1,980.75");
   await page.getByLabel("安全在庫").fill("12");
   await page.getByRole("button", { name: "変更を保存" }).click();
   await expect(page.getByText("安全在庫以上の数を入力してください")).toBeVisible();

@@ -67,8 +67,11 @@ export function rangeOf(
 }
 
 /** 同じ期間を指定する URL パラメーター */
-export const periodQuery = ({ period, range }: { period: Period; range: MonthRange }) =>
-  new URLSearchParams(period === "CUSTOM" ? { period, ...range } : { period }).toString();
+export const periodCondition = ({ period, range }: { period: Period; range: MonthRange }): Record<string, string> =>
+  period === "CUSTOM" ? { period, ...range } : { period };
+
+export const periodQuery = (context: { period: Period; range: MonthRange }) =>
+  new URLSearchParams(periodCondition(context)).toString();
 
 export function monthsBetween({ from, to }: MonthRange): string[] {
   const months: string[] = [];

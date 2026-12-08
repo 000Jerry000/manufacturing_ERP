@@ -13,7 +13,6 @@ type CategoryPageProps<Row extends Category> = {
   /** 画面の名前。登録や削除の確認でも使う */
   title: string;
   description: string;
-  trail: { label: string; href?: string }[];
   path: string;
   rows: Row[];
   /** この区分を使っている記録。1 件でもあれば削除できない */
@@ -30,13 +29,12 @@ const fieldsOf = (row?: Category): ActionField[] => [
 
 /** 製品の区分、材料の区分、不良の分類に共通する管理画面 */
 export function CategoryPage<Row extends Category>(props: CategoryPageProps<Row>) {
-  const { title, description, trail, path, rows, usages, canEdit, actions } = props;
+  const { title, description, path, rows, usages, canEdit, actions } = props;
   return (
     <>
       <PageHeader
         title={title}
         description={description}
-        trail={trail}
         actions={
           <>
             <ExportButtons path={`${path}/export`} />
@@ -75,7 +73,7 @@ export function CategoryPage<Row extends Category>(props: CategoryPageProps<Row>
           },
           canEdit && {
             label: "操作",
-            align: "right",
+            align: "action",
             value: (row) => (
               <span className="inline-flex gap-1.5">
                 <ActionButton

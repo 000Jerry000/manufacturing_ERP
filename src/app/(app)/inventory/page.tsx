@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { DataList, PrimaryLink } from "@/components/common/data-list";
+import { ListTotals } from "@/components/common/list-totals";
 import { Quantity } from "@/components/common/quantity";
 import { InventoryNav } from "@/features/inventory/inventory-nav";
 import { listInventory, stockValueOf } from "@/features/inventory/queries";
@@ -23,12 +24,12 @@ export default async function InventoryPage({ searchParams }: PageProps<"/invent
     <DataList
       title="在庫照会"
       description="手持ちの在庫と、引当や発注残を反映した見通しを確認します。"
-      trail={[{ label: "在庫管理" }]}
       path="/inventory"
       params={params}
       total={rows.length}
       rows={rows.slice(start, start + params.size)}
       rowKey={(row) => row.itemId}
+      rowName={(row) => `${row.code} ${row.name}`}
       empty="条件に一致する品目はありません。検索条件を変えてお試しください。"
       filters={[
         { type: "text", name: "q", label: "コード・品名" },
@@ -56,6 +57,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/invent
           value: (row) => <PrimaryLink href={`/inventory/${row.itemId}`}>{row.code}</PrimaryLink>,
         },
         { label: "品名", value: (row) => row.name },
+        { label: "状況", value: (row) => <StockStatus position={row} /> },
         {
           label: "手持ち",
           sortKey: "onHand",
@@ -93,17 +95,10 @@ export default async function InventoryPage({ searchParams }: PageProps<"/invent
           align: "right",
           value: (row) => (row.value ? formatYen(row.value) : "–"),
         },
-        { label: "状況", value: (row) => <StockStatus position={row} /> },
       ]}
+      summary={showCost && <ListTotals items={[["在庫金額(移動平均)", formatYen(stockValueOf(rows))]]} />}
     >
       <InventoryNav current="/inventory" />
-      {showCost && (
-        <p className="mb-3 text-sm text-muted-foreground">
-          表示条件に一致する在庫の金額:{" "}
-          <span className="font-bold text-foreground tabular-nums">{formatYen(stockValueOf(rows))}</span>
-          (移動平均法による評価)
-        </p>
-      )}
     </DataList>
   );
 }

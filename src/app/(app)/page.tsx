@@ -1,13 +1,14 @@
-import { ChevronRight, CircleCheck } from "lucide-react";
 import Link from "next/link";
 import { ColumnChart } from "@/components/common/charts";
 import { TableCard } from "@/components/common/data-table";
 import { RelatedLink } from "@/components/common/detail-card";
 import { DueDate } from "@/components/common/due-date";
+import { PageHeader } from "@/components/common/page-header";
 import { Quantity } from "@/components/common/quantity";
 import { RankedBars } from "@/components/common/ranked-bars";
 import { SectionCard } from "@/components/common/section-card";
 import { type Stat, StatTiles } from "@/components/common/stat-tiles";
+import { type Task, TaskList } from "@/components/common/task-list";
 import { ClockCard } from "@/features/attendance/clock-card";
 import { ActivityList } from "@/features/audit-logs/activity-list";
 import { listRecentAuditLogs } from "@/features/audit-logs/queries";
@@ -21,6 +22,7 @@ import { businessToday, formatLongDate } from "@/lib/format";
 import { isOverdue } from "@/lib/line-progress";
 import { marginOf } from "@/lib/money";
 import type { Permission } from "@/lib/permissions";
+import { cn } from "@/lib/utils";
 import { addMonths } from "@/lib/work-calendar";
 import { requireUser } from "@/server/auth/session";
 
@@ -49,183 +51,173 @@ export default async function HomePage() {
     can("auditLogs.view") ? listRecentAuditLogs(RECENT_ACTIVITY_LIMIT) : null,
   ]);
   const showMargin = can("costs.view");
+  const hasMain = stats.tiles.length > 0 || !!months || !!processes || !!shipping;
+  const hasSide = canApprove || stats.alerts.length > 0 || !!loads || !!activities;
 
   return (
     <>
-      <div className="mb-5">
-        <p className="text-sm text-muted-foreground">{formatLongDate(new Date())}</p>
-        <h1 className="mt-1 text-xl font-bold">{user.name} さん、お疲れさまです</h1>
-        <p className="mt-1 text-sm text-muted-foreground">ロール: {user.roleNames.join("、")}</p>
-      </div>
+      <PageHeader
+        title={`${user.name} さん、お疲れさまです`}
+        crumb="ホーム"
+        description={`${formatLongDate(new Date())} / ${user.roleNames.join("、")}`}
+      />
       {user.employeeId && <ClockCard employeeId={user.employeeId} showLink />}
 
       <CurrentWork log={currentWork} />
 
-      {canApprove && (
-        <section aria-label="承認を待っている申請" className="mb-5 rounded-lg border bg-card px-4 py-3">
-          <h2 className="text-sm font-bold">承認を待っている申請</h2>
-          {approvals.length === 0 ? (
-            <p className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
-              <CircleCheck className="size-4" aria-hidden />
-              あなたが承認する申請はありません。
-            </p>
-          ) : (
-            <ul className="mt-2 flex flex-wrap gap-2">
-              {approvals.map((row) => (
-                <li key={row.href}>
+      <div className={cn("grid items-start gap-4", hasSide && hasMain && "lg:grid-cols-[minmax(0,1fr)_20rem]")}>
+        {hasMain && (
+          <div className="grid min-w-0 gap-4">
+            {stats.tiles.length > 0 && <StatTiles stats={stats.tiles} className="mb-0" />}
+            {months && (
+              <SectionCard
+                title={showMargin ? "月別の売上高と粗利" : "月別の売上高"}
+                description="直近12か月。金額は税抜"
+                aside={
                   <Link
-                    href={row.href}
-                    className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm transition-colors hover:border-ring hover:bg-accent"
+                    href={can("reports.view") ? "/analysis/sales" : "/sales/summary"}
+                    className="text-[13px] whitespace-nowrap text-link hover:underline"
                   >
-                    {row.label}
-                    <strong className="tabular-nums">{row.count}件</strong>
-                    <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden />
+                    売上の分析
                   </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
-
-      {stats.length > 0 && <StatTiles stats={stats} />}
-
-      <div className="grid items-start gap-5 xl:grid-cols-2">
-        {months && (
-          <SectionCard
-            title={showMargin ? "月別の売上高と粗利" : "月別の売上高"}
-            description="直近12か月。金額は税抜"
-            aside={
-              <Link
-                href={can("reports.view") ? "/analysis/sales" : "/sales/summary"}
-                className="text-sm whitespace-nowrap text-primary hover:underline"
+                }
               >
-                売上の分析
-              </Link>
-            }
-          >
-            <ColumnChart
-              title={showMargin ? "月別の売上高と粗利" : "月別の売上高"}
-              unit="円"
-              series={[{ key: "amount", label: "売上高" }, ...(showMargin ? [{ key: "profit", label: "粗利" }] : [])]}
-              data={months.map((row) => ({
-                label: monthTick(row.month),
-                amount: row.amount.toNumber(),
-                ...(showMargin && { profit: row.amount.sub(row.cost).round().toNumber() }),
-              }))}
-            />
-          </SectionCard>
+                <ColumnChart
+                  title={showMargin ? "月別の売上高と粗利" : "月別の売上高"}
+                  unit="円"
+                  series={[{ key: "amount", label: "売上高" }, ...(showMargin ? [{ key: "profit", label: "粗利" }] : [])]}
+                  data={months.map((row) => ({
+                    label: monthTick(row.month),
+                    amount: row.amount.toNumber(),
+                    ...(showMargin && { profit: row.amount.sub(row.cost).round().toNumber() }),
+                  }))}
+                />
+              </SectionCard>
+            )}
+            {processes && (
+              <TableCard
+                title="着手できる工程"
+                aside={
+                  <Link href="/processes?state=READY" className="text-[13px] whitespace-nowrap text-link hover:underline">
+                    工程管理で始める
+                  </Link>
+                }
+                rows={processes.next}
+                rowKey={({ operation }) => operation.id}
+                empty="着手できる工程はありません。"
+                columns={[
+                  { label: "工程", value: ({ operation }) => operation.process.name },
+                  {
+                    label: "製造番号",
+                    value: ({ order }) => (
+                      <RelatedLink href={`/production-orders/${order.id}`} allowed={can("productionOrders.view")}>
+                        {order.number}
+                      </RelatedLink>
+                    ),
+                  },
+                  { label: "製品", className: "max-w-40 truncate", value: ({ order }) => order.item.name },
+                  {
+                    label: "残り",
+                    align: "right",
+                    value: ({ order, remaining }) => <Quantity value={remaining} unit={order.item.unit} />,
+                  },
+                  {
+                    label: "予定",
+                    value: ({ operation, isLate }) => <DueDate date={operation.plannedEnd} isLate={isLate} />,
+                  },
+                ]}
+              />
+            )}
+            {shipping && (
+              <TableCard
+                title="納期の近い受注"
+                aside={
+                  <Link href="/shipments/waiting" className="text-[13px] whitespace-nowrap text-link hover:underline">
+                    出荷予定をすべて見る
+                  </Link>
+                }
+                rows={shipping.next}
+                rowKey={(line) => line.id}
+                empty="出荷を待っている受注はありません。"
+                columns={[
+                  {
+                    label: "納期",
+                    value: (line) => <DueDate date={line.dueDate} isLate={isOverdue(line.dueDate, today)} />,
+                  },
+                  {
+                    label: "受注番号",
+                    value: (line) => (
+                      <RelatedLink href={`/sales-orders/${line.salesOrder.id}`} allowed>
+                        {line.salesOrder.number}
+                      </RelatedLink>
+                    ),
+                  },
+                  { label: "得意先", className: "max-w-32 truncate", value: (line) => line.salesOrder.customer.name },
+                  { label: "製品", className: "max-w-32 truncate", value: (line) => line.name },
+                  { label: "残り", align: "right", value: (line) => <Quantity value={line.remaining} unit={line.unit} /> },
+                ]}
+              />
+            )}
+          </div>
         )}
-        {loads && (
-          <SectionCard
-            title="工程の負荷"
-            description="今日から2週間の予定時間 ÷ 稼働日の能力"
-            aside={
-              <Link href="/production-plans" className="text-sm whitespace-nowrap text-primary hover:underline">
-                生産計画
-              </Link>
-            }
-          >
-            <RankedBars
-              max={100}
-              empty="工程が登録されていません。"
-              bars={loads.map((load) => ({
-                key: load.id,
-                label: load.name,
-                value: load.rate,
-                display: `${load.rate}%`,
-                alert: load.rate > 100,
-              }))}
-            />
-          </SectionCard>
-        )}
-        {processes && (
-          <TableCard
-            title="着手できる工程"
-            aside={
-              <Link href="/processes?state=READY" className="text-sm text-primary hover:underline">
-                工程管理で始める
-              </Link>
-            }
-            rows={processes.next}
-            rowKey={({ operation }) => operation.id}
-            empty="着手できる工程はありません。"
-            columns={[
-              { label: "工程", value: ({ operation }) => operation.process.name },
-              {
-                label: "製造番号",
-                value: ({ order }) => (
-                  <RelatedLink href={`/production-orders/${order.id}`} allowed={can("productionOrders.view")}>
-                    {order.number}
-                  </RelatedLink>
-                ),
-              },
-              { label: "製品", className: "max-w-40 truncate", value: ({ order }) => order.item.name },
-              {
-                label: "残り",
-                align: "right",
-                value: ({ order, remaining }) => <Quantity value={remaining} unit={order.item.unit} />,
-              },
-              {
-                label: "予定",
-                value: ({ operation, isLate }) => <DueDate date={operation.plannedEnd} isLate={isLate} />,
-              },
-            ]}
-          />
-        )}
-        {shipping && (
-          <TableCard
-            title="納期の近い受注"
-            aside={
-              <Link href="/shipments/waiting" className="text-sm text-primary hover:underline">
-                出荷予定をすべて見る
-              </Link>
-            }
-            rows={shipping.next}
-            rowKey={(line) => line.id}
-            empty="出荷を待っている受注はありません。"
-            columns={[
-              {
-                label: "納期",
-                value: (line) => <DueDate date={line.dueDate} isLate={isOverdue(line.dueDate, today)} />,
-              },
-              {
-                label: "受注番号",
-                value: (line) => (
-                  <RelatedLink href={`/sales-orders/${line.salesOrder.id}`} allowed>
-                    {line.salesOrder.number}
-                  </RelatedLink>
-                ),
-              },
-              { label: "得意先", className: "max-w-32 truncate", value: (line) => line.salesOrder.customer.name },
-              { label: "製品", className: "max-w-32 truncate", value: (line) => line.name },
-              { label: "残り", align: "right", value: (line) => <Quantity value={line.remaining} unit={line.unit} /> },
-            ]}
-          />
-        )}
-        {activities && (
-          <SectionCard
-            title="最近の操作"
-            aside={
-              <Link href="/audit-logs" className="text-sm whitespace-nowrap text-primary hover:underline">
-                監査ログを見る
-              </Link>
-            }
-          >
-            <ActivityList activities={activities} />
-          </SectionCard>
+        {hasSide && (
+          <div className={cn("grid min-w-0 gap-4", hasMain ? "sm:max-lg:grid-cols-2" : "lg:grid-cols-2")}>
+            {canApprove && (
+              <TaskList
+                title="承認を待っている申請"
+                empty="あなたが承認する申請はありません。"
+                tasks={approvals.map(({ label, count, href }) => ({ label, href, value: `${count}件` }))}
+              />
+            )}
+            {stats.alerts.length > 0 && <TaskList title="遅れと不足" empty="" tasks={stats.alerts} />}
+            {loads && (
+              <SectionCard
+                title="工程の負荷"
+                description="今日から2週間の予定時間 ÷ 稼働日の能力"
+                aside={
+                  <Link href="/production-plans" className="text-[13px] whitespace-nowrap text-link hover:underline">
+                    生産計画
+                  </Link>
+                }
+              >
+                <RankedBars
+                  max={100}
+                  empty="工程が登録されていません。"
+                  bars={loads.map((load) => ({
+                    key: load.id,
+                    label: load.name,
+                    value: load.rate,
+                    display: `${load.rate}%`,
+                    alert: load.rate > 100,
+                  }))}
+                />
+              </SectionCard>
+            )}
+            {activities && (
+              <SectionCard
+                title="最近の操作"
+                aside={
+                  <Link href="/audit-logs" className="text-[13px] whitespace-nowrap text-link hover:underline">
+                    監査ログを見る
+                  </Link>
+                }
+              >
+                <ActivityList activities={activities} />
+              </SectionCard>
+            )}
+          </div>
         )}
       </div>
     </>
   );
 }
 
-/** 参照できる業務の数字だけを集計する */
+/** 参照できる業務の数字だけを集計する。遅れや不足は、業務の状況と分けて示す */
 async function loadStats(
   permissions: ReadonlySet<Permission>,
   processes: Awaited<ReturnType<typeof dashboard.processSummary>> | null,
-): Promise<Stat[]> {
-  const when = async (permission: Permission, load: () => Promise<Stat[]>) =>
+): Promise<{ tiles: Stat[]; alerts: Task[] }> {
+  const when = async (permission: Permission, load: () => Promise<(Stat | Task)[]>) =>
     permissions.has(permission) ? load() : [];
   const groups = await Promise.all([
     when("sales.view", async () => {
@@ -320,5 +312,9 @@ async function loadStats(
       ];
     }),
   ]);
-  return groups.flat();
+  const all = groups.flat();
+  return {
+    tiles: all.filter((stat) => stat.alert === undefined),
+    alerts: all.filter((stat): stat is Task => stat.alert !== undefined),
+  };
 }

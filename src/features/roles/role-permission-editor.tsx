@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ActionButton, type ActionField } from "@/components/common/action-button";
 import { StatusBadge } from "@/components/common/status-badge";
+import { UnsavedGuard } from "@/components/common/unsaved-guard";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -42,7 +43,7 @@ type RoleRow = {
 
 const ACTIONS = Object.keys(ACTION_LABELS) as PermissionAction[];
 
-/** 複数の権限のどれかで開ける画面は、それぞれの業務の画面で示しているため、ここには並べない */
+/** 全員が開ける画面と、複数の権限のどれかで開ける画面は、権限の設定がないため並べない */
 const NAV_ITEMS = NAV_GROUPS.flatMap((group) =>
   group.items.flatMap(({ label, permission }) =>
     typeof permission === "string"
@@ -58,9 +59,9 @@ const MODULE_GROUPS = NAV_GROUPS.map(({ label }) => ({
     (item, index) => item.group === label && NAV_ITEMS.findIndex(({ module }) => module === item.module) === index,
   ).map(({ module }) => ({
     module,
-    otherScreens: NAV_ITEMS.filter((item) => item.module === module)
-      .slice(1)
-      .map((item) => item.label),
+    otherScreens: NAV_ITEMS.filter(
+      (item) => item.module === module && item.label !== moduleDefinition(module).label,
+    ).map((item) => item.label),
   })),
 }));
 
@@ -83,8 +84,8 @@ export function RolePermissionEditor({ roles, canEdit, initialCode }: RolePermis
   const selected = roles.find((role) => role.code === selectedCode) ?? roles[0]!;
 
   return (
-    <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[16rem_minmax(0,1fr)]">
-      <div className="rounded-lg border bg-card p-1.5">
+    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
+      <div className="rounded-lg border bg-card shadow-panel p-1.5">
         {canEdit && (
           <div className="mb-1.5 border-b px-1.5 pt-1 pb-2.5">
             <ActionButton
@@ -178,7 +179,7 @@ function PermissionMatrix({ role, canEdit, canManage }: { role: RoleRow; canEdit
     });
 
   return (
-    <div className="rounded-lg border bg-card">
+    <div className="rounded-lg border bg-card shadow-panel">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
         <div>
           <h2 className="flex items-center gap-2 font-bold">
@@ -241,6 +242,7 @@ function PermissionMatrix({ role, canEdit, canManage }: { role: RoleRow; canEdit
           </div>
         )}
       </div>
+      <UnsavedGuard when={changedCount > 0 && !isPending} />
       <Table>
         <TableHeader>
           <TableRow>
@@ -267,7 +269,7 @@ function PermissionMatrix({ role, canEdit, canManage }: { role: RoleRow; canEdit
                       {group.label}
                     </TableCell>
                   )}
-                  <TableCell>
+                  <TableCell className="pl-(--cell-x)!">
                     {definition.label}
                     {otherScreens.length > 0 && (
                       <span className="ml-2 text-xs text-muted-foreground">{otherScreens.join("、")}を含む</span>

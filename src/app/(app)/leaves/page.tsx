@@ -1,8 +1,10 @@
+import { Check } from "lucide-react";
 import type { Metadata } from "next";
 import { DataList, PrimaryLink } from "@/components/common/data-list";
 import { Notice } from "@/components/common/notice";
+import { approveLeavesAction } from "@/features/attendance/actions";
 import { LeaveNav } from "@/features/attendance/attendance-nav";
-import { LeaveBadge, LeaveDecision, RequestLeaveButton, leavePeriod } from "@/features/attendance/leave-actions";
+import { LeaveBadge, LeaveDecision, RequestLeaveButton, leavePeriod, canApproveLeave } from "@/features/attendance/leave-actions";
 import { listLeaveAccounts, listLeaveRequests } from "@/features/attendance/leave-queries";
 import { LEAVE_REQUEST_STATUS, LEAVE_TYPE_LABELS, leaveBalanceListSchema, leaveListSchema } from "@/features/attendance/schema";
 import { listDepartments } from "@/features/departments/service";
@@ -26,12 +28,21 @@ export default async function LeavesPage({ searchParams }: PageProps<"/leaves">)
     <DataList
       title="休暇の申請"
       description="社員が申請した休暇を確認し、承認します。承認すると、期間中の勤務する日が休暇になります。"
-      trail={[{ label: "人事・勤怠" }]}
       path="/leaves"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.id}
+      rowName={(row) => `${row.employee.name} ${leavePeriod(row)}`}
+      bulkActions={[
+        {
+          label: "承認",
+          icon: <Check />,
+          action: approveLeavesAction,
+          description: "期間中の勤務する日を休暇にし、申請した人に通知します。",
+          target: (row) => (canApproveLeave(row, user) ? { id: row.id, version: row.version } : null),
+        },
+      ]}
       empty="条件に一致する休暇の申請はありません。"
       actions={
         user.permissions.has("attendance.edit") && (
@@ -58,6 +69,7 @@ export default async function LeavesPage({ searchParams }: PageProps<"/leaves">)
             </>
           ),
         },
+        { label: "状態", value: (row) => <LeaveBadge status={row.status} /> },
         { label: "区分", value: (row) => LEAVE_TYPE_LABELS[row.type] },
         { label: "期間", sortKey: "startDate", className: "tabular-nums", value: leavePeriod },
         { label: "日数", sortKey: "days", align: "right", value: (row) => `${row.days}日` },
@@ -91,8 +103,7 @@ export default async function LeavesPage({ searchParams }: PageProps<"/leaves">)
           ),
         },
         { label: "承認した人", value: (row) => row.approvedBy?.name ?? "–" },
-        { label: "状態", value: (row) => <LeaveBadge status={row.status} /> },
-        { label: "操作", align: "right", value: (row) => <LeaveDecision row={row} user={user} /> },
+        { label: "操作", align: "action", value: (row) => <LeaveDecision row={row} user={user} /> },
       ]}
     >
       <LeaveNav current="/leaves" />

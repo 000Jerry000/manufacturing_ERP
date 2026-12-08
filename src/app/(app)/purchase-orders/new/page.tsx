@@ -34,7 +34,7 @@ export default async function NewPurchaseOrderPage({ searchParams }: PageProps<"
     <>
       <PageHeader
         title="発注の登録"
-        trail={[{ label: "購買管理" }, { label: "発注", href: "/purchase-orders" }]}
+        trail={[{ label: "発注", href: "/purchase-orders" }]}
       />
       <PurchaseOrderForm
         supplier={supplier}

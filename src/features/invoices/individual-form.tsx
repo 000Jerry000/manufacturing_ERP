@@ -6,11 +6,13 @@ import { useRouter } from "next/navigation";
 import { type FormEvent, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { FormField, fieldAria } from "@/components/common/form-field";
+import { FormBody, FormCell, FormHead, FormRow, FormTable } from "@/components/common/form-table";
+import { EmptyRow } from "@/components/common/list-controls";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableHead } from "@/components/ui/table";
 import { createIndividualInvoiceAction } from "@/features/invoices/actions";
 import type { TaxRounding } from "@/generated/prisma/enums";
 import { formatYen } from "@/lib/format";
@@ -92,68 +94,62 @@ export function IndividualForm({ today, customer, sales, initialSaleIds }: Indiv
             <CardTitle>{customer.name}</CardTitle>
             <p className="mt-1 text-xs text-muted-foreground">{customer.paymentTerms}</p>
           </div>
-          <Link href="/invoices/individual" className="text-sm text-primary hover:underline">
+          <Link href="/invoices/individual" className="text-sm text-link hover:underline">
             得意先を選び直す
           </Link>
         </CardHeader>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="w-10 min-w-10">
-                <Checkbox
-                  aria-label="すべての売上を選択"
-                  checked={sales.length > 0 && targets.length === sales.length}
-                  disabled={sales.length === 0}
-                  onCheckedChange={(checked) =>
-                    setSelected(new Set(checked === true ? sales.map((sale) => sale.id) : []))
-                  }
-                />
-              </TableHead>
-              <TableHead>計上日</TableHead>
-              <TableHead>売上番号</TableHead>
-              <TableHead>種類</TableHead>
-              <TableHead>受注番号</TableHead>
-              <TableHead>出荷番号</TableHead>
-              <TableHead>品名</TableHead>
-              <TableHead className="text-right">金額(税抜)</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
+        <FormTable>
+          <FormHead>
+            <TableHead className="w-10 min-w-10">
+              <Checkbox
+                aria-label="すべての売上を選択"
+                checked={sales.length > 0 && targets.length === sales.length}
+                disabled={sales.length === 0}
+                onCheckedChange={(checked) =>
+                  setSelected(new Set(checked === true ? sales.map((sale) => sale.id) : []))
+                }
+              />
+            </TableHead>
+            <TableHead>計上日</TableHead>
+            <TableHead>売上番号</TableHead>
+            <TableHead>種類</TableHead>
+            <TableHead>受注番号</TableHead>
+            <TableHead>出荷番号</TableHead>
+            <TableHead>品名</TableHead>
+            <TableHead className="text-right">金額(税抜)</TableHead>
+          </FormHead>
+          <FormBody>
             {sales.length === 0 && (
-              <TableRow className="hover:bg-transparent">
-                <TableCell colSpan={8} className="h-24 text-center text-muted-foreground">
-                  この得意先には、請求していない売上がありません。
-                </TableCell>
-              </TableRow>
+              <EmptyRow colSpan={8}>この得意先には、請求していない売上がありません。</EmptyRow>
             )}
             {sales.map((sale) => (
-              <TableRow key={sale.id}>
-                <TableCell>
+              <FormRow key={sale.id}>
+                <FormCell span="corner">
                   <Checkbox
                     aria-label={`${sale.number}を選択`}
                     checked={selected.has(sale.id)}
                     onCheckedChange={() => toggle(sale.id)}
                   />
-                </TableCell>
-                <TableCell>{sale.salesDate}</TableCell>
-                <TableCell>
+                </FormCell>
+                <FormCell span="main">{sale.salesDate}</FormCell>
+                <FormCell label="売上番号">
                   {sale.href ? (
-                    <Link href={sale.href} className="text-primary hover:underline">
+                    <Link href={sale.href} className="text-link hover:underline">
                       {sale.number}
                     </Link>
                   ) : (
                     sale.number
                   )}
-                </TableCell>
-                <TableCell>{sale.type}</TableCell>
-                <TableCell>{sale.orderNumber}</TableCell>
-                <TableCell>{sale.shipmentNumber}</TableCell>
-                <TableCell>{sale.name}</TableCell>
-                <TableCell className="text-right tabular-nums">{formatYen(sale.amount)}</TableCell>
-              </TableRow>
+                </FormCell>
+                <FormCell label="種類">{sale.type}</FormCell>
+                <FormCell label="受注番号">{sale.orderNumber}</FormCell>
+                <FormCell label="出荷番号">{sale.shipmentNumber}</FormCell>
+                <FormCell label="品名">{sale.name}</FormCell>
+                <FormCell label="金額(税抜)" className="text-right tabular-nums">{formatYen(sale.amount)}</FormCell>
+              </FormRow>
             ))}
-          </TableBody>
-        </Table>
+          </FormBody>
+        </FormTable>
         {sales.length > 0 && (
           <div className="flex flex-col gap-6 border-t p-4 lg:flex-row lg:items-start lg:justify-between">
             <div className="flex min-w-0 flex-1 flex-wrap items-start gap-4">

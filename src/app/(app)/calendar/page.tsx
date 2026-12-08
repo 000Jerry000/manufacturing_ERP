@@ -35,7 +35,6 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
       <PageHeader
         title="稼働日カレンダー"
         description="土日は休みとして扱います。祝日や夏季休業、土曜の出勤日を登録すると、生産の日程計算に反映されます。"
-        trail={[{ label: "マスタ管理" }]}
         actions={
           <>
             <Button variant="outline" size="icon" asChild>
@@ -81,7 +80,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
           </>
         }
       />
-      <div className="grid items-start gap-5 xl:grid-cols-[1fr_26rem]">
+      <div className="grid items-start gap-4 xl:grid-cols-[1fr_26rem]">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {Array.from({ length: 12 }, (_, index) => (
             <MonthCard
@@ -113,8 +112,8 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
             },
             { label: "名称", value: (row) => row.name },
             canEdit && {
-              label: "",
-              align: "right",
+              label: "操作",
+              align: "action",
               value: (row) => (
                 <ActionButton
                   action={removeCalendarDayAction}

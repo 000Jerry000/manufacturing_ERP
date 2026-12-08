@@ -5,7 +5,7 @@ import { PrimaryLink } from "@/components/common/data-list";
 import { TableCard } from "@/components/common/data-table";
 import { ExportButtons } from "@/components/common/export-buttons";
 import { FilterSelect } from "@/components/common/filter-select";
-import { FilterBar, FilterField, listHref } from "@/components/common/list-controls";
+import { FilterBar, FilterField } from "@/components/common/list-controls";
 import { PageHeader } from "@/components/common/page-header";
 import { StatusBadge } from "@/components/common/status-badge";
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,7 @@ import { hoursText } from "@/features/schedules/schedule";
 import { getCompanySetting } from "@/features/settings/service";
 import { filterOptionsOf, recordFilterOptions } from "@/lib/fields";
 import { businessToday, formatMinutes } from "@/lib/format";
+import { listHref } from "@/lib/list-href";
 import { addCalendarDays, weekdayLabel } from "@/lib/work-calendar";
 import { requirePermission } from "@/server/auth/session";
 
@@ -66,7 +67,7 @@ export default async function DailyAttendancePage({ searchParams }: PageProps<"/
       <PageHeader
         title="日ごとの勤怠"
         description="1日分の予定と実績を、全員分まとめて確認します。"
-        trail={[{ label: "人事・勤怠" }, { label: "勤怠", href: "/attendance" }]}
+        trail={[{ label: "勤怠", href: "/attendance" }]}
         actions={
           <>
             <nav aria-label="対象の日" className="flex items-center gap-2">
@@ -174,7 +175,7 @@ export default async function DailyAttendancePage({ searchParams }: PageProps<"/
             align: "right",
             value: ({ totals }) =>
               totals.lateMinutes + totals.earlyMinutes > 0 ? (
-                <span className="font-bold text-[#805600]">
+                <span className="font-bold text-warning">
                   {[
                     totals.lateCount > 0 && `遅刻${totals.lateMinutes}分`,
                     totals.earlyCount > 0 && `早退${totals.earlyMinutes}分`,
@@ -193,7 +194,7 @@ export default async function DailyAttendancePage({ searchParams }: PageProps<"/
           },
           user.permissions.has("attendance.edit") && {
             label: "操作",
-            align: "right",
+            align: "action",
             value: (row) =>
               row.correction ? (
                 <StatusBadge tone="warning">修正の承認待ち</StatusBadge>

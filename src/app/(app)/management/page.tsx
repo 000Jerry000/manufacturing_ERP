@@ -138,7 +138,7 @@ export default async function ManagementPage({ searchParams }: PageProps<"/manag
         <StatTiles className="mb-0" stats={stats} />
       </Section>
       <Section title="月ごとの推移">
-        <div className="grid gap-5 xl:grid-cols-2">
+        <div className="grid gap-4 xl:grid-cols-2">
           <SectionCard title={showCost ? "売上高と粗利" : "売上高"}>
             <ColumnChart
               title="売上高と粗利"

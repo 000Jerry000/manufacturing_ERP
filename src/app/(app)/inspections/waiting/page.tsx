@@ -22,10 +22,10 @@ export default async function WaitingInspectionsPage() {
   return (
     <>
       <PageHeader
-        title="品質検査"
+        title="検査待ち"
         description="これから検査する製品と材料です。工程内検査は、製造指示の工程から登録します。"
-        trail={[{ label: "品質管理" }]}
-      />
+      trail={[{ label: "品質検査", href: "/inspections" }]}
+        />
       <InspectionNav current="/inspections/waiting" />
       <TableCard
         title={`最終検査待ち(${orders.length}件)`}
@@ -57,6 +57,7 @@ export default async function WaitingInspectionsPage() {
           { label: "完成が必要な日", value: (row) => formatDate(row.dueDate) },
           canEdit && {
             label: "操作",
+            align: "action",
             value: (row) => (
               <Button size="sm" asChild>
                 <Link href={`/inspections/new?order=${row.id}`}>最終検査を登録</Link>
@@ -66,7 +67,7 @@ export default async function WaitingInspectionsPage() {
         ]}
       />
       <TableCard
-        className="mt-5"
+        className="mt-4"
         title={`受入検査をしていない材料(${receipts.length}件)`}
         rows={receipts}
         rowKey={(row) => row.id}
@@ -107,6 +108,7 @@ export default async function WaitingInspectionsPage() {
           },
           canEdit && {
             label: "操作",
+            align: "action",
             value: (row) => (
               <Button size="sm" variant="outline" asChild>
                 <Link href={`/inspections/new?receipt=${row.id}`}>受入検査を登録</Link>

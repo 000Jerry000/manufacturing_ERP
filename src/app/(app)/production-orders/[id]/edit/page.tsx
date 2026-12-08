@@ -21,7 +21,6 @@ export default async function EditProductionOrderPage({ params }: PageProps<"/pr
         title="生産計画の変更"
         description="保存すると、最新の部品構成と工程で計画を作り直します。"
         trail={[
-          { label: "生産管理" },
           { label: "製造指示", href: "/production-orders" },
           { label: order.number, href: `/production-orders/${order.id}` },
         ]}

@@ -24,10 +24,10 @@ export default async function SubcontractPage() {
   return (
     <>
       <PageHeader
-        title="発注"
+        title="外注の手配"
         description="製造指示を発行した製品の外注工程のうち、まだ発注していないものです。"
-        trail={[{ label: "購買管理" }]}
-      />
+      trail={[{ label: "発注", href: "/purchase-orders" }]}
+        />
       <PurchaseNav current="/purchase-orders/subcontract" />
       <TableCard
         title={`発注が必要な外注工程(${rows.length}件)`}

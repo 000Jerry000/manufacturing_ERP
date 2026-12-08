@@ -3,8 +3,10 @@
 import { ArrowDownWideNarrow } from "lucide-react";
 import { type Control, type FieldPath, type FieldValues } from "react-hook-form";
 import { CellInput } from "@/components/common/cell-input";
+import { FormBody, FormCell, FormHead, FormRow, FormTable } from "@/components/common/form-table";
+import { EmptyRow } from "@/components/common/list-controls";
 import { Button } from "@/components/ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableHead } from "@/components/ui/table";
 import type { OpenInvoice } from "@/features/payments/queries";
 import { distribute, enteredYen } from "@/features/payments/schema";
 import { formatYen } from "@/lib/format";
@@ -47,44 +49,42 @@ export function AllocationTable<T extends FieldValues, C, O>(props: AllocationTa
           </Button>
         )}
       </div>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>請求番号</TableHead>
-            <TableHead>請求の種類</TableHead>
-            <TableHead>支払期限</TableHead>
-            <TableHead className="text-right">請求額(税込)</TableHead>
-            <TableHead className="text-right">未入金</TableHead>
-            <TableHead className="w-44 min-w-40">消込額(円)</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
+      <FormTable>
+        <FormHead>
+          <TableHead>請求番号</TableHead>
+          <TableHead>請求の種類</TableHead>
+          <TableHead>支払期限</TableHead>
+          <TableHead className="text-right">請求額(税込)</TableHead>
+          <TableHead className="text-right">未入金</TableHead>
+          <TableHead className="w-44 min-w-40">消込額(円)</TableHead>
+        </FormHead>
+        <FormBody>
           {invoices.length === 0 && (
-            <TableRow className="hover:bg-transparent">
-              <TableCell colSpan={6} className="h-16 text-center text-muted-foreground">
-                入金が残っている請求はありません。
-              </TableCell>
-            </TableRow>
+            <EmptyRow colSpan={6}>入金が残っている請求はありません。</EmptyRow>
           )}
           {invoices.map((invoice, index) => (
-            <TableRow key={invoice.id} className="hover:bg-transparent">
-              <TableCell className="pt-3.5 align-top">{invoice.number}</TableCell>
-              <TableCell className="pt-3.5 align-top">{invoice.billing}</TableCell>
-              <TableCell className="pt-3.5 align-top">{invoice.dueDate}</TableCell>
-              <TableCell className="pt-3.5 text-right align-top tabular-nums">{formatYen(invoice.totalAmount)}</TableCell>
-              <TableCell className="pt-3.5 text-right align-top tabular-nums">{formatYen(invoice.outstanding)}</TableCell>
-              <TableCell className="align-top">
+            <FormRow key={invoice.id}>
+              <FormCell span="main" className="pt-3.5">{invoice.number}</FormCell>
+              <FormCell label="請求の種類" className="pt-3.5">{invoice.billing}</FormCell>
+              <FormCell label="支払期限" className="pt-3.5">{invoice.dueDate}</FormCell>
+              <FormCell label="請求額(税込)" className="pt-3.5 text-right tabular-nums">
+                {formatYen(invoice.totalAmount)}
+              </FormCell>
+              <FormCell label="未入金" className="pt-3.5 text-right tabular-nums">
+                {formatYen(invoice.outstanding)}
+              </FormCell>
+              <FormCell label="消込額(円)">
                 <CellInput
                   control={props.control}
                   name={`allocations.${index}.amount` as FieldPath<T>}
                   label={`${invoice.number}の消込額`}
                   numeric
                 />
-              </TableCell>
-            </TableRow>
+              </FormCell>
+            </FormRow>
           ))}
-        </TableBody>
-      </Table>
+        </FormBody>
+      </FormTable>
       <div className="border-t px-6 py-3 text-right text-sm text-muted-foreground">
         未消込で残る金額{" "}
         <strong className={cn("text-base tabular-nums", rest.isNegative() ? "text-destructive" : "text-foreground")}>

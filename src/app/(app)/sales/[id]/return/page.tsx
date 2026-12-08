@@ -28,7 +28,6 @@ export default async function SalesReturnPage({ params }: PageProps<"/sales/[id]
         title="返品の登録"
         description={`${sale.number} ${sale.customer.name}`}
         trail={[
-          { label: "販売管理" },
           { label: "売上", href: "/sales" },
           { label: sale.number, href: `/sales/${sale.id}` },
         ]}

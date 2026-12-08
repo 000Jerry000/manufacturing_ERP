@@ -28,12 +28,12 @@ export default async function GoodsReceiptsPage({ searchParams }: PageProps<"/go
     <DataList
       title="入荷"
       description="仕入先から届いた品物の受け入れと、返品の記録です。"
-      trail={[{ label: "購買管理" }]}
       path="/goods-receipts"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.id}
+      rowName={(row) => row.number}
       create={permissions.has("goodsReceipts.edit") && { href: "/goods-receipts/expected", label: "入荷を登録" }}
       empty="条件に一致する入荷はありません。検索条件を変えてお試しください。"
       filters={[
@@ -54,6 +54,22 @@ export default async function GoodsReceiptsPage({ searchParams }: PageProps<"/go
           label: "入荷番号",
           sortKey: "number",
           value: (row) => <PrimaryLink href={`/goods-receipts/${row.id}`}>{row.number}</PrimaryLink>,
+        },
+        {
+          label: "状態",
+          value: (row) => (
+            <span className="inline-flex gap-1.5">
+              {row.cancelledAt ? (
+                <StatusBadge tone="danger">取消</StatusBadge>
+              ) : (
+                <StatusBadge tone="success">入荷済</StatusBadge>
+              )}
+              {!row.cancelledAt &&
+                row.lines.some((line) => !line.rejectedQuantity.isZero() || line.returnLines.length > 0) && (
+                  <StatusBadge tone="warning">返品あり</StatusBadge>
+                )}
+            </span>
+          ),
         },
         { label: "入荷日", sortKey: "receiptDate", value: (row) => formatDate(row.receiptDate) },
         { label: "仕入先", value: (row) => row.supplier.name },
@@ -80,22 +96,6 @@ export default async function GoodsReceiptsPage({ searchParams }: PageProps<"/go
           sortKey: "amount",
           align: "right",
           value: (row) => formatYen(row.amount),
-        },
-        {
-          label: "状態",
-          value: (row) => (
-            <span className="inline-flex gap-1.5">
-              {row.cancelledAt ? (
-                <StatusBadge tone="danger">取消</StatusBadge>
-              ) : (
-                <StatusBadge tone="success">入荷済</StatusBadge>
-              )}
-              {!row.cancelledAt &&
-                row.lines.some((line) => !line.rejectedQuantity.isZero() || line.returnLines.length > 0) && (
-                  <StatusBadge tone="warning">返品あり</StatusBadge>
-                )}
-            </span>
-          ),
         },
       ]}
     >

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
+import { EmptyState } from "@/components/common/empty-state";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { markNotificationsReadAction } from "@/features/notifications/actions";
@@ -61,7 +62,7 @@ export function NotificationCenter({
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-80 gap-0 p-0">
+      <PopoverContent align="end" className="w-88 max-w-[92vw] gap-0 p-0">
         <div className="flex h-11 items-center justify-between border-b px-4">
           <h2 className="text-sm font-bold">通知</h2>
           {unreadCount > 0 && (
@@ -71,7 +72,7 @@ export function NotificationCenter({
           )}
         </div>
         {items.length === 0 ? (
-          <p className="px-4 py-8 text-center text-sm text-muted-foreground">通知はありません。</p>
+          <EmptyState>通知はありません。</EmptyState>
         ) : (
           <ul className="max-h-96 divide-y overflow-y-auto">
             {items.map((item) => (
@@ -80,8 +81,8 @@ export function NotificationCenter({
                   type="button"
                   onClick={() => onSelect(item)}
                   className={cn(
-                    "block w-full px-4 py-3 text-left text-sm outline-none hover:bg-muted focus-visible:bg-muted",
-                    !item.isRead && "bg-accent/60",
+                    "block w-full px-4 py-2.5 text-left text-[13px] leading-5 outline-none hover:bg-row-hover focus-visible:bg-accent",
+                    !item.isRead && "bg-accent/60 hover:bg-accent",
                   )}
                 >
                   <span className={cn("block", !item.isRead && "font-bold")}>
@@ -100,7 +101,7 @@ export function NotificationCenter({
           </ul>
         )}
         <div className="border-t px-4 py-2 text-center text-sm">
-          <Link href="/notifications" onClick={() => setOpen(false)} className="text-primary hover:underline">
+          <Link href="/notifications" onClick={() => setOpen(false)} className="text-link hover:underline">
             すべての通知を見る
           </Link>
         </div>

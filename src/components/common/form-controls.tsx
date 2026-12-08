@@ -1,11 +1,13 @@
 "use client";
 
-import { Loader2 } from "lucide-react";
+import { CircleAlert, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { type ComponentProps, type ReactNode, useState } from "react";
 import { type Control, type FieldPath, type FieldValues, useController } from "react-hook-form";
 import { FormField, fieldAria } from "@/components/common/form-field";
 import { LookupSelect } from "@/components/common/lookup-select";
+import { Panel, PanelFooter } from "@/components/common/panel";
+import { UnsavedGuard } from "@/components/common/unsaved-guard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -63,6 +65,36 @@ export function TextField<T extends FieldValues, C, O>({
   );
 }
 
+type NumberFieldProps<T extends FieldValues, C, O> = FieldProps<T, C, O> & { suffix?: string };
+
+/** 分や日数など、数値として扱う整数の欄。空欄や読み取れない文字は NaN にして、検証でエラーにする */
+export function NumberField<T extends FieldValues, C, O>({
+  control,
+  name,
+  label,
+  required,
+  hint,
+  className,
+  suffix,
+}: NumberFieldProps<T, C, O>) {
+  const { field, fieldState } = useController({ control, name });
+  const error = fieldState.error?.message;
+  return (
+    <FormField id={name} label={label} required={required} hint={hint} error={error} className={className}>
+      <div className="flex items-center gap-2">
+        <Input
+          {...fieldAria(name, error, hint)}
+          {...field}
+          inputMode="numeric"
+          value={Number.isNaN(field.value) ? "" : String(field.value)}
+          onChange={(event) => field.onChange(event.target.value === "" ? Number.NaN : Number(event.target.value))}
+        />
+        {suffix && <span className="shrink-0 text-sm text-muted-foreground">{suffix}</span>}
+      </div>
+    </FormField>
+  );
+}
+
 export function TextareaField<T extends FieldValues, C, O>({
   control,
   name,
@@ -90,13 +122,17 @@ export function SelectField<T extends FieldValues, C, O>({
   options,
 }: FieldProps<T, C, O> & { options: { value: string; label: string }[] }) {
   const {
-    field: { ref, value, onChange },
+    field: { ref, value, onChange, disabled },
     fieldState,
   } = useController({ control, name });
   const error = fieldState.error?.message;
   return (
     <FormField id={name} label={label} required={required} hint={hint} error={error} className={className}>
-      <Select value={value} onValueChange={onChange}>
+      <Select
+        value={String(value ?? "")}
+        disabled={disabled}
+        onValueChange={(next) => onChange(typeof value === "number" ? Number(next) : next)}
+      >
         <SelectTrigger ref={ref} className="w-full" {...fieldAria(name, error, hint)}>
           <SelectValue placeholder="選択してください" />
         </SelectTrigger>
@@ -134,7 +170,10 @@ export function LookupField<T extends FieldValues, C, O, L extends LookupOption 
   onSelect,
   readOnly = false,
 }: LookupFieldProps<T, C, O, L>) {
-  const { field, fieldState } = useController({ control, name });
+  const {
+    field: { ref, onChange },
+    fieldState,
+  } = useController({ control, name });
   const [selected, setSelected] = useState(initialOption);
   const error = fieldState.error?.message;
   if (readOnly) {
@@ -148,13 +187,14 @@ export function LookupField<T extends FieldValues, C, O, L extends LookupOption 
     <FormField id={name} label={label} required={required} hint={hint} error={error} className={className}>
       <LookupSelect
         {...fieldAria(name, error, hint)}
+        ref={ref}
         value={selected}
         load={load}
         clearable={!required}
         placeholder={required ? undefined : "未設定"}
         onChange={(option) => {
           setSelected(option);
-          field.onChange(option?.id ?? "");
+          onChange(option?.id ?? "");
           onSelect?.(option);
         }}
       />
@@ -174,10 +214,10 @@ export function FormSection({
   children: ReactNode;
 }) {
   return (
-    <section className="border-b p-6">
-      <h2 className="font-bold">{title}</h2>
-      {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
-      <div className={cn("mt-4 grid gap-5 sm:grid-cols-2", columns === 3 && "lg:grid-cols-3")}>
+    <section className="border-b px-4 py-5 last:border-b-0 sm:px-6">
+      <h2 className="text-[15px] font-bold">{title}</h2>
+      {description && <p className="mt-0.5 text-[13px] text-muted-foreground">{description}</p>}
+      <div className={cn("mt-4 grid items-start gap-x-5 gap-y-4 sm:grid-cols-2", columns === 3 && "lg:grid-cols-3")}>
         {children}
       </div>
     </section>
@@ -186,34 +226,77 @@ export function FormSection({
 
 type EntityFormProps = {
   onSubmit: ComponentProps<"form">["onSubmit"];
-  isSubmitting: boolean;
+  /** useForm の formState */
+  state: { isSubmitting: boolean; isDirty: boolean; errors: object };
   submitLabel: string;
   cancelHref: string;
   className?: string;
   children: ReactNode;
 };
 
-/** 登録・編集画面の枠。保存とキャンセルの位置をそろえる */
-export function EntityForm({
-  onSubmit,
-  isSubmitting,
-  submitLabel,
-  cancelHref,
-  className = "max-w-4xl",
-  children,
-}: EntityFormProps) {
+/** 登録・編集画面の枠。保存とキャンセルの位置をそろえ、長いフォームでも画面の下に表示しておく */
+export function EntityForm({ onSubmit, state, submitLabel, cancelHref, className = "max-w-4xl", children }: EntityFormProps) {
   return (
-    <form onSubmit={onSubmit} noValidate className={`rounded-lg border bg-card ${className}`}>
-      {children}
-      <div className="flex justify-end gap-2 bg-muted/40 px-6 py-3">
-        <Button variant="outline" asChild>
-          <Link href={cancelHref}>キャンセル</Link>
-        </Button>
-        <Button type="submit" disabled={isSubmitting}>
-          {isSubmitting && <Loader2 className="animate-spin" />}
-          {submitLabel}
-        </Button>
-      </div>
+    <form onSubmit={onSubmit} noValidate className={className}>
+      <UnsavedGuard when={state.isDirty && !state.isSubmitting} />
+      <Panel>
+        <div>{children}</div>
+        <PanelFooter>
+          <ErrorCount errors={state.errors} />
+          <Button variant="outline" asChild>
+            <Link href={cancelHref}>キャンセル</Link>
+          </Button>
+          <Button type="submit" disabled={state.isSubmitting}>
+            {state.isSubmitting && <Loader2 className="animate-spin" />}
+            {submitLabel}
+          </Button>
+        </PanelFooter>
+      </Panel>
     </form>
   );
+}
+
+type SaveBarProps = {
+  isDirty: boolean;
+  isPending: boolean;
+  onReset: () => void;
+  /** 省略すると、フォームを送信する */
+  onSave?: () => void;
+  errors?: object;
+};
+
+/** 設定の画面の下に置く、保存と元に戻すボタン。変更したときだけ押せる */
+export function SaveBar({ isDirty, isPending, onReset, onSave, errors = {} }: SaveBarProps) {
+  return (
+    <PanelFooter>
+      <UnsavedGuard when={isDirty && !isPending} />
+      <ErrorCount errors={errors} />
+      <Button type="button" variant="outline" disabled={!isDirty || isPending} onClick={onReset}>
+        元に戻す
+      </Button>
+      <Button type={onSave ? "button" : "submit"} disabled={!isDirty || isPending} onClick={onSave}>
+        {isPending && <Loader2 className="animate-spin" />}
+        変更を保存
+      </Button>
+    </PanelFooter>
+  );
+}
+
+/** 画面の外にある項目のエラーにも気づけるように、保存ボタンの横に件数を示す */
+function ErrorCount({ errors }: { errors: object }) {
+  const count = countErrors(errors);
+  if (count === 0) return null;
+  return (
+    <p className="mr-auto inline-flex items-center gap-1.5 text-[13px] font-medium text-danger">
+      <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
+      入力内容に確認が必要な項目が{count}件あります
+    </p>
+  );
+}
+
+function countErrors(errors: object): number {
+  return Object.entries(errors).reduce((count, [key, error]) => {
+    if (key === "ref" || !error || typeof error !== "object") return count;
+    return count + ("message" in error && error.message ? 1 : countErrors(error));
+  }, 0);
 }

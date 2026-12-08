@@ -22,10 +22,10 @@ export default async function ClosingPage({ searchParams }: PageProps<"/invoices
   return (
     <>
       <PageHeader
-        title="請求"
+        title="締め処理"
         description="基準日までに締日が来た得意先の売上をまとめ、請求を作成します。締日のあとに計上した売上は、次の締日に含めます。"
-        trail={[{ label: "請求・入金" }]}
-      />
+      trail={[{ label: "請求", href: "/invoices" }]}
+        />
       <InvoiceNav current="/invoices/closing" permissions={permissions} />
       <FilterBar pathname="/invoices/closing" state={{ date: baseDate }} keep={[]}>
         <FilterField id="date" label="基準日">

@@ -9,7 +9,6 @@ import { PageHeader } from "@/components/common/page-header";
 import { Quantity } from "@/components/common/quantity";
 import { StatusBadge } from "@/components/common/status-badge";
 import { Button } from "@/components/ui/button";
-import { TableCell, TableRow } from "@/components/ui/table";
 import { DocumentHistory } from "@/features/audit-logs/document-history";
 import { cancelGoodsReceiptAction } from "@/features/goods-receipts/actions";
 import { receiptLocationOf } from "@/features/goods-receipts/columns";
@@ -45,7 +44,7 @@ export default async function GoodsReceiptDetailPage({ params }: PageProps<"/goo
             <StatusBadge tone="success">入荷済</StatusBadge>
           )
         }
-        trail={[{ label: "購買管理" }, { label: "入荷", href: "/goods-receipts" }]}
+        trail={[{ label: "入荷", href: "/goods-receipts" }]}
         actions={
           !receipt.cancelledAt &&
           permissions.has("goodsReceipts.edit") && (
@@ -84,7 +83,7 @@ export default async function GoodsReceiptDetailPage({ params }: PageProps<"/goo
           {receipt.cancelReason}
         </Notice>
       )}
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         <DetailCard
           title="入荷の内容"
           items={[
@@ -122,7 +121,7 @@ export default async function GoodsReceiptDetailPage({ params }: PageProps<"/goo
         />
       </div>
       <TableCard
-        className="mt-5"
+        className="mt-4"
         title={`明細(${receipt.lines.length}行)`}
         rows={receipt.lines}
         rowKey={(line) => line.id}
@@ -191,20 +190,11 @@ export default async function GoodsReceiptDetailPage({ params }: PageProps<"/goo
           showPrice && { label: "単価", align: "right", value: (line) => formatDecimal(line.unitPrice) },
           showPrice && { label: "金額", align: "right", value: (line) => formatYen(line.amount) },
         ]}
-        footer={
-          showPrice && (
-            <TableRow className="hover:bg-transparent">
-              <TableCell colSpan={7 + (showInspection ? 1 : 0) + (isSubcontract ? 0 : 2)} className="text-right font-normal text-muted-foreground">
-                合計(税抜)
-              </TableCell>
-              <TableCell className="text-right font-bold tabular-nums">{formatYen(receipt.amount)}</TableCell>
-            </TableRow>
-          )
-        }
+        totals={showPrice && [{ label: "合計(税抜)", value: formatYen(receipt.amount), isStrong: true }]}
       />
       {receipt.returns.length > 0 && (
         <TableCard
-          className="mt-5"
+          className="mt-4"
           title="受け入れたあとの返品"
           rows={receipt.returns}
           rowKey={(row) => row.id}

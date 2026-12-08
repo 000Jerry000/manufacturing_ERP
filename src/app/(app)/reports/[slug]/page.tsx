@@ -32,7 +32,7 @@ export default async function ReportDetailPage({ params, searchParams }: PagePro
       <PageHeader
         title={report.title}
         description={report.description}
-        trail={[{ label: "経営分析" }, { label: "帳票", href: "/reports" }]}
+        trail={[{ label: "帳票", href: "/reports" }]}
         actions={
           <>
             <Button variant="outline" asChild>
@@ -51,13 +51,13 @@ export default async function ReportDetailPage({ params, searchParams }: PagePro
         }
       />
       {report.isCurrent ? (
-        <p className="mb-5 text-sm text-muted-foreground tabular-nums">{formatDate(fromIsoDate(businessToday()))}現在</p>
+        <p className="mb-4 text-sm text-muted-foreground tabular-nums">{formatDate(fromIsoDate(businessToday()))}現在</p>
       ) : (
         <PeriodFilter pathname={`/reports/${slug}`} context={context} />
       )}
       <StatTiles stats={stats} />
       <ReportCharts charts={charts} />
-      <div className="grid gap-5">
+      <div className="grid gap-4">
         {report.tables.map((key) => (
           <ReportTable key={key} table={key} rows={rows[key]} context={context} />
         ))}

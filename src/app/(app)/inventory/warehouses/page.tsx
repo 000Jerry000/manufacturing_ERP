@@ -22,7 +22,7 @@ export default async function WarehousesPage() {
       <PageHeader
         title="倉庫"
         description="在庫を置く倉庫と、その中の棚番を管理します。"
-        trail={[{ label: "在庫管理" }, { label: "在庫照会", href: "/inventory" }]}
+        trail={[{ label: "在庫照会", href: "/inventory" }]}
         actions={
           canEdit && (
             <Button asChild>

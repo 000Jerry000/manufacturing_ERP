@@ -28,12 +28,13 @@ export default async function ExpectedReceiptsPage({ searchParams }: PageProps<"
     <DataList
       title="入荷予定"
       description="発注済で、まだ届いていない品物です。届いたら入荷を登録します。"
-      trail={[{ label: "購買管理" }, { label: "入荷", href: "/goods-receipts" }]}
+      trail={[{ label: "入荷", href: "/goods-receipts" }]}
       path="/goods-receipts/expected"
       params={params}
       total={total}
       rows={rows}
       rowKey={(line) => line.id}
+      rowName={(line) => `${line.purchaseOrder.number} ${line.name}`}
       empty="条件に一致する入荷の予定はありません。"
       filters={[
         { type: "text", name: "q", label: "発注番号・仕入先・材料コード・品名" },
@@ -92,8 +93,8 @@ export default async function ExpectedReceiptsPage({ searchParams }: PageProps<"
           ),
         },
         permissions.has("goodsReceipts.edit") && {
-          label: "登録",
-          align: "right",
+          label: "操作",
+          align: "action",
           value: (line) => (
             <Button size="sm" asChild>
               <Link href={`/goods-receipts/new?order=${line.purchaseOrder.id}`}>

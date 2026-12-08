@@ -30,12 +30,11 @@ export default async function LotDetailPage({ params }: PageProps<"/inventory/lo
         title={lot.number}
         description={`${item.code} ${item.name}`}
         trail={[
-          { label: "在庫管理" },
           { label: "在庫照会", href: "/inventory" },
           { label: "製品の在庫", href: "/inventory/products" },
         ]}
       />
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         <DetailCard
           title="ロットの内容"
           items={[
@@ -102,7 +101,7 @@ export default async function LotDetailPage({ params }: PageProps<"/inventory/lo
           ]}
         />
       </div>
-      <div className="mt-5 grid items-start gap-5 xl:grid-cols-2">
+      <div className="mt-4 grid items-start gap-4 xl:grid-cols-2">
         <TableCard
           title="製造に使った材料と半製品"
           rows={sources}
@@ -136,7 +135,7 @@ export default async function LotDetailPage({ params }: PageProps<"/inventory/lo
             },
           ]}
         />
-        <div className="grid gap-5">
+        <div className="grid gap-4">
           <TableCard
             title="出荷先"
             rows={shipments}
@@ -206,7 +205,7 @@ export default async function LotDetailPage({ params }: PageProps<"/inventory/lo
         </div>
       </div>
       <TableCard
-        className="mt-5"
+        className="mt-4"
         title={`入出庫の履歴(${lot.movements.length}件)`}
         rows={lot.movements}
         rowKey={(row) => row.id}

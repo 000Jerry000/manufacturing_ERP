@@ -17,5 +17,6 @@ export const GET = authorizedRoute("attendance.view", async (context, request, p
     title: `勤怠_${attendance.employee.name}_${monthLabel(month)}`,
     columns: ATTENDANCE_DAY_COLUMNS,
     rows: attendance.days,
+    rowKey: null,
   });
 });

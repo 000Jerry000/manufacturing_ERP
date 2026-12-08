@@ -25,7 +25,7 @@ export default async function NewPaymentPage({ searchParams }: PageProps<"/payme
       <PageHeader
         title="入金の登録"
         description="入金の内容を登録し、どの請求に充てるかを決めます。"
-        trail={[{ label: "請求・入金" }, { label: "入金", href: "/payments" }]}
+        trail={[{ label: "入金", href: "/payments" }]}
       />
       <PaymentForm
         key={customer?.id}

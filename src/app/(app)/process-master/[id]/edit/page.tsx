@@ -17,7 +17,7 @@ export default async function EditProcessPage({ params }: PageProps<"/process-ma
       <PageHeader
         title="工程の編集"
         description={`${process.code} ${process.name}`}
-        trail={[{ label: "マスタ管理" }, { label: "工程マスタ", href: "/process-master" }]}
+        trail={[{ label: "工程マスタ", href: "/process-master" }]}
         actions={
           <MasterActions
             id={process.id}

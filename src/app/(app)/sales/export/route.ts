@@ -11,5 +11,6 @@ export const GET = authorizedRoute("sales.view", async (context, request) =>
     title: "売上明細",
     columns: saleColumns(context.actor.permissions.has("costs.view")),
     rows: await listSaleLinesForExport(saleListSchema.parse(searchParamsOf(request))),
+    rowKey: ({ sale }) => sale.id,
   }),
 );

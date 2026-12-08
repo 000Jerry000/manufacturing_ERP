@@ -26,7 +26,7 @@ export function StocktakeForm({ defaultValues, warehouses }: StocktakeFormProps)
   return (
     <EntityForm
       onSubmit={onSubmit}
-      isSubmitting={formState.isSubmitting}
+      state={formState}
       submitLabel="棚卸を始める"
       cancelHref="/stocktakes"
     >

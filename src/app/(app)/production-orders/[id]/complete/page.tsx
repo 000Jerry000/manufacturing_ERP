@@ -62,7 +62,6 @@ export default async function CompleteProductionPage({ params }: PageProps<"/pro
         title="完成の登録"
         description={`${order.number} ${item.code} ${item.name}`}
         trail={[
-          { label: "生産管理" },
           { label: "製造指示", href: "/production-orders" },
           { label: order.number, href: path },
         ]}
@@ -89,7 +88,7 @@ export default async function CompleteProductionPage({ params }: PageProps<"/pro
           },
         ]}
       />
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         <DetailCard
           title="最終検査"
           items={[

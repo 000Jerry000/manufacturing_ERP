@@ -27,7 +27,7 @@ export function VersionTable({ productId, versions, shownId, canEdit }: VersionT
       rows={versions}
       rowKey={(row) => row.id}
       empty="部品構成が登録されていません。「構成を登録」から登録してください。"
-      rowClassName={(row) => (row.id === shownId ? "bg-accent/60 hover:bg-accent/60" : undefined)}
+      rowClassName={(row) => (row.id === shownId ? "bg-accent hover:bg-accent" : undefined)}
       columns={[
         {
           label: "版",
@@ -35,7 +35,7 @@ export function VersionTable({ productId, versions, shownId, canEdit }: VersionT
             <Link
               href={`/boms/${productId}?version=${row.revision}`}
               aria-current={row.id === shownId || undefined}
-              className={cn("text-primary hover:underline", row.id === shownId && "font-bold")}
+              className={cn("text-link hover:underline", row.id === shownId && "font-bold")}
             >
               第{row.revision}版
             </Link>
@@ -66,8 +66,9 @@ export function VersionTable({ productId, versions, shownId, canEdit }: VersionT
         },
         canEdit && {
           label: "操作",
+          align: "action",
           value: (row) => (
-            <span className="flex gap-1.5">
+            <span className="inline-flex gap-1.5">
               <Button variant="outline" size="sm" asChild>
                 <Link href={`/products/${productId}/bom?version=${row.revision}`}>
                   <CopyPlus />

@@ -1,5 +1,5 @@
 import { SubNav } from "@/components/common/sub-nav";
-import { listHref } from "@/components/common/list-controls";
+import { listHref } from "@/lib/list-href";
 
 const ITEMS = [
   { href: "/production-progress", label: "概況" },

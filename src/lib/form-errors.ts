@@ -7,11 +7,13 @@ export function applyActionErrors<T extends FieldValues, C, O>(
   result: { error: string; fieldErrors?: Record<string, string> },
 ) {
   const names = Object.keys(form.getValues());
+  let shouldFocus = true;
   for (const [path, message] of Object.entries(result.fieldErrors ?? {})) {
     // 更新時は { userId, values: {...} } の形で送るため、接頭辞を取り除いて照合する
     const name = path.replace(/^values\./, "");
     if (names.includes(name.split(".")[0]!)) {
-      form.setError(name as Path<T>, { type: "server", message });
+      form.setError(name as Path<T>, { type: "server", message }, { shouldFocus });
+      shouldFocus = false;
     }
   }
   toast.error(result.error);

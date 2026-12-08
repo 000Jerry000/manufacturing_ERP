@@ -26,7 +26,7 @@ export default async function EmployeeDetailPage({ params }: PageProps<"/employe
       <PageHeader
         title={employee.name}
         description={employee.nameKana}
-        trail={[{ label: "人事・勤怠" }, { label: "社員", href: "/employees" }]}
+        trail={[{ label: "社員", href: "/employees" }]}
         actions={
           permissions.has("employees.edit") && (
             <EmployeeActions
@@ -39,7 +39,7 @@ export default async function EmployeeDetailPage({ params }: PageProps<"/employe
           )
         }
       />
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         <DetailCard
           title="基本情報"
           aside={<ActiveBadge isActive={!isRetired} activeLabel="在籍中" inactiveLabel="退職" />}
@@ -63,7 +63,7 @@ export default async function EmployeeDetailPage({ params }: PageProps<"/employe
             ["最終更新", formatDateTime(employee.updatedAt)],
           ]}
         />
-        <div className="space-y-5">
+        <div className="space-y-4">
           <DetailCard
             title="ログインアカウント"
             aside={

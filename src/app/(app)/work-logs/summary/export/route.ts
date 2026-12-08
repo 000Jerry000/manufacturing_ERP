@@ -33,6 +33,7 @@ export const GET = authorizedRoute("workLogs.view", async (context, request) => 
       title,
       columns: [periodColumn as Column<WorkPeriodRow>, ...workTotalColumns<WorkPeriodRow>(showCost)],
       rows: await workByPeriod(unit, filter),
+      rowKey: null,
     });
   }
   if (raw.table === "group") {
@@ -41,6 +42,7 @@ export const GET = authorizedRoute("workLogs.view", async (context, request) => 
       title: `作業時間_${WORK_GROUPS[group]}ごと`,
       columns: [...groupColumns<WorkGroupRow>(group), ...workTotalColumns<WorkGroupRow>(showCost)],
       rows: await workByGroup(group, filter),
+      rowKey: null,
     });
   }
   return exportTable(context, request, {
@@ -52,5 +54,6 @@ export const GET = authorizedRoute("workLogs.view", async (context, request) => 
       ...workTotalColumns<WorkDetailRow>(showCost),
     ],
     rows: await workByPeriodAndGroup(params),
+    rowKey: null,
   });
 });

@@ -26,7 +26,7 @@ export default async function NewQuotationPage({ searchParams }: PageProps<"/quo
     <>
       <PageHeader
         title="見積の作成"
-        trail={[{ label: "販売管理" }, { label: "見積", href: "/quotations" }]}
+        trail={[{ label: "見積", href: "/quotations" }]}
       />
       <QuotationForm
         customer={customer}

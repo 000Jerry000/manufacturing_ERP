@@ -40,7 +40,7 @@ export default async function WorkLogDetailPage({ params }: PageProps<"/work-log
             {workLogStatus(log)}
           </StatusBadge>
         }
-        trail={[{ label: "生産管理" }, { label: "作業実績", href: "/work-logs" }]}
+        trail={[{ label: "作業実績", href: "/work-logs" }]}
         actions={
           <>
             {canChangeWork(log, user.permissions, own?.id) && <CancelWorkButton log={log} />}
@@ -60,7 +60,7 @@ export default async function WorkLogDetailPage({ params }: PageProps<"/work-log
           {`${log.cancelledBy?.name ?? "システム"}が取り消しました(${formatDateTime(log.cancelledAt)})。理由: ${log.cancelReason}`}
         </Notice>
       )}
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         <DetailCard
           title="作業の内容"
           items={[
@@ -114,7 +114,7 @@ export default async function WorkLogDetailPage({ params }: PageProps<"/work-log
       </div>
       {user.permissions.has("inspections.view") && (
         <DefectReportsCard
-          className="mt-5"
+          className="mt-4"
           where={{ workLogId: log.id }}
           create={
             user.permissions.has("inspections.edit") && !log.cancelledAt && log.defectQuantity.gt(0)

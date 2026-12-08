@@ -32,7 +32,7 @@ export default async function SupplierDetailPage({ params }: PageProps<"/supplie
       <PageHeader
         title={supplier.name}
         description={supplier.nameKana}
-        trail={[{ label: "マスタ管理" }, { label: "仕入先", href: "/suppliers" }]}
+        trail={[{ label: "仕入先", href: "/suppliers" }]}
         actions={
           user.permissions.has("suppliers.edit") && (
             <MasterActions
@@ -48,7 +48,7 @@ export default async function SupplierDetailPage({ params }: PageProps<"/supplie
           )
         }
       />
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         <DetailCard
           title="基本情報"
           aside={
@@ -66,7 +66,7 @@ export default async function SupplierDetailPage({ params }: PageProps<"/supplie
             ["最終更新", formatDateTime(supplier.updatedAt)],
           ]}
         />
-        <div className="space-y-5">
+        <div className="space-y-4">
           <DetailCard
             title="取引条件"
             items={[

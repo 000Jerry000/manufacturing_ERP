@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { DataList, PrimaryLink } from "@/components/common/data-list";
 import { RelatedLink } from "@/components/common/detail-card";
+import { ListTotals } from "@/components/common/list-totals";
 import { StatusBadge } from "@/components/common/status-badge";
 import { listDepartments } from "@/features/departments/service";
 import { listActiveProcesses } from "@/features/processes/queries";
@@ -35,12 +36,12 @@ export default async function WorkLogsPage({ searchParams }: PageProps<"/work-lo
     <DataList
       title="作業実績"
       description="工程ごとの作業時間と出来高の記録です。製造原価の労務費と経費になります。"
-      trail={[{ label: "生産管理" }]}
       path="/work-logs"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.id}
+      rowName={(row) => `${formatDate(row.workDate)} ${periodText(row)}`}
       create={canEdit && { href: "/work-logs/new", label: "実績を入力" }}
       empty="条件に一致する作業実績はありません。検索条件を変えてお試しください。"
       rowClassName={(row) => (row.cancelledAt ? "text-muted-foreground" : undefined)}
@@ -86,6 +87,14 @@ export default async function WorkLogsPage({ searchParams }: PageProps<"/work-lo
               {row.employee.name}
               <span className="block text-xs text-muted-foreground">{row.department.name}</span>
             </>
+          ),
+        },
+        {
+          label: "状態",
+          value: (row) => (
+            <StatusBadge tone={row.cancelledAt ? "danger" : row.minutes === null ? "warning" : "success"}>
+              {workLogStatus(row)}
+            </StatusBadge>
           ),
         },
         {
@@ -144,26 +153,25 @@ export default async function WorkLogsPage({ searchParams }: PageProps<"/work-lo
           ),
         },
         { label: "備考", className: "max-w-48 truncate", value: (row) => row.cancelReason || row.notes || "–" },
-        {
-          label: "状態",
-          value: (row) => (
-            <StatusBadge tone={row.cancelledAt ? "danger" : row.minutes === null ? "warning" : "success"}>
-              {workLogStatus(row)}
-            </StatusBadge>
-          ),
-        },
         canEdit && {
           label: "操作",
+          align: "action",
           value: (row) => canChangeWork(row, user.permissions, own?.id) && <CancelWorkButton log={row} />,
         },
       ]}
+      summary={
+        <ListTotals
+          items={[
+            ["作業時間(取消を除く)", hoursText(minutes)],
+            ["標準", hoursText(standardMinutes)],
+            ["能率", efficiency ? `${efficiency}%` : "–"],
+            ["時間外", hoursText(overtimeMinutes)],
+          ]}
+        />
+      }
     >
       <WorkLogNav current="/work-logs" />
       <CurrentWork log={canEdit ? await getRunningWork(user.id) : null} />
-      <p className="mb-3 text-sm text-muted-foreground">
-        表示条件に一致する作業時間: <strong className="text-foreground">{hoursText(minutes)}</strong>
-        (標準 {hoursText(standardMinutes)}、能率 {efficiency ? `${efficiency}%` : "–"}、時間外 {hoursText(overtimeMinutes)}。取消を除く)
-      </p>
     </DataList>
   );
 }

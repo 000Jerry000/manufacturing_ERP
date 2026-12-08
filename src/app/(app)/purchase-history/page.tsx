@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { DataList } from "@/components/common/data-list";
+import { ListTotals } from "@/components/common/list-totals";
 import { categoryFilterOptions, listMaterialCategories } from "@/features/categories/queries";
 import { canViewMaterialCost, withPriceSort } from "@/features/items/access";
 import { purchaseHistoryTableColumns } from "@/features/purchase-history/history-table";
@@ -27,12 +28,12 @@ export default async function PurchaseHistoryPage({ searchParams }: PageProps<"/
     <DataList
       title="購買履歴"
       description="入荷した品物と仕入先への返品を、明細ごとに確認します。単価の動きや納期の遅れも分かります。"
-      trail={[{ label: "購買管理" }]}
       path="/purchase-history"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.id}
+      rowName={(row) => row.document.number}
       empty="条件に一致する購買の記録はありません。検索条件を変えてお試しください。"
       filters={[
         { type: "text", name: "q", label: "伝票・発注番号、材料コード、品名、仕入先" },
@@ -44,13 +45,7 @@ export default async function PurchaseHistoryPage({ searchParams }: PageProps<"/
         { type: "date", name: "to", label: "日付(まで)" },
       ]}
       columns={purchaseHistoryTableColumns(permissions, { showItem: true })}
-    >
-      {showPrice && (
-        <p className="mb-3 text-sm text-muted-foreground">
-          表示条件に一致する仕入高(税抜、返品を差し引いた額):{" "}
-          <span className="font-bold text-foreground tabular-nums">{formatYen(amount)}</span>
-        </p>
-      )}
-    </DataList>
+      summary={showPrice && <ListTotals items={[["仕入高(税抜、返品を差引)", formatYen(amount)]]} />}
+    />
   );
 }

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { DEMO_PASSWORD } from "../support/test-env";
-import { choose, loginAs } from "./helpers";
+import { choose, loginAs, openFromMenu } from "./helpers";
 
 // ほかのテスト(入荷、受注から入金まで)で登録したデータも集計の対象になる
 test("ダッシュボードの件数が、リンク先の一覧の件数と一致する", async ({ page }) => {
@@ -70,7 +70,7 @@ test("経営ダッシュボードの数字から、元になった分析を開�
 
 test("帳票: 期間を月で指定し、数字を確かめて、まとめて Excel と PDF で出力する", async ({ page }) => {
   await loginAs(page, "accounting", DEMO_PASSWORD);
-  await page.getByRole("navigation", { name: "メインメニュー" }).getByRole("link", { name: "帳票" }).click();
+  await openFromMenu(page, "帳票・分析", "帳票");
   await page.getByRole("main").getByRole("link", { name: "月次売上報告書" }).click();
   await expect(page.getByRole("figure", { name: "売上高の前年同月との比較" })).toBeVisible();
 
@@ -103,7 +103,7 @@ test("導入前の売上: 登録した月を、前年との比較に使う", asy
   await loginAs(page, "accounting", DEMO_PASSWORD);
   await page.goto("/sales/prior?dir=asc");
   const first = page.getByRole("row").nth(1);
-  const month = (await first.getByRole("cell").first().innerText()).trim();
+  const month = (await first.getByRole("cell").nth(1).innerText()).trim();
   await first.getByRole("button", { name: "変更" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText(`${month}の売上の変更`);

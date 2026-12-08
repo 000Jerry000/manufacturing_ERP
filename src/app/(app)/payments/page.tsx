@@ -19,12 +19,12 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/payment
     <DataList
       title="入金"
       description="得意先からの入金と、請求への消込の記録です。"
-      trail={[{ label: "請求・入金" }]}
       path="/payments"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.id}
+      rowName={(row) => `${row.number} ${row.customer.name}`}
       create={permissions.has("payments.edit") && { href: "/payments/new", label: "入金を登録" }}
       empty="条件に一致する入金はありません。検索条件を変えてお試しください。"
       filters={[
@@ -40,6 +40,7 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/payment
           sortKey: "number",
           value: (row) => <PrimaryLink href={`/payments/${row.id}`}>{row.number}</PrimaryLink>,
         },
+        { label: "状態", value: (row) => <PaymentStatusBadge payment={row} /> },
         { label: "入金日", sortKey: "receivedOn", value: (row) => formatDate(row.receivedOn) },
         { label: "得意先", value: (row) => row.customer.name },
         { label: "入金方法", value: (row) => PAYMENT_METHOD_LABELS[row.method] },
@@ -59,15 +60,15 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/payment
           align: "right",
           value: (row) => (row.cancelledAt || unappliedOf(row).isZero() ? "–" : formatYen(unappliedOf(row))),
         },
-        { label: "状態", value: (row) => <PaymentStatusBadge payment={row} /> },
       ]}
-    >
-      <ListTotals
-        items={[
-          ["入金額", formatYen(amount)],
-          ["振込手数料", formatYen(fee)],
-        ]}
-      />
-    </DataList>
+      summary={
+        <ListTotals
+          items={[
+            ["入金額", formatYen(amount)],
+            ["振込手数料", formatYen(fee)],
+          ]}
+        />
+      }
+    />
   );
 }

@@ -37,7 +37,7 @@ export function WarehouseForm({ editing, defaultValues }: WarehouseFormProps) {
   return (
     <EntityForm
       onSubmit={onSubmit}
-      isSubmitting={form.formState.isSubmitting}
+      state={form.formState}
       submitLabel={editing ? "変更を保存" : "登録する"}
       cancelHref={editing ? `/inventory/warehouses/${editing.id}` : "/inventory/warehouses"}
     >

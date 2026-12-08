@@ -15,7 +15,7 @@ export default async function NewEmployeePage() {
     <>
       <PageHeader
         title="社員の登録"
-        trail={[{ label: "人事・勤怠" }, { label: "社員", href: "/employees" }]}
+        trail={[{ label: "社員", href: "/employees" }]}
       />
       <EmployeeForm
         departments={await listDepartments()}

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { TableCard } from "@/components/common/data-table";
 import { DetailCard, RelatedLink } from "@/components/common/detail-card";
-import { DocumentTotals } from "@/components/common/document-totals";
+import { documentTotals } from "@/components/common/document-totals";
 import { Notice } from "@/components/common/notice";
 import { PageHeader } from "@/components/common/page-header";
 import { Quantity } from "@/components/common/quantity";
@@ -41,7 +41,7 @@ export default async function PurchaseOrderDetailPage({ params }: PageProps<"/pu
         title={order.number}
         description={supplier.name}
         badge={<PurchaseOrderStatusBadge order={order} />}
-        trail={[{ label: "購買管理" }, { label: "発注", href: "/purchase-orders" }]}
+        trail={[{ label: "発注", href: "/purchase-orders" }]}
         actions={<PurchaseOrderActions order={order} user={user} />}
       />
       {status === "DRAFT" && order.rejectionReason && (
@@ -52,7 +52,7 @@ export default async function PurchaseOrderDetailPage({ params }: PageProps<"/pu
           {status === "CANCELLED" ? "取り消しました。" : "残りの入荷を打ち切りました。"}理由: {order.closeReason}
         </Notice>
       )}
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         <DetailCard
           title="発注の内容"
           items={[
@@ -86,13 +86,13 @@ export default async function PurchaseOrderDetailPage({ params }: PageProps<"/pu
         />
       </div>
       <TableCard
-        className="mt-5"
+        className="mt-4"
         title={`明細(${order.lines.length}行)`}
         rows={order.lines}
         rowKey={(line) => line.id}
         empty="明細はありません。"
         columns={[
-          { label: "行", align: "right", value: (line) => line.lineNumber },
+          { label: "行", align: "index", value: (line) => line.lineNumber },
           {
             label: "品名",
             value: (line) => (
@@ -169,13 +169,11 @@ export default async function PurchaseOrderDetailPage({ params }: PageProps<"/pu
           showPrice && { label: "消費税", align: "right", value: (line) => taxRateLabel(line.taxRate) },
           showPrice && { label: "金額", align: "right", value: (line) => formatYen(line.amount) },
         ]}
-        footer={
-          showPrice && <DocumentTotals tax={summarizeTax(order.lines, PURCHASE_TAX_ROUNDING)} colSpan={11} />
-        }
+        totals={showPrice && documentTotals(summarizeTax(order.lines, PURCHASE_TAX_ROUNDING))}
       />
       {order.receipts.length > 0 && (
         <TableCard
-          className="mt-5"
+          className="mt-4"
           title="入荷の記録"
           rows={order.receipts}
           rowKey={(row) => row.id}

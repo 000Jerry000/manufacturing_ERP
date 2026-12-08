@@ -41,7 +41,7 @@ export default async function StocktakeDetailPage({ params }: PageProps<"/stockt
         title={stocktake.number}
         description={stocktake.warehouse.name}
         badge={<StocktakeStatusBadge status={status} />}
-        trail={[{ label: "在庫管理" }, { label: "棚卸", href: "/stocktakes" }]}
+        trail={[{ label: "棚卸", href: "/stocktakes" }]}
         actions={
           <>
             <ExportButtons path="/stocktakes/export" params={{ q: stocktake.number }} />
@@ -53,7 +53,7 @@ export default async function StocktakeDetailPage({ params }: PageProps<"/stockt
         <Notice tone="warning">差し戻されました。理由: {stocktake.rejectionReason}</Notice>
       )}
       {status === "CANCELLED" && <Notice>取り消しました。理由: {stocktake.cancelReason}</Notice>}
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         <DetailCard
           title="棚卸の内容"
           items={[
@@ -111,7 +111,7 @@ export default async function StocktakeDetailPage({ params }: PageProps<"/stockt
         />
       ) : (
         <TableCard
-          className="mt-5"
+          className="mt-4"
           title={`品目(${summary.total}件)`}
           // 差異のある品目を先に並べ、承認する人が確認しやすいようにする
           rows={lines.toSorted(

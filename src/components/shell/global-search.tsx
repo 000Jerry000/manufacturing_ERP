@@ -89,7 +89,7 @@ export function GlobalSearch() {
             placeholder="検索する言葉を入力"
             maxLength={50}
           />
-          <CommandList>
+          <CommandList className="max-h-[60vh]">
             {message && (
               <p role="status" className="px-4 py-8 text-center text-sm text-muted-foreground">
                 {message}

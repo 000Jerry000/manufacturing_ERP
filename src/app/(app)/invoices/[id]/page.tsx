@@ -5,7 +5,7 @@ import { ActionButton } from "@/components/common/action-button";
 import { PrimaryLink } from "@/components/common/data-list";
 import { TableCard } from "@/components/common/data-table";
 import { DetailCard, RelatedLink } from "@/components/common/detail-card";
-import { DocumentTotals } from "@/components/common/document-totals";
+import { documentTotals } from "@/components/common/document-totals";
 import { Notice } from "@/components/common/notice";
 import { PageHeader } from "@/components/common/page-header";
 import { PdfLink } from "@/components/common/pdf-link";
@@ -40,7 +40,7 @@ export default async function InvoiceDetailPage({ params }: PageProps<"/invoices
         title={invoice.number}
         description={`${invoice.customerName} ${billingLabel(invoice)}`}
         badge={<InvoiceStatusBadge invoice={invoice} />}
-        trail={[{ label: "請求・入金" }, { label: "請求", href: "/invoices" }]}
+        trail={[{ label: "請求", href: "/invoices" }]}
         actions={
           <>
             <PdfLink href={`/invoices/${invoice.id}/pdf`}>請求書</PdfLink>
@@ -79,7 +79,7 @@ export default async function InvoiceDetailPage({ params }: PageProps<"/invoices
           {invoice.cancelReason}
         </Notice>
       )}
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         <DetailCard
           title="請求の内容"
           items={[
@@ -116,12 +116,12 @@ export default async function InvoiceDetailPage({ params }: PageProps<"/invoices
         />
       </div>
       <TableCard
-        className="mt-5"
+        className="mt-4"
         title={`売上の明細(${lines.length}行)`}
         rows={lines}
         rowKey={(line) => line.id}
         empty="明細はありません。"
-        footer={<DocumentTotals tax={invoiceTaxOf(invoice)} colSpan={8} />}
+        totals={documentTotals(invoiceTaxOf(invoice))}
         columns={[
           { label: "計上日", value: (line) => formatDate(line.salesDate) },
           {
@@ -151,7 +151,7 @@ export default async function InvoiceDetailPage({ params }: PageProps<"/invoices
         ]}
       />
       <TableCard
-        className="mt-5"
+        className="mt-4"
         title={`入金(${allocations.length}件)`}
         rows={allocations}
         rowKey={(row) => row.id}

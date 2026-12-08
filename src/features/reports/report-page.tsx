@@ -1,12 +1,11 @@
-import { Download } from "lucide-react";
 import { forbidden } from "next/navigation";
 import type { ReactNode } from "react";
 import { TableCard } from "@/components/common/data-table";
 import { RelatedLink } from "@/components/common/detail-card";
+import { ExportButtons } from "@/components/common/export-buttons";
 import { FilterBar } from "@/components/common/list-controls";
 import { PageHeader } from "@/components/common/page-header";
 import { SubNav } from "@/components/common/sub-nav";
-import { Button } from "@/components/ui/button";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { ANALYSES, type AnalysisKey, type ReportTableDefinition, totalCells } from "@/features/reports/definition";
 import { numberFormatter } from "@/features/reports/display";
@@ -16,7 +15,7 @@ import {
   monthOptions,
   periodOptions,
   periodParams,
-  periodQuery,
+  periodCondition,
   rangeLabel,
   rangeOf,
 } from "@/features/reports/period";
@@ -49,7 +48,7 @@ export async function loadPeriod(searchParams: RawSearchParams): Promise<Omit<Re
 export async function PeriodFilter({ pathname, context }: { pathname: string; context: ReportContext }) {
   const { fiscalYearStartMonth } = await getCompanySetting();
   return (
-    <div className="mb-5 [&>form]:rounded-b-lg [&>form]:border-b">
+    <div className="mb-4 [&>form]:rounded-b-lg [&>form]:border-b">
       <FilterBar pathname={pathname} state={{ period: context.period, ...context.range }} keep={[]} submitLabel="表示">
         <PeriodFields
           period={context.period}
@@ -78,7 +77,7 @@ export function AnalysisPage({ analysis, context, title, description, hasPeriod 
   const { label, href } = ANALYSES[analysis];
   return (
     <>
-      <PageHeader title={title ?? `${label}の分析`} description={description} trail={[{ label: "経営分析" }]} />
+      <PageHeader title={title ?? `${label}の分析`} description={description} />
       <SubNav
         label="分析の切り替え"
         current={href}
@@ -118,17 +117,17 @@ export function ReportTable<Row>({ table, rows, context, className }: ReportTabl
     shown.length < rows.length && `${formatCount(rows.length)}件のうち${formatCount(shown.length)}件を表示しています。`,
     screen.hidden && "画面に表示していない項目も、出力した表で確認できます。",
   ].filter(Boolean);
-  const exportHref = `/reports/export?table=${table}&${periodQuery(context)}`;
   return (
     <TableCard
       className={className}
       title={definition.title}
       aside={
-        <span className="flex gap-1">
-          <ExportLink href={exportHref} label="CSV" title={definition.title} />
-          <ExportLink href={`${exportHref}&format=xlsx`} label="Excel" title={definition.title} />
-          <ExportLink href={`${exportHref}&format=pdf`} label="PDF" title={definition.title} />
-        </span>
+        <ExportButtons
+          size="sm"
+          label={definition.title}
+          path="/reports/export"
+          params={{ table, ...periodCondition(context) }}
+        />
       }
       rows={shown}
       rowKey={definition.rowKey}
@@ -168,20 +167,5 @@ export function ReportTable<Row>({ table, rows, context, className }: ReportTabl
         </>
       )}
     />
-  );
-}
-
-function ExportLink({ href, label, title }: { href: string; label: string; title: string }) {
-  return (
-    <Button variant="ghost" size="sm" asChild>
-      <a
-        href={href}
-        aria-label={`${title}を${label}で出力`}
-        {...(label === "PDF" ? { target: "_blank", rel: "noopener" } : { download: true })}
-      >
-        <Download />
-        {label}
-      </a>
-    </Button>
   );
 }

@@ -33,7 +33,7 @@ export function ChangePasswordForm() {
   });
 
   return (
-    <form onSubmit={onSubmit} noValidate className="space-y-5 rounded-lg border bg-card p-6 shadow-sm">
+    <form onSubmit={onSubmit} noValidate className="space-y-4 rounded-lg border bg-card p-6 shadow-panel">
       <FormField
         id="currentPassword"
         label="現在のパスワード"

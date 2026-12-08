@@ -33,12 +33,12 @@ export default async function SupplierPerformancePage({ searchParams }: PageProp
     <DataList
       title="仕入先の評価"
       description={`${formatDate(fromIsoDate(from))}から今日までに入荷した明細で、納期と品質を評価します。`}
-      trail={[{ label: "購買管理" }]}
       path="/supplier-performance"
       params={params}
       total={rows.length}
       rows={rows.slice(start, start + params.size)}
       rowKey={(row) => row.id}
+      rowName={(row) => `${row.code} ${row.name}`}
       empty="条件に一致する仕入先はありません。検索条件を変えてお試しください。"
       filters={[
         { type: "text", name: "q", label: "仕入先コード・名称・フリガナ" },

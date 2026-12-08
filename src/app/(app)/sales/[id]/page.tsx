@@ -38,7 +38,7 @@ export default async function SaleDetailPage({ params }: PageProps<"/sales/[id]"
         title={sale.number}
         description={`${saleTypeLabel(sale)}: ${sale.customer.name}`}
         badge={<SaleStatusBadge sale={sale} />}
-        trail={[{ label: "販売管理" }, { label: "売上", href: "/sales" }]}
+        trail={[{ label: "売上", href: "/sales" }]}
         actions={
           <>
             {permissions.has("sales.edit") && <SaleActions sale={sale} />}
@@ -59,7 +59,7 @@ export default async function SaleDetailPage({ params }: PageProps<"/sales/[id]"
           <PrimaryLink href={`/sales/${related.id}`}>{related.number}</PrimaryLink>
         </Notice>
       )}
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         <DetailCard
           title="売上の内容"
           items={[
@@ -124,7 +124,7 @@ export default async function SaleDetailPage({ params }: PageProps<"/sales/[id]"
         />
       </div>
       <TableCard
-        className="mt-5"
+        className="mt-4"
         title={`明細(${sale.lines.length}行)`}
         aside={
           <span className="text-sm text-muted-foreground">
@@ -140,7 +140,7 @@ export default async function SaleDetailPage({ params }: PageProps<"/sales/[id]"
         rowKey={(line) => line.id}
         empty="明細はありません。"
         columns={[
-          { label: "行", align: "right", value: (line) => line.lineNumber },
+          { label: "行", align: "index", value: (line) => line.lineNumber },
           {
             label: "品名",
             value: (line) =>
@@ -163,7 +163,7 @@ export default async function SaleDetailPage({ params }: PageProps<"/sales/[id]"
       />
       {adjustments.length > 0 && (
         <TableCard
-          className="mt-5"
+          className="mt-4"
           title={`返品と値引(${adjustments.length}件)`}
           aside={
             <span className="text-sm text-muted-foreground">

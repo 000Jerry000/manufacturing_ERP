@@ -22,7 +22,6 @@ export default async function EditDefectReportPage({ params }: PageProps<"/defec
       <PageHeader
         title="不適合の編集"
         trail={[
-          { label: "品質管理" },
           { label: "不適合と対策", href: "/defect-reports" },
           { label: report.number, href: path },
         ]}

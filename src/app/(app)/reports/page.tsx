@@ -21,14 +21,13 @@ export default async function ReportIndexPage() {
       <PageHeader
         title="帳票"
         description="期間を選んで数字を確認し、表ごとのCSVか、1つにまとめたExcelとPDFで出力します。"
-        trail={[{ label: "経営分析" }]}
       />
-      <div className="gap-5 lg:columns-2 2xl:columns-3">
+      <div className="gap-4 lg:columns-2 2xl:columns-3">
         {groups.map(([key, label]) => {
           const reports = slugs.filter((slug) => REPORTS[slug].group === key);
           if (reports.length === 0) return null;
           return (
-            <Card key={key} className="mb-5 break-inside-avoid gap-0 pb-0">
+            <Card key={key} className="mb-4 break-inside-avoid gap-0 pb-0">
               <CardHeader className="pb-3">
                 <CardTitle>{label}</CardTitle>
               </CardHeader>
@@ -38,7 +37,7 @@ export default async function ReportIndexPage() {
                     <li key={slug} className="relative flex gap-3 px-6 py-3 transition-colors hover:bg-accent/40">
                       <FileText className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
                       <div className="min-w-0">
-                        <Link href={`/reports/${slug}`} className="text-sm font-medium text-primary after:absolute after:inset-0">
+                        <Link href={`/reports/${slug}`} className="text-sm font-medium text-link after:absolute after:inset-0">
                           {REPORTS[slug].title}
                         </Link>
                         <p className="mt-0.5 text-xs text-muted-foreground">{REPORTS[slug].description}</p>

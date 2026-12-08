@@ -37,7 +37,7 @@ export default async function PurchasingReportPage({ searchParams }: PageProps<"
           { label: "発注残高(現在)", value: yen(openAmount), href: hrefIf(context.permissions, "purchaseOrders.view", "/purchase-orders?status=ORDERED") },
         ]}
       />
-      <div className="mb-5">
+      <div className="mb-4">
         <SectionCard title="月別の仕入高" description="入荷した月で集計し、仕入先への返品は返品した月から引く">
           <ColumnChart
             title="月別の仕入高"
@@ -47,7 +47,7 @@ export default async function PurchasingReportPage({ searchParams }: PageProps<"
           />
         </SectionCard>
       </div>
-      <div className="grid gap-5">
+      <div className="grid gap-4">
         <ReportTable table="purchases-by-supplier" rows={suppliers} context={context} />
         <ReportTable table="purchases-by-month" rows={months} context={context} />
       </div>

@@ -33,7 +33,7 @@ export default async function SuggestionsPage({ searchParams }: PageProps<"/purc
       <PageHeader
         title="手配の提案"
         description="在庫、引当、生産計画、発注残と依頼中の数から見込みを計算し、発注点を下回る材料を示します。"
-        trail={[{ label: "購買管理" }, { label: "購買依頼", href: "/purchase-requests" }]}
+        trail={[{ label: "購買依頼", href: "/purchase-requests" }]}
         actions={<ExportButtons path={`${PATH}/export`} params={params} />}
       />
       <RequestNav current={PATH} />

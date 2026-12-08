@@ -13,5 +13,6 @@ export const GET = authorizedRoute("attendance.view", async (context, request) =
     title: `勤怠集計_${monthLabel(params.month)}`,
     columns: ATTENDANCE_MONTH_COLUMNS,
     rows: await listMonthlyAttendance(params),
+    rowKey: (row) => row.employee.id,
   });
 });

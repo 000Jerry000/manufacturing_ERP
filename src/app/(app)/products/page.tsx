@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import { ActiveBadge } from "@/components/common/active-badge";
+import { bulkActivation } from "@/components/common/bulk-actions";
 import { DataList, PrimaryLink } from "@/components/common/data-list";
 import { Quantity } from "@/components/common/quantity";
 import { categoryFilterOptions, listProductCategories } from "@/features/categories/queries";
 import { canViewSalesPrice } from "@/features/items/access";
+import { resumeProductsAction, stopProductsAction } from "@/features/products/actions";
 import { listProducts } from "@/features/products/queries";
 import { productListSchema } from "@/features/products/schema";
 import { requirePermission } from "@/server/auth/session";
@@ -19,12 +21,16 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
     <DataList
       title="製品"
       description="製造・販売する製品と、その部品構成を管理します。"
-      trail={[{ label: "マスタ管理" }]}
       path="/products"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.itemId}
+      rowName={(row) => `${row.item.code} ${row.item.name}`}
+      bulkActions={bulkActivation(permissions.has("products.edit"), {
+        stop: stopProductsAction,
+        resume: resumeProductsAction,
+      })}
       create={permissions.has("products.edit") && { href: "/products/new", label: "製品を登録" }}
       empty="条件に一致する製品はありません。検索条件を変えてお試しください。"
       filters={[
@@ -53,6 +59,12 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
           sortKey: "name",
           value: (row) => <PrimaryLink href={`/products/${row.itemId}`}>{row.item.name}</PrimaryLink>,
         },
+        {
+          label: "状態",
+          value: (row) => (
+            <ActiveBadge isActive={row.item.isActive} activeLabel="使用中" inactiveLabel="使用停止" />
+          ),
+        },
         { label: "区分", value: (row) => row.category.name },
         {
           label: "図番",
@@ -72,12 +84,6 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
           value: (row) => <Quantity value={row.standardPrice} unit={`円/${row.item.unit}`} />,
         },
         { label: "製造日数", align: "right", value: (row) => `${row.item.leadTimeDays}日` },
-        {
-          label: "状態",
-          value: (row) => (
-            <ActiveBadge isActive={row.item.isActive} activeLabel="使用中" inactiveLabel="使用停止" />
-          ),
-        },
       ]}
     />
   );

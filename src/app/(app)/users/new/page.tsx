@@ -21,7 +21,7 @@ export default async function NewUserPage({ searchParams }: PageProps<"/users/ne
       <PageHeader
         title="利用者の登録"
         description="登録すると仮パスワードが発行されます。"
-        trail={[{ label: "システム管理" }, { label: "利用者", href: "/users" }]}
+        trail={[{ label: "利用者", href: "/users" }]}
       />
       <UserForm
         roles={roles}

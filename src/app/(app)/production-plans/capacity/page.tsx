@@ -32,10 +32,10 @@ export default async function CapacityPage() {
   return (
     <>
       <PageHeader
-        title="生産計画"
+        title="工程の能力と、生産の遅れ"
         description="工程の能力に対する仕事の量と、必要日に間に合わない生産を確認します。"
-        trail={[{ label: "生産管理" }]}
-      />
+      trail={[{ label: "生産計画", href: "/production-plans" }]}
+        />
       <PlanNav current="/production-plans/capacity" />
       <StatTiles
         stats={[
@@ -63,7 +63,7 @@ export default async function CapacityPage() {
         title={`工程の能力(${monthDay(capacity.from)}〜${monthDay(capacity.to)}の${CAPACITY_DAYS}稼働日)`}
         aside={
           <div className="flex gap-2">
-            <ExportButtons path="/production-plans/capacity/export" params={{ table: "capacity" }} />
+            <ExportButtons size="sm" path="/production-plans/capacity/export" params={{ table: "capacity" }} />
           </div>
         }
         rows={capacity.rows}
@@ -110,13 +110,13 @@ export default async function CapacityPage() {
         予定の時間から、作業した時間を引いた残りで計算します。予定の日を過ぎても終わっていない仕事は、この期間に行うものとして加えます。
       </p>
       <DelayTable
-        className="mt-5"
+        className="mt-4"
         title={`遅れている生産と、遅れる見込みの生産(${delays.length}件)`}
         rows={delays}
         canViewSalesOrders={permissions.has("salesOrders.view")}
         aside={
           <div className="flex gap-2">
-            <ExportButtons path="/production-plans/capacity/export" params={{ table: "delays" }} />
+            <ExportButtons size="sm" path="/production-plans/capacity/export" params={{ table: "delays" }} />
           </div>
         }
       />

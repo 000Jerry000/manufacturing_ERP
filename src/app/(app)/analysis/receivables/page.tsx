@@ -49,7 +49,7 @@ export default async function ReceivableReportPage({ searchParams }: PageProps<"
           },
         ]}
       />
-      <div className="mb-5">
+      <div className="mb-4">
         <SectionCard title="支払期日からの日数" description="未回収の請求の金額">
           <ColumnChart
             title="支払期日からの日数ごとの未回収額"

@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { listHref } from "@/components/common/list-controls";
+import { listHref } from "@/lib/list-href";
 import { PageHeader } from "@/components/common/page-header";
 import { Button } from "@/components/ui/button";
 import { loadCalendar } from "@/features/calendar/service";
@@ -33,9 +33,9 @@ export default async function ProgressSchedulePage({ searchParams }: PageProps<"
   return (
     <>
       <PageHeader
-        title="生産進捗"
+        title="予定と実績の日程"
         description="製造指示の工程ごとに、予定した日程と、実際に作業した日程を比べます。"
-        trail={[{ label: "生産管理" }]}
+        trail={[{ label: "生産進捗", href: "/production-progress" }]}
         actions={
           <>
             <Button variant="outline" size="icon" asChild>

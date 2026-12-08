@@ -27,12 +27,12 @@ export default async function DefectReportsPage({ searchParams }: PageProps<"/de
     <DataList
       title="不適合と対策"
       description="検査や製造中、得意先からの連絡で見つけた不適合です。原因を調べて対策し、効果を確かめて完了にします。"
-      trail={[{ label: "品質管理" }]}
       path="/defect-reports"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.id}
+      rowName={(row) => row.number}
       create={permissions.has("inspections.edit") && { href: "/defect-reports/new", label: "不適合を報告" }}
       empty="条件に一致する不適合はありません。検索条件を変えてお試しください。"
       rowClassName={(row) => (row.status === "CANCELLED" ? "text-muted-foreground" : undefined)}
@@ -50,6 +50,7 @@ export default async function DefectReportsPage({ searchParams }: PageProps<"/de
           sortKey: "number",
           value: (row) => <PrimaryLink href={`/defect-reports/${row.id}`}>{row.number}</PrimaryLink>,
         },
+        { label: "状態", value: (row) => <DefectReportStatusBadge status={row.status} /> },
         { label: "発生日", sortKey: "occurredOn", value: (row) => formatDate(row.occurredOn) },
         { label: "見つけた場面", value: (row) => DEFECT_SOURCE_LABELS[row.source] },
         { label: "品目", className: "max-w-56 truncate", value: (row) => `${row.item.code} ${row.item.name}` },
@@ -67,7 +68,6 @@ export default async function DefectReportsPage({ searchParams }: PageProps<"/de
             </>
           ),
         },
-        { label: "状態", value: (row) => <DefectReportStatusBadge status={row.status} /> },
       ]}
     >
       <DefectNav current="/defect-reports" />

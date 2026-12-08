@@ -38,7 +38,7 @@ export default async function DefectReportPage({ params }: PageProps<"/defect-re
         title={report.number}
         description={`${item.code} ${item.name} ${report.defectCategory.name}`}
         badge={<DefectReportStatusBadge status={report.status} />}
-        trail={[{ label: "品質管理" }, { label: "不適合と対策", href: "/defect-reports" }]}
+        trail={[{ label: "不適合と対策", href: "/defect-reports" }]}
         actions={<DefectReportActions report={report} user={user} />}
       />
       {report.status === "CANCELLED" && <Notice>取り消しました。理由: {report.cancelReason}</Notice>}
@@ -49,7 +49,7 @@ export default async function DefectReportPage({ params }: PageProps<"/defect-re
             : "すべての対策の効果を確認しました。承認する権限のある人が、完了にできます。"}
         </Notice>
       )}
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         <DetailCard
           title="不適合の内容"
           items={[
@@ -107,7 +107,7 @@ export default async function DefectReportPage({ params }: PageProps<"/defect-re
             ["報告した人", report.reporter.name],
           ]}
         />
-        <div className="grid gap-5">
+        <div className="grid gap-4">
           <DetailCard
             title="原因と扱い"
             aside={<InvestigationButton report={report} user={user} />}
@@ -130,7 +130,7 @@ export default async function DefectReportPage({ params }: PageProps<"/defect-re
         </div>
       </div>
       <TableCard
-        className="mt-5"
+        className="mt-4"
         title="対策"
         aside={<AddActionButton report={report} user={user} assignees={assignees} />}
         rows={actions}
@@ -184,7 +184,7 @@ export default async function DefectReportPage({ params }: PageProps<"/defect-re
           },
           isActive && {
             label: "操作",
-            align: "right",
+            align: "action",
             value: (row) => <CorrectiveActionButtons report={report} action={row} user={user} />,
           },
         ]}

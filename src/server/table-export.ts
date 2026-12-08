@@ -40,20 +40,48 @@ type ExportOptions<Row> = {
 };
 
 /**
+ * 一覧で選んだ行だけを出力するときの、行のキー。一覧画面の rowKey と同じ値にする。
+ * 伝票の明細を出力する場合のように、行そのものに ID がなければ省略できない。行を選べない表では null にする。
+ */
+type RowKey<Row> = Row extends { id: string } | { itemId: string }
+  ? { rowKey?: ((row: Row) => string) | null }
+  : { rowKey: ((row: Row) => string) | null };
+
+/** ほとんどの一覧は、伝票かマスタの ID で行を見分ける */
+function defaultRowKey(row: unknown): string {
+  const { id, itemId } = row as { id?: string; itemId?: string };
+  return id ?? itemId ?? "";
+}
+
+/** 一覧で選んだ行のキー。選ばずに、すべての行を出力するときは null */
+export function selectedKeysOf(request: Request): ReadonlySet<string> | null {
+  const ids = new URL(request.url).searchParams.get("ids");
+  return ids === null ? null : new Set(ids.split(","));
+}
+
+/**
  * 一覧を CSV、Excel(?format=xlsx)、PDF(?format=pdf)で出力し、誰が何件出力したかを監査ログに残す。
  * 絞り込み条件は一覧画面と同じ URL パラメーターで受け取る。
  */
 export async function exportTable<Row>(
   context: ServiceContext,
   request: Request,
-  { entityType, title, columns, rows, total, conditions }: ExportOptions<Row>,
+  options: ExportOptions<Row> & RowKey<Row>,
 ): Promise<Response> {
+  const { entityType, title, columns, rows: allRows, total, conditions } = options;
+  const { rowKey = defaultRowKey } = options as { rowKey?: ((row: Row) => string) | null };
   const format = exportFormatOf(request);
+  const params = searchParamsOf(request) as Record<string, string>;
+  const selected = rowKey && selectedKeysOf(request);
+  const rows = selected ? allRows.filter((row) => selected.has(rowKey!(row))) : allRows;
   if (format !== "csv") {
     return exportDocument(context, format, entityType, {
       title: title.replaceAll("_", " "),
-      conditions: conditions ?? listConditions(searchParamsOf(request) as Record<string, string>),
-      tables: [prepareTable({ title, columns, rows, total })],
+      conditions: [
+        ...(conditions ?? listConditions(params)),
+        ...(selected ? [`選択した${formatCount(rows.length)}件`] : []),
+      ],
+      tables: [prepareTable({ title, columns, rows, total: selected ? null : total })],
     });
   }
   await auditExport(context, entityType, title, format, rows.length);

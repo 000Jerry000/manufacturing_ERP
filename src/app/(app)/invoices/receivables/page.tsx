@@ -21,9 +21,9 @@ export default async function ReceivablesPage() {
   return (
     <>
       <PageHeader
-        title="請求"
+        title="売掛金"
         description="得意先ごとの売掛金の残高です。支払期限を過ぎた金額が大きい順に並んでいます。"
-        trail={[{ label: "請求・入金" }]}
+        trail={[{ label: "請求", href: "/invoices" }]}
         actions={<ExportButtons path="/invoices/receivables/export" />}
       />
       <InvoiceNav current="/invoices/receivables" permissions={permissions} />
@@ -65,8 +65,8 @@ export default async function ReceivablesPage() {
             value: (row) => (row.unapplied.isZero() ? "–" : formatYen(row.unapplied)),
           },
           permissions.has("payments.edit") && {
-            label: "登録",
-            align: "right",
+            label: "操作",
+            align: "action",
             value: (row) => (
               <Button size="sm" variant="outline" asChild>
                 <Link href={`/payments/new?customer=${row.customerId}`}>

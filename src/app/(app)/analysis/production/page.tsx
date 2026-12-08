@@ -52,7 +52,7 @@ export default async function ProductionReportPage({ searchParams }: PageProps<"
           },
         ]}
       />
-      <div className="mb-5 grid gap-5 xl:grid-cols-2">
+      <div className="mb-4 grid gap-4 xl:grid-cols-2">
         <SectionCard title="月別の完成件数" description="必要日までに完成したかどうかの内訳">
           <ColumnChart
             title="月別の完成件数"
@@ -81,7 +81,7 @@ export default async function ProductionReportPage({ searchParams }: PageProps<"
           />
         </SectionCard>
       </div>
-      <div className="grid gap-5">
+      <div className="grid gap-4">
         <ReportTable table="production-by-month" rows={months} context={context} />
         <ReportTable table="efficiency-by-month" rows={efficiency} context={context} />
         <ReportTable table="production-by-process" rows={processes} context={context} />

@@ -104,12 +104,18 @@ export function CorrectDayButton({ employee, day, standardHours, isDirect }: Cor
   );
 }
 
-/** 承認と却下。自分の勤怠は、ほかの人が承認する */
+/** 自分の勤怠と、自分が申請したものは、ほかの人が承認する(システム管理者を除く) */
+export const canApproveCorrection = (row: CorrectionRow, user: CurrentUser) =>
+  row.status === "PENDING" &&
+  user.permissions.has("attendance.approve") &&
+  (user.isAdmin || (user.employeeId !== row.employee.id && row.requestedById !== user.id));
+
+/** 承認と却下 */
 export function CorrectionDecision({ row, user }: { row: CorrectionRow; user: CurrentUser }) {
   if (row.status !== "PENDING") return null;
   const input = { id: row.id, version: row.version };
   const isOwn = user.employeeId === row.employee.id;
-  const canApprove = user.permissions.has("attendance.approve") && (user.isAdmin || (!isOwn && row.requestedById !== user.id));
+  const canApprove = canApproveCorrection(row, user);
   return (
     <span className="inline-flex gap-1.5">
       {isOwn && (

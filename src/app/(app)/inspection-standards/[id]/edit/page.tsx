@@ -22,7 +22,6 @@ export default async function ReviseInspectionStandardPage({ params }: PageProps
         title={`検査基準の改訂(第${standard.revision + 1}版)`}
         description={`${standard.item.code} ${standard.item.name} / ${standardTarget(standard)}。いまの版は旧版として残し、これまでの検査の記録は変わりません。`}
         trail={[
-          { label: "品質管理" },
           { label: "検査基準", href: "/inspection-standards" },
           { label: `${standard.item.code} 第${standard.revision}版`, href: path },
         ]}

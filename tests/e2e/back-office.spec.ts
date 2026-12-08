@@ -116,7 +116,7 @@ test("打刻、休暇の申請、打刻もれの修正から、1か月分の承�
   await expect(page.getByRole("row", { name: /三浦 拓海/ }).getByText("有", { exact: true }).first()).toBeVisible();
   await page.goto("/attendance/corrections");
   await page.getByRole("row", { name: /三浦 拓海/ }).getByRole("button", { name: "承認" }).first().click();
-  await expect(page.getByRole("row", { name: /三浦 拓海.*打刻を忘れたため.*修正済/ })).toBeVisible();
+  await expect(page.getByRole("row", { name: /三浦 拓海.*修正済.*打刻を忘れたため/ })).toBeVisible();
 
   await page.goto(`/attendance?month=${lastMonth}&q=E0005`);
   await page.getByRole("link", { name: "三浦 拓海" }).click();

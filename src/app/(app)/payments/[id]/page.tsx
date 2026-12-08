@@ -32,7 +32,7 @@ export default async function PaymentDetailPage({ params }: PageProps<"/payments
         title={payment.number}
         description={payment.customer.name}
         badge={<PaymentStatusBadge payment={payment} />}
-        trail={[{ label: "請求・入金" }, { label: "入金", href: "/payments" }]}
+        trail={[{ label: "入金", href: "/payments" }]}
         actions={
           canEdit && (
             <>
@@ -69,7 +69,7 @@ export default async function PaymentDetailPage({ params }: PageProps<"/payments
           {payment.cancelReason}
         </Notice>
       )}
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         <DetailCard
           title="入金の内容"
           items={[
@@ -109,7 +109,7 @@ export default async function PaymentDetailPage({ params }: PageProps<"/payments
         />
       </div>
       <TableCard
-        className="mt-5"
+        className="mt-4"
         title={payment.cancelledAt ? "取り消す前に充てていた請求" : `充てた請求(${payment.allocations.length}件)`}
         rows={payment.allocations}
         rowKey={(row) => row.id}

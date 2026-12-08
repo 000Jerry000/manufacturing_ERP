@@ -18,7 +18,6 @@ export default async function EditSalesOrderPage({ params }: PageProps<"/sales-o
       <PageHeader
         title="受注の編集"
         trail={[
-          { label: "販売管理" },
           { label: "受注", href: "/sales-orders" },
           { label: order.number, href: `/sales-orders/${order.id}` },
         ]}

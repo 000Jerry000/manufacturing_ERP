@@ -25,12 +25,13 @@ export default async function ProductCostsPage({ searchParams }: PageProps<"/cos
     <DataList
       title="製品ごとの原価"
       description="完成した製造をまとめ、製品1単位あたりの原価を、完成数で加重した平均で示します。途中で中止した製造は含みません。"
-      trail={[{ label: "生産管理" }, { label: "製造原価", href: "/costs" }]}
+      trail={[{ label: "製造原価", href: "/costs" }]}
       path="/costs/products"
       params={params}
       total={rows.length}
       rows={rows.slice(start, start + params.size)}
       rowKey={(row) => row.item.id}
+      rowName={(row) => `${row.item.code} ${row.item.name}`}
       empty="この期間に完成した製造はありません。検索条件を変えてお試しください。"
       filters={[
         { type: "text", name: "q", label: "製品コード・製品名" },
@@ -94,23 +95,25 @@ export default async function ProductCostsPage({ searchParams }: PageProps<"/cos
             row.sales.isZero() ? "–" : <Profit sales={row.sales} profit={row.profit} isEstimate={row.hasEstimate} />,
         },
       ]}
+      summary={
+        <ListTotals
+          items={[
+            ["実際原価", formatYen(actual)],
+            ["差異", <Variance key="variance" planned={planned} actual={actual} withRate />],
+            !sales.isZero() && [
+              "粗利",
+              <Profit
+                key="profit"
+                sales={sales}
+                profit={sum(rows.map((row) => row.profit))}
+                isEstimate={rows.some((row) => row.hasEstimate)}
+              />,
+            ],
+          ]}
+        />
+      }
     >
       <CostNav current="/costs/products" />
-      <ListTotals
-        items={[
-          ["実際原価", formatYen(actual)],
-          ["差異", <Variance key="variance" planned={planned} actual={actual} withRate />],
-          !sales.isZero() && [
-            "粗利",
-            <Profit
-              key="profit"
-              sales={sales}
-              profit={sum(rows.map((row) => row.profit))}
-              isEstimate={rows.some((row) => row.hasEstimate)}
-            />,
-          ],
-        ]}
-      />
     </DataList>
   );
 }

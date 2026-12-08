@@ -13,7 +13,7 @@ export default async function NewMaterialPage() {
     <>
       <PageHeader
         title="材料の登録"
-        trail={[{ label: "マスタ管理" }, { label: "材料", href: "/materials" }]}
+        trail={[{ label: "材料", href: "/materials" }]}
       />
       <MaterialForm
         categories={categories}

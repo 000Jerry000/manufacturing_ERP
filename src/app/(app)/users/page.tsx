@@ -17,12 +17,12 @@ export default async function UsersPage({ searchParams }: PageProps<"/users">) {
     <DataList
       title="利用者"
       description="システムにログインできる社員と、割り当てたロールを管理します。"
-      trail={[{ label: "システム管理" }]}
       path="/users"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.id}
+      rowName={(row) => row.name}
       create={permissions.has("users.edit") && { href: "/users/new", label: "利用者を登録" }}
       empty="条件に一致する利用者はいません。検索条件を変えてお試しください。"
       filters={[
@@ -58,9 +58,9 @@ export default async function UsersPage({ searchParams }: PageProps<"/users">) {
             </>
           ),
         },
+        { label: "状態", value: (row) => <UserStatus {...row} /> },
         { label: "ログインID", sortKey: "email", value: (row) => row.email },
         { label: "ロール", value: (row) => row.roles.map(({ role }) => role.name).join("、") },
-        { label: "状態", value: (row) => <UserStatus {...row} /> },
         {
           label: "最終ログイン",
           sortKey: "lastLoginAt",

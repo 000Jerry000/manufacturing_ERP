@@ -57,7 +57,7 @@ export function CustomerForm({ editing, defaultValues }: CustomerFormProps) {
   return (
     <EntityForm
       onSubmit={onSubmit}
-      isSubmitting={form.formState.isSubmitting}
+      state={form.formState}
       submitLabel={editing ? "変更を保存" : "登録する"}
       cancelHref={editing ? `/customers/${editing.id}` : "/customers"}
     >

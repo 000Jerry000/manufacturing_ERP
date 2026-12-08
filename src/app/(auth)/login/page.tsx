@@ -20,10 +20,8 @@ export default async function LoginPage() {
 
   return (
     <div className="w-full max-w-sm">
-      <h1 className="text-xl font-bold text-primary">Manufacturing ERP Pro</h1>
-      <p className="mt-1 mb-6 text-sm text-muted-foreground">
-        ログインIDとパスワードを入力してください。
-      </p>
+      <h1 className="text-xl font-bold">ログイン</h1>
+      <p className="mt-1 mb-5 text-[13px] text-muted-foreground">ログインIDとパスワードを入力してください。</p>
       <LoginForm demoAccounts={demoAccounts} />
     </div>
   );

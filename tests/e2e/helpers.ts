@@ -44,6 +44,13 @@ export async function loginAs(page: Page, account: string, password: string) {
   sessions.set(account, await context.cookies());
 }
 
+/** メインメニューのグループを開いて、画面を選ぶ */
+export async function openFromMenu(page: Page, group: string, item: string) {
+  const menu = page.getByRole("navigation", { name: "メインメニュー" });
+  await menu.getByRole("button", { name: group, exact: true }).click();
+  await menu.getByRole("link", { name: item, exact: true }).click();
+}
+
 /** 今日から days 日後の日付(日本時間) */
 export const isoDate = (days: number) =>
   new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo" }).format(new Date(Date.now() + days * 86_400_000));

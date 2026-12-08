@@ -42,7 +42,6 @@ export default async function ProductionPlansPage({ searchParams }: PageProps<"/
       <PageHeader
         title="生産計画"
         description="計画と製造指示の日程を確認し、工程の負荷が能力を超えないように調整します。"
-        trail={[{ label: "生産管理" }]}
         actions={
           <>
             <Button variant="outline" size="icon" asChild>
@@ -79,9 +78,9 @@ export default async function ProductionPlansPage({ searchParams }: PageProps<"/
           </Link>
         </Notice>
       )}
-      <h2 className="mb-2 text-base font-medium">日程({orders.length}件)</h2>
+      <h2 className="mb-2 text-[15px] leading-snug font-bold">日程({orders.length}件)</h2>
       <ScheduleChart {...timeline} orders={orders} />
-      <h2 className="mt-8 mb-2 text-base font-medium">工程の負荷(%)</h2>
+      <h2 className="mt-8 mb-2 text-[15px] leading-snug font-bold">工程の負荷(%)</h2>
       <LoadChart {...timeline} loads={loads} />
     </>
   );

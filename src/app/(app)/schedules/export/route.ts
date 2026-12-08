@@ -13,5 +13,6 @@ export const GET = authorizedRoute("attendance.view", async (context, request) =
     title: `勤務予定_${monthLabel(params.month)}`,
     columns: SCHEDULE_COLUMNS,
     rows: await listScheduleDaysForExport(params),
+    rowKey: null,
   });
 });

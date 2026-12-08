@@ -4,6 +4,7 @@ import { createProcessSchema, updateProcessSchema } from "@/features/processes/s
 import { createProcess, processLifecycle, updateProcess } from "@/features/processes/service";
 import { idInput, setActiveInput } from "@/lib/fields";
 import { authorizedMutation } from "@/server/authorized";
+import { bulk } from "@/server/bulk";
 
 const permission = "processes.edit";
 
@@ -24,6 +25,14 @@ export const setProcessActiveAction = authorizedMutation({
   schema: setActiveInput,
   handler: (context, { id, isActive }) => processLifecycle.setActive(context, id, isActive),
 });
+
+export const stopProcessesAction = authorizedMutation(
+  bulk(permission, (context, { id }) => processLifecycle.setActive(context, id, false)),
+);
+
+export const resumeProcessesAction = authorizedMutation(
+  bulk(permission, (context, { id }) => processLifecycle.setActive(context, id, true)),
+);
 
 export const removeProcessAction = authorizedMutation({
   permission,

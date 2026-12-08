@@ -13,8 +13,8 @@ export default async function PasswordChangePage() {
 
   return (
     <div className="w-full max-w-sm">
-      <h1 className="text-xl font-bold text-primary">パスワード変更</h1>
-      <p className="mt-1 mb-6 text-sm text-muted-foreground">
+      <h1 className="text-xl font-bold">パスワード変更</h1>
+      <p className="mt-1 mb-5 text-[13px] text-muted-foreground">
         {user.mustChangePassword
           ? "仮パスワードでログインしています。業務を始める前に、新しいパスワードを設定してください。"
           : "変更すると、ほかの端末ではログアウトされます。"}
@@ -23,12 +23,12 @@ export default async function PasswordChangePage() {
       <div className="mt-4 text-center text-sm">
         {user.mustChangePassword ? (
           <form action={logoutAction}>
-            <button type="submit" className="text-primary underline-offset-4 hover:underline">
+            <button type="submit" className="text-link underline-offset-4 hover:underline">
               変更せずにログアウトする
             </button>
           </form>
         ) : (
-          <Link href="/" className="text-primary underline-offset-4 hover:underline">
+          <Link href="/" className="text-link underline-offset-4 hover:underline">
             変更せずにホームへ戻る
           </Link>
         )}

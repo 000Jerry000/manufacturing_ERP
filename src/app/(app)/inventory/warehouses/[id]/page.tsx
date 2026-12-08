@@ -37,7 +37,6 @@ export default async function WarehouseDetailPage({ params }: PageProps<"/invent
         description={warehouse.code}
         badge={<ActiveBadge isActive={warehouse.isActive} activeLabel="使用中" inactiveLabel="使用停止" />}
         trail={[
-          { label: "在庫管理" },
           { label: "在庫照会", href: "/inventory" },
           { label: "倉庫", href: "/inventory/warehouses" },
         ]}

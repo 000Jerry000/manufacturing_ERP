@@ -15,7 +15,6 @@ export default async function EditSupplierPage({ params }: PageProps<"/suppliers
       <PageHeader
         title="仕入先の編集"
         trail={[
-          { label: "マスタ管理" },
           { label: "仕入先", href: "/suppliers" },
           { label: supplier.name, href: `/suppliers/${supplier.id}` },
         ]}

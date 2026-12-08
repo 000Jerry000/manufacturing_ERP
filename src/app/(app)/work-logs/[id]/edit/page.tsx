@@ -28,7 +28,6 @@ export default async function CorrectWorkLogPage({ params }: PageProps<"/work-lo
         title="作業実績の訂正"
         description={`${number} ${operation.process.name} ${operation.productionOrder.item.name}`}
         trail={[
-          { label: "生産管理" },
           { label: "作業実績", href: "/work-logs" },
           { label: number, href: `/work-logs/${log.id}` },
         ]}

@@ -6,11 +6,13 @@ import { useRouter } from "next/navigation";
 import { type Control, useController, useFieldArray, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { EntityForm, FormSection, TextField } from "@/components/common/form-controls";
+import { FormBody, FormCell, FormHead, FormRow, FormTable } from "@/components/common/form-table";
 import { CellError } from "@/components/common/lines-editor";
+import { EmptyRow } from "@/components/common/list-controls";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableHead } from "@/components/ui/table";
 import { updateRoutingAction } from "@/features/products/actions";
 import { type RoutingFormValues, routingSchema } from "@/features/products/schema";
 import { applyActionErrors } from "@/lib/form-errors";
@@ -53,7 +55,7 @@ export function RoutingForm({ product, processes, defaultValues }: RoutingFormPr
   return (
     <EntityForm
       onSubmit={onSubmit}
-      isSubmitting={form.formState.isSubmitting}
+      state={form.formState}
       submitLabel="工程を保存"
       cancelHref={`/routings/${product.id}`}
       className="max-w-7xl"
@@ -61,28 +63,22 @@ export function RoutingForm({ product, processes, defaultValues }: RoutingFormPr
       <FormSection title="変更の内容" description="保存すると新しい版になり、次に作る生産計画から使います。">
         <TextField control={control} name="notes" label="変更の理由" hint="改善の内容や、変えた理由" />
       </FormSection>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead className="w-12 min-w-12 text-right">順</TableHead>
-            <TableHead className="min-w-48">工程</TableHead>
-            <TableHead className="w-32 min-w-32">段取り(分)</TableHead>
-            <TableHead className="w-36 min-w-36">加工(分/{product.unit})</TableHead>
-            <TableHead className="w-36 min-w-36">外注単価(円/{product.unit})</TableHead>
-            <TableHead className="w-28 min-w-28">外注日数</TableHead>
-            <TableHead className="min-w-40">作業の注意点</TableHead>
-            <TableHead className="w-32 min-w-32">
-              <span className="sr-only">行の操作</span>
-            </TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
+      <FormTable>
+        <FormHead>
+          <TableHead className="w-12 min-w-12 text-right">順</TableHead>
+          <TableHead className="min-w-48">工程</TableHead>
+          <TableHead className="w-28 min-w-28">段取り(分)</TableHead>
+          <TableHead className="w-32 min-w-32">加工(分/{product.unit})</TableHead>
+          <TableHead className="w-36 min-w-36">外注単価(円/{product.unit})</TableHead>
+          <TableHead className="w-28 min-w-28">外注日数</TableHead>
+          <TableHead className="min-w-36">作業の注意点</TableHead>
+          <TableHead className="w-32 min-w-32">
+            <span className="sr-only">行の操作</span>
+          </TableHead>
+        </FormHead>
+        <FormBody>
           {fields.length === 0 && (
-            <TableRow className="hover:bg-transparent">
-              <TableCell colSpan={8} className="py-10 text-center text-muted-foreground">
-                工程が登録されていません。「工程を追加」から、作業する順に登録してください。
-              </TableCell>
-            </TableRow>
+            <EmptyRow colSpan={8}>工程が登録されていません。「工程を追加」から、作業する順に登録してください。</EmptyRow>
           )}
           {fields.map((field, index) => (
             <StepRow
@@ -95,8 +91,8 @@ export function RoutingForm({ product, processes, defaultValues }: RoutingFormPr
               onRemove={() => remove(index)}
             />
           ))}
-        </TableBody>
-      </Table>
+        </FormBody>
+      </FormTable>
       <div className="border-y p-4">
         <Button type="button" variant="outline" onClick={() => append(EMPTY_STEP, { shouldFocus: false })}>
           <Plus />
@@ -128,9 +124,12 @@ function StepRow({ control, index, processes, isLast, onMove, onRemove }: StepRo
   const cell = { control, index };
 
   return (
-    <TableRow className="align-top hover:bg-transparent">
-      <TableCell className="pt-4 text-right align-top tabular-nums">{row}</TableCell>
-      <TableCell className="align-top">
+    <FormRow>
+      <FormCell span="main" className="pt-3.5 text-right tabular-nums">
+        {row}
+        <span className="hidden @max-[52rem]:inline">番目</span>
+      </FormCell>
+      <FormCell label="工程" span="wide">
         <Select value={value} onValueChange={onChange}>
           <SelectTrigger
             ref={ref}
@@ -150,13 +149,13 @@ function StepRow({ control, index, processes, isLast, onMove, onRemove }: StepRo
           </SelectContent>
         </Select>
         <CellError message={fieldState.error?.message} />
-      </TableCell>
-      <NumberCell {...cell} name="setupMinutes" label={`${row}番目の段取り時間`} disabled={isOutsourced} />
-      <NumberCell {...cell} name="runMinutes" label={`${row}番目の加工時間`} disabled={isOutsourced} />
-      <NumberCell {...cell} name="outsourceUnitPrice" label={`${row}番目の外注単価`} disabled={!isOutsourced} />
-      <NumberCell {...cell} name="outsourceDays" label={`${row}番目の外注日数`} disabled={!isOutsourced} />
-      <NumberCell {...cell} name="notes" label={`${row}番目の注意点`} isText />
-      <TableCell className="align-top">
+      </FormCell>
+      <NumberCell {...cell} name="setupMinutes" head="段取り(分)" label={`${row}番目の段取り時間`} disabled={isOutsourced} />
+      <NumberCell {...cell} name="runMinutes" head="加工(分)" label={`${row}番目の加工時間`} disabled={isOutsourced} />
+      <NumberCell {...cell} name="outsourceUnitPrice" head="外注単価(円)" label={`${row}番目の外注単価`} disabled={!isOutsourced} />
+      <NumberCell {...cell} name="outsourceDays" head="外注日数" label={`${row}番目の外注日数`} disabled={!isOutsourced} />
+      <NumberCell {...cell} name="notes" head="作業の注意点" label={`${row}番目の注意点`} isText />
+      <FormCell span="corner">
         <div className="flex justify-end">
           <Button
             type="button"
@@ -182,8 +181,8 @@ function StepRow({ control, index, processes, isLast, onMove, onRemove }: StepRo
             <Trash2 />
           </Button>
         </div>
-      </TableCell>
-    </TableRow>
+      </FormCell>
+    </FormRow>
   );
 }
 
@@ -192,14 +191,16 @@ type NumberCellProps = {
   index: number;
   name: keyof RoutingFormValues["steps"][number];
   label: string;
+  /** 表の見出しと同じ項目名 */
+  head: string;
   disabled?: boolean;
   isText?: boolean;
 };
 
-function NumberCell({ control, index, name, label, disabled, isText }: NumberCellProps) {
+function NumberCell({ control, index, name, label, head, disabled, isText }: NumberCellProps) {
   const { field, fieldState } = useController({ control, name: `steps.${index}.${name}` });
   return (
-    <TableCell className="align-top">
+    <FormCell label={head} span={isText ? "wide" : "normal"}>
       <Input
         {...field}
         aria-label={label}
@@ -213,6 +214,6 @@ function NumberCell({ control, index, name, label, disabled, isText }: NumberCel
         className={isText ? undefined : "text-right tabular-nums read-only:bg-muted"}
       />
       <CellError message={fieldState.error?.message} />
-    </TableCell>
+    </FormCell>
   );
 }

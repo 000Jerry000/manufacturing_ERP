@@ -15,8 +15,9 @@ import {
   TextField,
   TextareaField,
 } from "@/components/common/form-controls";
+import { FormBody, FormCell, FormHead, FormRow, FormTable } from "@/components/common/form-table";
 import { Button } from "@/components/ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableHead } from "@/components/ui/table";
 import {
   type InspectedItemOption,
   createStandardAction,
@@ -82,7 +83,7 @@ export function StandardForm({ revising, defaultValues, item: initialItem, proce
   return (
     <EntityForm
       onSubmit={onSubmit}
-      isSubmitting={formState.isSubmitting}
+      state={formState}
       submitLabel={revising ? "改訂する" : "登録する"}
       cancelHref={cancelHref}
       className="max-w-6xl"
@@ -146,33 +147,31 @@ export function StandardForm({ revising, defaultValues, item: initialItem, proce
             寸法などの測定値は、下限と上限で自動的に判定します。外観などは、合格の基準を文章で入力します。
           </p>
         </div>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              {CELLS.map((cell) => (
-                <TableHead key={cell.name} className={cell.width}>
-                  {cell.label}
-                </TableHead>
-              ))}
-              <TableHead className="w-12 min-w-12">
-                <span className="sr-only">行の操作</span>
+        <FormTable>
+          <FormHead>
+            {CELLS.map((cell) => (
+              <TableHead key={cell.name} className={cell.width}>
+                {cell.label}
               </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
+            ))}
+            <TableHead className="w-12 min-w-12">
+              <span className="sr-only">行の操作</span>
+            </TableHead>
+          </FormHead>
+          <FormBody>
             {items.fields.map((field, index) => (
-              <TableRow key={field.id} className="hover:bg-transparent">
+              <FormRow key={field.id}>
                 {CELLS.map((cell) => (
-                  <TableCell key={cell.name} className="align-top">
+                  <FormCell key={cell.name} label={cell.label} span={cell.numeric ? "normal" : "wide"}>
                     <CellInput
                       control={control}
                       name={`items.${index}.${cell.name}` as FieldPath<StandardFormValues>}
                       label={`${index + 1}行目の${cell.label}`}
                       numeric={cell.numeric}
                     />
-                  </TableCell>
+                  </FormCell>
                 ))}
-                <TableCell className="align-top">
+                <FormCell span="corner">
                   <Button
                     type="button"
                     variant="ghost"
@@ -182,11 +181,11 @@ export function StandardForm({ revising, defaultValues, item: initialItem, proce
                   >
                     <Trash2 />
                   </Button>
-                </TableCell>
-              </TableRow>
+                </FormCell>
+              </FormRow>
             ))}
-          </TableBody>
-        </Table>
+          </FormBody>
+        </FormTable>
         <div className="border-t p-4">
           <Button
             type="button"
