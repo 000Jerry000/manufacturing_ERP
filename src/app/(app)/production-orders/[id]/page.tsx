@@ -1,5 +1,7 @@
+import { ShoppingCart } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ActionButton } from "@/components/common/action-button";
 import { TableCard } from "@/components/common/data-table";
 import { DetailCard, RelatedLink } from "@/components/common/detail-card";
 import { Notice } from "@/components/common/notice";
@@ -17,7 +19,7 @@ import { listInspectionsOf } from "@/features/inspections/queries";
 import { INSPECTION_TYPE_LABELS } from "@/features/inspections/schema";
 import { canViewProductCost } from "@/features/items/access";
 import { productSpecification } from "@/features/lookup/options";
-import { checkMaterials } from "@/features/production/availability";
+import { checkMaterials, remainingMaterials } from "@/features/production/availability";
 import { totalCost } from "@/features/production/cost";
 import { assessDelay } from "@/features/production/delay";
 import { inputQuantityOf } from "@/features/production/progress";
@@ -26,6 +28,9 @@ import { OperationStatusBadge, PriorityBadge, ProductionStatusBadge } from "@/fe
 import { getProductionOrder } from "@/features/production/queries";
 import { AVAILABILITY, PRIORITY_LABELS, workOrderNumber } from "@/features/production/schema";
 import { getBomOn } from "@/features/products/queries";
+import { requestShortagesAction } from "@/features/purchase-requests/actions";
+import { listRequestsOf, requestProgress } from "@/features/purchase-requests/queries";
+import { RequestProgressBadge } from "@/features/purchase-requests/request-progress-badge";
 import { canChangeWork } from "@/features/work-logs/access";
 import { workLogStatus } from "@/features/work-logs/columns";
 import { getOwnEmployee, getRunningWork, listWorkLogsOf } from "@/features/work-logs/queries";
@@ -39,7 +44,7 @@ import {
   StartWorkButton,
 } from "@/features/work-logs/work-actions";
 import { businessToday, formatCount, formatDate, formatDateTime, formatDecimal, formatYen, toIsoDate } from "@/lib/format";
-import { Decimal, sum, toDecimal } from "@/lib/money";
+import { sum, toDecimal } from "@/lib/money";
 import { findByRouteId } from "@/lib/route-params";
 import { requirePermission } from "@/server/auth/session";
 import { db } from "@/server/db";
@@ -55,12 +60,13 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
   const plannedStart = toIsoDate(order.plannedStart);
   const today = businessToday();
   // 出庫していない分が、在庫と入荷の予定でそろうかどうか
-  const remaining = order.materials.map((line) => ({
-    itemId: line.itemId,
-    requiredQuantity: Decimal.max(toDecimal(line.requiredQuantity).sub(toDecimal(line.issuedQuantity)), 0),
-  }));
+  const remaining = remainingMaterials(order.materials);
   const availability = isOpen ? await checkMaterials(db, remaining, { startDate: plannedStart, own: remaining }) : [];
   const missing = availability.filter((row) => row.status === "SHORT" || row.status === "LATE");
+  const isMaterial = (itemId: string) => order.materials.find((line) => line.itemId === itemId)?.item.type === "MATERIAL";
+  const canRequest =
+    permissions.has("purchaseRequests.edit") && missing.some((row) => row.status === "SHORT" && isMaterial(row.itemId));
+  const requests = permissions.has("purchaseRequests.view") ? await listRequestsOf(order.id) : [];
   const delay = isOpen ? assessDelay(order, today, await loadCalendar(db)) : null;
   const latestBom = status === "PLANNED" ? await getBomOn(db, item.id, plannedStart) : null;
   const isOnFloor = isOpen && status !== "PLANNED";
@@ -188,6 +194,23 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
                 </RelatedLink>
               ),
             ],
+            ...(requests.length > 0
+              ? ([
+                  [
+                    "部材の購買依頼",
+                    <span key="requests" className="grid gap-1">
+                      {requests.map((row) => (
+                        <span key={row.id} className="inline-flex flex-wrap items-center gap-2">
+                          <RelatedLink href={`/purchase-requests/${row.id}`} allowed>
+                            {row.number}
+                          </RelatedLink>
+                          <RequestProgressBadge progress={requestProgress(row)} />
+                        </span>
+                      ))}
+                    </span>,
+                  ],
+                ] as const)
+              : []),
             ["備考", order.notes],
           ]}
         />
@@ -355,6 +378,25 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
       <TableCard
         className="mt-4"
         title="部材"
+        aside={
+          canRequest && (
+            <ActionButton
+              action={requestShortagesAction}
+              input={{ id: order.id, version: order.version }}
+              size="sm"
+              success="購買依頼を作成しました"
+              dialog={{
+                title: "不足分の購買依頼を作成しますか?",
+                description:
+                  "在庫と、手配済みの入荷の予定では足りない材料を、発注単位に切り上げて、1件の購買依頼にします。作成したあとに、数や納期を変えられます。",
+                confirmLabel: "作成する",
+              }}
+            >
+              <ShoppingCart />
+              不足分の購買依頼を作成
+            </ActionButton>
+          )
+        }
         rows={order.materials}
         rowKey={(line) => line.id}
         empty="部材はありません。"
@@ -401,6 +443,11 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
                   <StatusBadge tone={AVAILABILITY[row.status].tone}>{AVAILABILITY[row.status].label}</StatusBadge>
                   {row.status === "SHORT" && `${formatDecimal(row.shortage)}${row.unit}`}
                   {row.arrival && `${row.arrival.replaceAll("-", "/")}予定`}
+                  {row.status === "SHORT" && line.item.type === "PRODUCT" && permissions.has("productionPlans.edit") && (
+                    <RelatedLink href={`/production-plans/new?item=${line.itemId}`} allowed>
+                      生産を計画
+                    </RelatedLink>
+                  )}
                 </span>
               );
             },

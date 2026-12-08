@@ -20,6 +20,7 @@ import {
 import { hoursText } from "@/features/schedules/schedule";
 import { CODE_HINT, optionsOf, selectableOptions } from "@/lib/fields";
 import { applyActionErrors } from "@/lib/form-errors";
+import { useSend } from "@/lib/use-send";
 
 type EmployeeFormProps = {
   /** 省略時は新規登録 */
@@ -31,6 +32,7 @@ type EmployeeFormProps = {
 
 export function EmployeeForm({ editing, departments, patterns, defaultValues }: EmployeeFormProps) {
   const router = useRouter();
+  const send = useSend();
   const form = useForm({
     resolver: zodResolver(createEmployeeSchema, undefined, { raw: true }),
     defaultValues,
@@ -39,13 +41,13 @@ export function EmployeeForm({ editing, departments, patterns, defaultValues }: 
 
   const onSubmit = form.handleSubmit(async (values) => {
     if (editing) {
-      const result = await updateEmployeeAction({ id: editing.id, version: editing.version, values });
+      const result = await send(updateEmployeeAction, { id: editing.id, version: editing.version, values });
       if (!result.ok) return applyActionErrors(form, result);
       toast.success("社員の登録内容を変更しました");
       router.push(`/employees/${editing.id}`);
       return;
     }
-    const result = await createEmployeeAction(values);
+    const result = await send(createEmployeeAction, values);
     if (!result.ok) return applyActionErrors(form, result);
     toast.success(`社員を登録しました(${result.data.code})`);
     router.push(`/employees/${result.data.id}`);

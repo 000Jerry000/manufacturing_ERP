@@ -19,6 +19,7 @@ import { createProductAction, updateProductAction } from "@/features/products/ac
 import { type ProductFormValues, createProductSchema } from "@/features/products/schema";
 import { CODE_HINT } from "@/lib/fields";
 import { applyActionErrors } from "@/lib/form-errors";
+import { useSend } from "@/lib/use-send";
 
 type ProductFormProps = {
   /** 省略時は新規登録 */
@@ -30,6 +31,7 @@ type ProductFormProps = {
 
 export function ProductForm({ editing, customer, categories, defaultValues }: ProductFormProps) {
   const router = useRouter();
+  const send = useSend();
   const form = useForm({
     resolver: zodResolver(createProductSchema, undefined, { raw: true }),
     defaultValues,
@@ -39,13 +41,13 @@ export function ProductForm({ editing, customer, categories, defaultValues }: Pr
 
   const onSubmit = form.handleSubmit(async (values) => {
     if (editing) {
-      const result = await updateProductAction({ id: editing.id, version: editing.version, values });
+      const result = await send(updateProductAction, { id: editing.id, version: editing.version, values });
       if (!result.ok) return applyActionErrors(form, result);
       toast.success("製品の登録内容を変更しました");
       router.push(`/products/${editing.id}`);
       return;
     }
-    const result = await createProductAction(values);
+    const result = await send(createProductAction, values);
     if (!result.ok) return applyActionErrors(form, result);
     toast.success(`製品を登録しました(${result.data.code})`);
     router.push(`/products/${result.data.id}`);

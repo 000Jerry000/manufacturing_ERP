@@ -34,6 +34,7 @@ import { INSPECTION_TYPE_LABELS } from "@/features/inspections/schema";
 import type { InspectionType } from "@/generated/prisma/enums";
 import { optionsOf } from "@/lib/fields";
 import { applyActionErrors } from "@/lib/form-errors";
+import { useSend } from "@/lib/use-send";
 
 type ItemValues = StandardFormValues["items"][number];
 
@@ -63,6 +64,7 @@ type StandardFormProps = {
 
 export function StandardForm({ revising, defaultValues, item: initialItem, processes, cancelHref }: StandardFormProps) {
   const router = useRouter();
+  const send = useSend();
   const [item, setItem] = useState(initialItem);
   const form = useForm({ resolver: zodResolver(standardSchema, undefined, { raw: true }), defaultValues });
   const { control, formState, setValue } = form;
@@ -73,8 +75,8 @@ export function StandardForm({ revising, defaultValues, item: initialItem, proce
 
   const onSubmit = form.handleSubmit(async (values) => {
     const result = revising
-      ? await reviseStandardAction({ ...revising, values })
-      : await createStandardAction(values);
+      ? await send(reviseStandardAction, { ...revising, values })
+      : await send(createStandardAction, values);
     if (!result.ok) return applyActionErrors(form, result);
     toast.success(revising ? "検査基準を改訂しました" : "検査基準を登録しました");
     router.push(`/inspection-standards/${(result.data as { id: string }).id}`);

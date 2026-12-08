@@ -17,6 +17,7 @@ import { assignProductionOrderAction } from "@/features/production/actions";
 import { type AssignmentFormValues, PRIORITY_LABELS, assignmentSchema } from "@/features/production/schema";
 import { optionsOf, selectableOptions } from "@/lib/fields";
 import { applyActionErrors } from "@/lib/form-errors";
+import { useSend } from "@/lib/use-send";
 
 export type AssignableOperation = {
   id: string;
@@ -41,12 +42,13 @@ const loadEmployees = (query: string) => lookupEmployeesAction({ query });
 /** 製造を担当する部署・責任者と、工程ごとの作業者を決める */
 export function AssignmentForm({ order, departments, manager, operations, defaultValues }: AssignmentFormProps) {
   const router = useRouter();
+  const send = useSend();
   const form = useForm({ resolver: zodResolver(assignmentSchema, undefined, { raw: true }), defaultValues });
   const { control } = form;
   const back = `/production-orders/${order.id}`;
 
   const onSubmit = form.handleSubmit(async (values) => {
-    const result = await assignProductionOrderAction({ ...order, values });
+    const result = await send(assignProductionOrderAction, { ...order, values });
     if (!result.ok) return applyActionErrors(form, result);
     toast.success("担当を保存しました");
     router.push(back);

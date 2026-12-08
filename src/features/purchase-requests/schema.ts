@@ -3,6 +3,7 @@ import type { StatusTone } from "@/components/common/status-badge";
 import type { PurchaseRequestSource, PurchaseRequestStatus } from "@/generated/prisma/enums";
 import { lineFields, linesOf } from "@/lib/document-lines";
 import {
+  evenIfUnreadable,
   optionalDecimal,
   optionalId,
   optionalText,
@@ -38,6 +39,7 @@ export const PURCHASE_REQUEST_STATUS_LABELS: Record<PurchaseRequestStatus, strin
 export const PURCHASE_REQUEST_SOURCE_LABELS: Record<PurchaseRequestSource, string> = {
   MANUAL: "画面で入力",
   REORDER: "手配の提案から作成",
+  PRODUCTION: "製造指示の不足から作成",
 };
 
 const line = z
@@ -58,7 +60,7 @@ const line = z
     if (!value.itemId && !value.name) {
       context.addIssue({ code: "custom", path: ["name"], message: "品名を入力するか、材料を選択してください" });
     }
-  });
+  }, evenIfUnreadable);
 
 export const purchaseRequestSchema = z
   .object({
@@ -78,7 +80,7 @@ export const purchaseRequestSchema = z
         });
       }
     });
-  });
+  }, evenIfUnreadable);
 
 export const updatePurchaseRequestSchema = versionedInput(purchaseRequestSchema);
 
@@ -98,7 +100,7 @@ export type OrderRequestLinesInput = z.output<typeof orderRequestLinesSchema>;
 export const purchaseRequestListSchema = z.object({
   q: listParams.text,
   status: listParams.choice(["ALL", "DRAFT", "PENDING", "WAITING", "ORDERED", "CLOSED", "CANCELLED"], "ALL"),
-  source: listParams.choice(["ALL", "MANUAL", "REORDER"], "ALL"),
+  source: listParams.choice(["ALL", "MANUAL", "REORDER", "PRODUCTION"], "ALL"),
   department: listParams.id,
   from: listParams.date,
   to: listParams.date,

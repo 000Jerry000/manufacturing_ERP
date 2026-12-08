@@ -9,6 +9,7 @@ import type {
 } from "@/generated/prisma/enums";
 import {
   enumOf,
+  evenIfUnreadable,
   idInput,
   optionalId,
   optionalText,
@@ -78,7 +79,7 @@ export const defectReportSchema = z
     if (source === "CUSTOMER" && !customerId) {
       context.addIssue({ code: "custom", path: ["customerId"], message: "得意先を選択してください" });
     }
-  });
+  }, evenIfUnreadable);
 
 export const updateDefectReportSchema = versionedInput(defectReportSchema);
 

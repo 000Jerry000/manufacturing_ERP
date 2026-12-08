@@ -13,6 +13,9 @@ import { changePasswordSchema } from "@/features/account/schema";
 import { applyActionErrors } from "@/lib/form-errors";
 import { PASSWORD_HINT } from "@/lib/password-policy";
 
+const CONNECTION_ERROR =
+  "サーバーと通信できませんでした。変更が終わっていることもあるため、画面を開き直し、新しいパスワードでログインできるか確かめてください。";
+
 export function ChangePasswordForm() {
   const router = useRouter();
   const form = useForm({
@@ -22,7 +25,11 @@ export function ChangePasswordForm() {
   const { errors, isSubmitting } = form.formState;
 
   const onSubmit = form.handleSubmit(async (values) => {
-    const result = await changePasswordAction(values);
+    // 送信の控えにパスワードを残さないため、ほかの登録と違い、番号を付けずに送る(lib/use-send.ts)
+    const result = await changePasswordAction(values).catch((error: unknown) => {
+      console.error(error);
+      return { ok: false as const, error: CONNECTION_ERROR };
+    });
     if (!result.ok) {
       applyActionErrors(form, result);
       return;

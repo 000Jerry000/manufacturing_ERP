@@ -16,6 +16,7 @@ import { lookupSuppliersAction } from "@/features/lookup/actions";
 import type { LookupOption } from "@/features/lookup/types";
 import { orderRequestLinesAction } from "@/features/purchase-requests/actions";
 import { formatYen } from "@/lib/format";
+import { useSend } from "@/lib/use-send";
 
 export type WaitingRow = {
   id: string;
@@ -44,6 +45,7 @@ type WaitingFormProps = {
 /** 承認された依頼の明細を選び、仕入先ごとにまとめた発注書を作る */
 export function WaitingForm({ rows, canOrder, sorting }: WaitingFormProps) {
   const router = useRouter();
+  const send = useSend();
   const [isPending, startTransition] = useTransition();
   const [suppliers, setSuppliers] = useState<Record<string, LookupOption | null>>({});
   const [selected, setSelected] = useState<ReadonlySet<string>>(
@@ -68,7 +70,7 @@ export function WaitingForm({ rows, canOrder, sorting }: WaitingFormProps) {
       return;
     }
     startTransition(async () => {
-      const result = await orderRequestLinesAction({
+      const result = await send(orderRequestLinesAction, {
         lines: targets.map((row) => ({ id: row.id, supplierId: supplierOf(row)!.id })),
       });
       if (!result.ok) {

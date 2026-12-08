@@ -26,6 +26,7 @@ import {
 import { workTimesOf } from "@/features/work-logs/times";
 import { NOT_SELECTED, optionsOf } from "@/lib/fields";
 import { applyActionErrors } from "@/lib/form-errors";
+import { useSend } from "@/lib/use-send";
 
 type SharedProps = {
   defects: { id: string; name: string }[];
@@ -42,12 +43,13 @@ type WorkLogFormProps = SharedProps & {
 
 export function WorkLogForm({ defaultValues, operation, returnTo, ...shared }: WorkLogFormProps) {
   const router = useRouter();
+  const send = useSend();
   const [unit, setUnit] = useState(operation?.unit ?? "");
   const form = useForm({ resolver: zodResolver(workLogSchema, undefined, { raw: true }), defaultValues });
   const { control, formState } = form;
 
   const onSubmit = form.handleSubmit(async (values) => {
-    const result = await recordWorkAction(values);
+    const result = await send(recordWorkAction, values);
     if (!result.ok) return applyActionErrors(form, result);
     toast.success("作業実績を登録しました");
     router.push(returnTo);
@@ -98,12 +100,13 @@ type CorrectWorkFormProps = SharedProps & {
 /** 登録した実績の訂正。理由を、変更の前後の内容と一緒に残す */
 export function CorrectWorkForm({ log, unit, defaultValues, ...shared }: CorrectWorkFormProps) {
   const router = useRouter();
+  const send = useSend();
   const form = useForm({ resolver: zodResolver(correctWorkSchema, undefined, { raw: true }), defaultValues });
   const { control, formState } = form;
   const back = `/work-logs/${log.id}`;
 
   const onSubmit = form.handleSubmit(async (values) => {
-    const result = await updateWorkAction({ ...log, values });
+    const result = await send(updateWorkAction, { ...log, values });
     if (!result.ok) return applyActionErrors(form, result);
     toast.success("作業実績を訂正しました");
     router.push(back);

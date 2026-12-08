@@ -15,8 +15,9 @@ import {
   confirmedOrder,
   management,
   materialWarehouse,
-  planTarget,
+  orderMaterial,
   planner,
+  planTarget,
   positionOf,
   purchaseTarget,
   receiptTarget,
@@ -47,9 +48,9 @@ describe("受注から材料の入庫まで", () => {
     const order = await db.salesOrder.findUniqueOrThrow({ where: { id: orderId } });
     await expect(orders.cancelSalesOrder(sales, { id: orderId, version: order.version }, "誤り")).rejects.toThrow();
 
-    const [created] = await purchasing.orderShortages(buyer, [{ itemId: material.id, quantity: "80" }]);
+    const created = await orderMaterial(material.id, "80");
     const draft = await db.purchaseOrder.findUniqueOrThrow({
-      where: { id: created!.id },
+      where: { id: created.id },
       include: { lines: true, supplier: true },
     });
     expect(draft.supplier.code).toBe("S0001");

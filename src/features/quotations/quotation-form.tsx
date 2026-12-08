@@ -22,6 +22,7 @@ import type { LineItemOption, LookupOption, SalesCustomerOption } from "@/featur
 import { createQuotationAction, updateQuotationAction } from "@/features/quotations/actions";
 import { type QuotationFormValues, quotationSchema } from "@/features/quotations/schema";
 import { applyActionErrors } from "@/lib/form-errors";
+import { useSend } from "@/lib/use-send";
 
 type QuotationFormProps = {
   /** 省略時は新規登録 */
@@ -34,6 +35,7 @@ type QuotationFormProps = {
 
 export function QuotationForm({ editing, defaultValues, items, ...initial }: QuotationFormProps) {
   const router = useRouter();
+  const send = useSend();
   const [customer, setCustomer] = useState(initial.customer);
   const [salesRep, setSalesRep] = useState(initial.salesRep);
   const form = useForm({
@@ -55,13 +57,13 @@ export function QuotationForm({ editing, defaultValues, items, ...initial }: Quo
 
   const onSubmit = form.handleSubmit(async (values) => {
     if (editing) {
-      const result = await updateQuotationAction({ ...editing, values });
+      const result = await send(updateQuotationAction, { ...editing, values });
       if (!result.ok) return applyActionErrors(form, result);
       toast.success("見積を変更しました");
       router.push(`/quotations/${editing.id}`);
       return;
     }
-    const result = await createQuotationAction(values);
+    const result = await send(createQuotationAction, values);
     if (!result.ok) return applyActionErrors(form, result);
     toast.success(`見積を登録しました(${result.data.number})`);
     router.push(`/quotations/${result.data.id}`);

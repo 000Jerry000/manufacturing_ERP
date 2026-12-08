@@ -19,11 +19,11 @@ import { postMovements, reverseMovements } from "@/server/stock";
  * 入荷の登録と同じく、発注 → 入荷 → 在庫の順にロックする。
  */
 
-async function loadReceiptForUpdate(tx: Prisma.TransactionClient, id: string) {
+async function loadReceiptForUpdate(tx: Prisma.TransactionClient, id: string, version?: number) {
   const found = await tx.goodsReceipt.findUnique({ where: { id } });
   if (!found) throw new BusinessError("対象の入荷が見つかりません。");
   await lockRow(tx, "purchase_orders", found.purchaseOrderId);
-  await lockRow(tx, "goods_receipts", found.id);
+  await lockRow(tx, "goods_receipts", found.id, version);
   return tx.goodsReceipt.findUniqueOrThrow({
     where: { id },
     include: {
@@ -33,6 +33,10 @@ async function loadReceiptForUpdate(tx: Prisma.TransactionClient, id: string) {
     },
   });
 }
+
+/** 返品できる数が変わったことを、開いたままの画面から登録するときに確かめられるようにする */
+const touchReceipt = (tx: Prisma.TransactionClient, id: string) =>
+  tx.goodsReceipt.update({ where: { id }, data: { version: { increment: 1 } } });
 
 /** 発注残が変わったあとの、発注の状態をそろえる */
 async function refreshOrderStatus(tx: Prisma.TransactionClient, purchaseOrderId: string) {
@@ -47,7 +51,7 @@ async function refreshOrderStatus(tx: Prisma.TransactionClient, purchaseOrderId:
 
 export async function createPurchaseReturn(context: ServiceContext, input: PurchaseReturnInput) {
   return db.$transaction(async (tx) => {
-    const receipt = await loadReceiptForUpdate(tx, input.goodsReceiptId);
+    const receipt = await loadReceiptForUpdate(tx, input.goodsReceiptId, input.receiptVersion);
     if (receipt.cancelledAt) throw new BusinessError("取り消した入荷の品物は返品できません。");
     const dateError =
       input.returnDate > businessToday(nowOf(context))
@@ -138,6 +142,7 @@ export async function createPurchaseReturn(context: ServiceContext, input: Purch
       }
       await refreshOrderStatus(tx, receipt.purchaseOrderId);
     }
+    await touchReceipt(tx, receipt.id);
 
     const summaryOf = (row: (typeof lines)[number]) =>
       `${row.ordered.name} ${formatDecimal(row.quantity)}${row.ordered.unit}`;
@@ -199,6 +204,7 @@ export async function cancelPurchaseReturn(
       }
       await refreshOrderStatus(tx, receipt.purchaseOrderId);
     }
+    await touchReceipt(tx, receipt.id);
     await reverseMovements(
       tx,
       context,

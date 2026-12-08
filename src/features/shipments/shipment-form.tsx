@@ -14,6 +14,7 @@ import { type ShipmentFormValues, shipmentSchema } from "@/features/shipments/sc
 import { NOT_SELECTED } from "@/lib/fields";
 import { applyActionErrors } from "@/lib/form-errors";
 import { toDecimal } from "@/lib/money";
+import { useSend } from "@/lib/use-send";
 
 export type ShippableLine = {
   id: string;
@@ -23,6 +24,8 @@ export type ShippableLine = {
   unit: string;
   dueDate: string;
   remaining: string;
+  /** 在庫のうち、ほかの受注のために製造して、出荷を待っている数 */
+  reserved: string;
   /** 倉庫 ID ごとの在庫数 */
   stocks: Record<string, string>;
   /** 倉庫 ID ごとの、出荷できるロット */
@@ -37,9 +40,12 @@ type ShipmentFormProps = {
 
 export function ShipmentForm({ defaultValues, lines, warehouses }: ShipmentFormProps) {
   const router = useRouter();
+  const send = useSend();
   const form = useForm({ resolver: zodResolver(shipmentSchema, undefined, { raw: true }), defaultValues });
   const { control, formState } = form;
   const warehouseId = useWatch({ control, name: "warehouseId" });
+  // 画面を開いたあとに、ほかの受注の製品が完成したときは、サーバーが理由の入力を求める
+  const hasReserved = lines.some((line) => line.reserved !== "0") || !!formState.errors.reservedReason;
   const listError = formState.errors.lines?.root?.message ?? formState.errors.lines?.message;
 
   const lotOptionsOf = (line: ShippableLine, warehouse: string) => [
@@ -48,7 +54,7 @@ export function ShipmentForm({ defaultValues, lines, warehouses }: ShipmentFormP
   ];
 
   const onSubmit = form.handleSubmit(async (values) => {
-    const result = await createShipmentAction({
+    const result = await send(createShipmentAction, {
       ...values,
       // 倉庫を変えたあとは、前の倉庫のロットを選んだままになることがある
       lines: values.lines.map((row, index) => ({
@@ -107,6 +113,11 @@ export function ShipmentForm({ defaultValues, lines, warehouses }: ShipmentFormP
                   </FormCell>
                   <FormCell label="倉庫の在庫" span="wide" className="pt-3.5 text-right">
                     <Quantity value={stock} unit={line.unit} className={isShort ? "text-destructive" : undefined} />
+                    {line.reserved !== "0" && (
+                      <span className="block text-xs text-muted-foreground">
+                        ほかの受注の分 <Quantity value={line.reserved} unit={line.unit} />
+                      </span>
+                    )}
                   </FormCell>
                   <FormCell label="ロット" span="wide">
                     <CellSelect
@@ -134,6 +145,20 @@ export function ShipmentForm({ defaultValues, lines, warehouses }: ShipmentFormP
           )}
         </div>
       </section>
+      {hasReserved && (
+        <FormSection
+          title="ほかの受注の分の出荷"
+          description="在庫には、ほかの受注のために製造して、出荷を待っている製品が含まれています。その分を先に出荷するときだけ、理由を入力してください。受注の担当者と生産管理に知らせます。"
+        >
+          <TextField
+            control={control}
+            name="reservedReason"
+            label="先に出荷する理由"
+            hint="空欄のときは、ほかの受注の分を除いた数まで出荷できます"
+            className="sm:col-span-2"
+          />
+        </FormSection>
+      )}
       <FormSection title="備考">
         <TextareaField
           control={control}

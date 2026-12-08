@@ -19,6 +19,7 @@ import { createMaterialAction, updateMaterialAction } from "@/features/materials
 import { type MaterialFormValues, createMaterialSchema } from "@/features/materials/schema";
 import { CODE_HINT } from "@/lib/fields";
 import { applyActionErrors } from "@/lib/form-errors";
+import { useSend } from "@/lib/use-send";
 
 type MaterialFormProps = {
   /** 省略時は新規登録 */
@@ -31,6 +32,7 @@ type MaterialFormProps = {
 
 export function MaterialForm({ editing, categories, defaultValues, reorderHint }: MaterialFormProps) {
   const router = useRouter();
+  const send = useSend();
   const form = useForm({
     resolver: zodResolver(createMaterialSchema, undefined, { raw: true }),
     defaultValues,
@@ -40,13 +42,13 @@ export function MaterialForm({ editing, categories, defaultValues, reorderHint }
 
   const onSubmit = form.handleSubmit(async (values) => {
     if (editing) {
-      const result = await updateMaterialAction({ id: editing.id, version: editing.version, values });
+      const result = await send(updateMaterialAction, { id: editing.id, version: editing.version, values });
       if (!result.ok) return applyActionErrors(form, result);
       toast.success("材料の登録内容を変更しました");
       router.push(`/materials/${editing.id}`);
       return;
     }
-    const result = await createMaterialAction(values);
+    const result = await send(createMaterialAction, values);
     if (!result.ok) return applyActionErrors(form, result);
     toast.success(`材料を登録しました(${result.data.code})`);
     router.push(`/materials/${result.data.id}`);

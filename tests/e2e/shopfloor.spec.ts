@@ -7,6 +7,9 @@ const operationRow = (page: Page, name: string) =>
 
 test("部材の出庫から作業、最終検査を経て、完成の登録と原価まで", async ({ page }) => {
   test.slow();
+  // 製造指示を発行した日の、0:00〜0:10 の作業をあとから入力する
+  const now = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo", timeStyle: "short" }).format(new Date());
+  test.skip(now < "00:10", "先の時刻の作業は入力できないため、0:10 を過ぎてから実行してください");
   await loginAs(page, "production", DEMO_PASSWORD);
   const materialBefore = await onHand(page, "M00024");
   const productBefore = await onHand(page, "P00006");

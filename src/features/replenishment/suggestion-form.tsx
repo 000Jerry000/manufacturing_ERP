@@ -19,6 +19,7 @@ import { reorderSchema } from "@/features/replenishment/schema";
 import type { ActionResult } from "@/lib/action-result";
 import { formatYen } from "@/lib/format";
 import { lineAmount, sum } from "@/lib/money";
+import { useSend } from "@/lib/use-send";
 import { cn } from "@/lib/utils";
 
 export type SuggestionRow = {
@@ -63,6 +64,7 @@ const quantitySchema = reorderSchema.shape.lines.element.shape.quantity;
 /** 手配の提案から材料を選び、購買依頼か、仕入先ごとの発注書を作る */
 export function SuggestionForm({ title, rows, empty, canRequest, canOrder, sorting, className }: SuggestionFormProps) {
   const router = useRouter();
+  const send = useSend();
   const [isPending, startTransition] = useTransition();
   const canSelect = canRequest || canOrder;
   const selectable = rows.filter((row) => canRequest || row.supplier);
@@ -94,7 +96,7 @@ export function SuggestionForm({ title, rows, empty, canRequest, canOrder, sorti
     onSuccess: (data: T) => void,
   ) =>
     startTransition(async () => {
-      const result = await action({
+      const result = await send(action, {
         lines: lines.map((row) => ({ itemId: row.itemId, quantity: quantityOf(row) })),
       });
       if (result.ok) return onSuccess(result.data);

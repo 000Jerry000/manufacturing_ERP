@@ -8,6 +8,7 @@ import { Panel } from "@/components/common/panel";
 import { updateSystemSettingAction } from "@/features/settings/actions";
 import { SYSTEM_SETTING_LABELS, type SystemSettingInput, systemSettingSchema } from "@/features/settings/system-schema";
 import { applyActionErrors } from "@/lib/form-errors";
+import { useSend } from "@/lib/use-send";
 
 type Field = { name: keyof SystemSettingInput; hint: string };
 
@@ -33,11 +34,12 @@ const SECTIONS: { title: string; fields: Field[] }[] = [
 ];
 
 export function SystemSettingForm({ setting, canEdit }: { setting: SystemSettingInput; canEdit: boolean }) {
+  const send = useSend();
   const form = useForm({ resolver: zodResolver(systemSettingSchema), defaultValues: setting, disabled: !canEdit });
   const { errors, isDirty, isSubmitting } = form.formState;
 
   const onSubmit = form.handleSubmit(async (values) => {
-    const result = await updateSystemSettingAction(values);
+    const result = await send(updateSystemSettingAction, values);
     if (!result.ok) return applyActionErrors(form, result);
     form.reset(values);
     toast.success("業務の基準を変更しました");

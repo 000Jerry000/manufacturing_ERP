@@ -37,6 +37,35 @@ export const UNBILLED_SALE = {
   invoices: { none: { isActive: true } },
 } satisfies Prisma.SaleWhereInput;
 
+const orderSaleInclude = {
+  shipment: { select: { id: true, number: true } },
+  reversedBy: { select: { id: true } },
+  invoices: {
+    where: { isActive: true },
+    include: {
+      invoice: {
+        select: {
+          id: true,
+          number: true,
+          dueDate: true,
+          totalAmount: true,
+          paidAmount: true,
+          cancelledAt: true,
+          allocations: {
+            where: { payment: { cancelledAt: null } },
+            orderBy: { id: "asc" },
+            select: { payment: { select: { id: true, number: true } } },
+          },
+        },
+      },
+    },
+  },
+} satisfies Prisma.SaleInclude;
+
+/** 受注から計上した売上と、その請求、入金。取り消した売上と赤伝も含む */
+export const listSalesOfOrder = (salesOrderId: string) =>
+  db.sale.findMany({ where: { salesOrderId }, include: orderSaleInclude, orderBy: { number: "asc" } });
+
 const STATUS_WHERE: Record<SaleStatus, Prisma.SaleWhereInput> = {
   UNBILLED: UNBILLED_SALE,
   BILLED: { invoices: { some: { isActive: true } } },

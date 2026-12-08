@@ -8,6 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { saveNotificationPreferencesAction } from "@/features/notifications/actions";
 import { NOTIFICATION_CATEGORIES } from "@/features/notifications/schema";
 import type { NotificationCategory } from "@/generated/prisma/enums";
+import { useSend } from "@/lib/use-send";
 
 type Preference = { category: NotificationCategory; isEnabled: boolean; locked: "STOPPED" | "REQUIRED" | null };
 
@@ -15,13 +16,14 @@ const LOCKED_LABELS = { STOPPED: "会社の設定で停止中", REQUIRED: "必�
 
 /** 自分が受け取る通知を選ぶ。会社の設定で決まっている種類は変えられない */
 export function PreferenceForm({ preferences }: { preferences: Preference[] }) {
+  const send = useSend();
   const [rows, setRows] = useState(preferences);
   const [isPending, startTransition] = useTransition();
   const isDirty = rows.some((row, index) => row.isEnabled !== preferences[index]!.isEnabled);
 
   const save = () =>
     startTransition(async () => {
-      const result = await saveNotificationPreferencesAction({
+      const result = await send(saveNotificationPreferencesAction, {
         preferences: rows.filter((row) => !row.locked).map(({ category, isEnabled }) => ({ category, isEnabled })),
       });
       if (!result.ok) toast.error(result.error);

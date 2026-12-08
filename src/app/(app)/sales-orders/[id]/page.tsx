@@ -9,9 +9,14 @@ import { Quantity } from "@/components/common/quantity";
 import { StatusBadge } from "@/components/common/status-badge";
 import { UnitPrice } from "@/components/common/unit-price";
 import { DocumentHistory } from "@/features/audit-logs/document-history";
+import { InvoiceStatusBadge } from "@/features/invoices/invoice-status";
 import { canViewSalesPrice } from "@/features/items/access";
 import { ProductionLinks } from "@/features/production/production-links";
+import { saleTypeLabel } from "@/features/sales/columns";
+import { listSalesOfOrder } from "@/features/sales/queries";
 import { exceedsCredit, getCreditStatus } from "@/features/sales-orders/credit";
+import { orderFlow } from "@/features/sales-orders/flow";
+import { OrderFlowCard } from "@/features/sales-orders/order-flow-card";
 import { backlogAmountOf, outstandingOf, producedOf } from "@/features/sales-orders/progress";
 import { getSalesOrder } from "@/features/sales-orders/queries";
 import { SalesOrderActions } from "@/features/sales-orders/sales-order-actions";
@@ -35,6 +40,8 @@ export default async function SalesOrderDetailPage({ params }: PageProps<"/sales
   const { status } = order;
   const today = businessToday();
   const isUnconfirmed = status === "DRAFT" || status === "PENDING";
+  // 売上は金額を含むため、売上と請求の両方を参照できる人にだけ示す
+  const sales = !isUnconfirmed && can("sales.view") && can("invoices.view") ? await listSalesOfOrder(order.id) : null;
   const credit = showPrice && isUnconfirmed ? await getCreditStatus(db, order.customerId) : null;
 
   return (
@@ -52,6 +59,11 @@ export default async function SalesOrderDetailPage({ params }: PageProps<"/sales
       {status === "CANCELLED" && <Notice>取り消しました。理由: {order.cancelReason}</Notice>}
       {status === "COMPLETED" && order.closeReason && (
         <Notice>残りの出荷を打ち切って完了にしました。理由: {order.closeReason}</Notice>
+      )}
+      {status !== "CANCELLED" && (
+        <OrderFlowCard
+          steps={orderFlow(order, sales && sales.filter((row) => !row.reversesId && !row.reversedBy))}
+        />
       )}
       {credit?.limit && exceedsCredit(credit, order.totalAmount) && (
         <Notice tone="warning">
@@ -227,6 +239,57 @@ export default async function SalesOrderDetailPage({ params }: PageProps<"/sales
             },
             { label: "運送会社", value: (row) => [row.carrier, row.trackingNumber].filter(Boolean).join(" ") || "–" },
             { label: "状態", value: (row) => <ShipmentStatusBadge shipment={row} /> },
+          ]}
+        />
+      )}
+      {sales && sales.length > 0 && (
+        <TableCard
+          className="mt-4"
+          title={`売上と請求(${sales.length}件)`}
+          rows={sales}
+          rowKey={(row) => row.id}
+          empty="売上はありません。"
+          rowClassName={(row) => (row.reversesId || row.reversedBy ? "text-muted-foreground" : undefined)}
+          columns={[
+            { label: "売上番号", value: (row) => <PrimaryLink href={`/sales/${row.id}`}>{row.number}</PrimaryLink> },
+            { label: "種類", value: (row) => saleTypeLabel(row) },
+            { label: "計上日", value: (row) => formatDate(row.salesDate) },
+            { label: "出荷番号", value: (row) => row.shipment.number },
+            { label: "金額(税抜)", align: "right", value: (row) => formatYen(row.amount) },
+            {
+              label: "請求",
+              value: (row) => {
+                if (row.reversesId || row.reversedBy) return <StatusBadge tone="danger">取消</StatusBadge>;
+                const invoice = row.invoices[0]?.invoice;
+                if (!invoice) return <StatusBadge tone="warning">未請求</StatusBadge>;
+                return (
+                  <span className="inline-flex flex-wrap items-center gap-2">
+                    <RelatedLink href={`/invoices/${invoice.id}`} allowed>
+                      {invoice.number}
+                    </RelatedLink>
+                    <InvoiceStatusBadge invoice={invoice} />
+                  </span>
+                );
+              },
+            },
+            can("payments.view") && {
+              label: "入金番号",
+              value: (row) => {
+                const payments = new Map(
+                  row.invoices.flatMap(({ invoice }) => invoice.allocations.map(({ payment }) => [payment.id, payment.number])),
+                );
+                if (payments.size === 0) return "–";
+                return (
+                  <span className="inline-flex flex-wrap gap-2">
+                    {[...payments].map(([id, number]) => (
+                      <RelatedLink key={id} href={`/payments/${id}`} allowed>
+                        {number}
+                      </RelatedLink>
+                    ))}
+                  </span>
+                );
+              },
+            },
           ]}
         />
       )}

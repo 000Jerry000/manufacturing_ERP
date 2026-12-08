@@ -34,6 +34,7 @@ import type { LookupOption } from "@/features/lookup/types";
 import { optionsOf } from "@/lib/fields";
 import { applyActionErrors } from "@/lib/form-errors";
 import { formatDecimal } from "@/lib/format";
+import { useSend } from "@/lib/use-send";
 
 const EMPTY_MEASUREMENT: InspectionFormValues["measurements"][number] = {
   standardItemId: "",
@@ -75,6 +76,7 @@ export function InspectionForm({
   cancelHref,
 }: InspectionFormProps) {
   const router = useRouter();
+  const send = useSend();
   const form = useForm({ resolver: zodResolver(inspectionSchema, undefined, { raw: true }), defaultValues });
   const { control, formState } = form;
   const measurements = useFieldArray({ control, name: "measurements" });
@@ -84,8 +86,8 @@ export function InspectionForm({
 
   const onSubmit = form.handleSubmit(async (values) => {
     const result = editing
-      ? await updateInspectionAction({ ...editing, values })
-      : await createInspectionAction(values);
+      ? await send(updateInspectionAction, { ...editing, values })
+      : await send(createInspectionAction, values);
     if (!result.ok) return applyActionErrors(form, result);
     toast.success(editing ? "検査を保存しました" : "検査を登録しました。内容を確認して承認を申請してください。");
     const id = editing?.id ?? (result.data as { id: string }).id;

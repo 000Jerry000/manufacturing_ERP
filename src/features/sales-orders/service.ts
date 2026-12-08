@@ -8,7 +8,7 @@ import { OFFERED_QUOTATION_STATUSES, QUOTATION_STATUS } from "@/features/quotati
 import type { Prisma } from "@/generated/prisma/client";
 import type { SalesOrderStatus } from "@/generated/prisma/enums";
 import { describe, diffDescriptions, removedDescription } from "@/lib/audit";
-import { formatDate, formatYen, fromIsoDate, toIsoDate } from "@/lib/format";
+import { formatDate, formatDecimal, formatYen, fromIsoDate, toIsoDate } from "@/lib/format";
 import { summarizeTax } from "@/lib/money";
 import {
   assertNotSelfApproval,
@@ -170,6 +170,10 @@ export async function updateSalesOrder(
       throw new BusinessError(message, { customerId: message });
     }
     const { header, lines } = await buildData(tx, input, before);
+    const cancelled = await tx.productionOrder.findMany({
+      where: { salesOrderLine: { salesOrderId: id } },
+      select: { id: true, itemId: true },
+    });
     await tx.salesOrderLine.deleteMany({ where: { salesOrderId: id } });
     const after = await tx.salesOrder.update({
       where: { id },
@@ -182,6 +186,11 @@ export async function updateSalesOrder(
       },
       include: salesOrderInclude,
     });
+    // 明細は作り直すため、取り消した生産計画から、どの受注のための計画だったかをたどれるように、結び付け直す
+    for (const plan of cancelled) {
+      const line = after.lines.find((row) => row.itemId === plan.itemId);
+      if (line) await tx.productionOrder.update({ where: { id: plan.id }, data: { salesOrderLineId: line.id } });
+    }
     const beforeText = describeOrder(before);
     const changes = diffDescriptions(beforeText, withRemovedLabels(beforeText, describeOrder(after)));
     if (Object.keys(changes).length === 0) return;
@@ -201,6 +210,12 @@ export async function removeSalesOrder(context: ServiceContext, { id, version }:
     await lockRow(tx, "sales_orders", id, version);
     const row = await tx.salesOrder.findUniqueOrThrow({ where: { id }, include: salesOrderInclude });
     assertStatus(row.status, ["DRAFT"], "未確定の受注だけ削除できます。確定後は取消にしてください。");
+    const plan = await tx.productionOrder.findFirst({ where: { salesOrderLine: { salesOrderId: id } } });
+    if (plan) {
+      throw new BusinessError(
+        `この受注のために作った生産計画「${plan.number}」の記録が残っているため、削除できません。不要な場合は、取消にしてください。`,
+      );
+    }
     await tx.salesOrderLine.deleteMany({ where: { salesOrderId: id } });
     await tx.salesOrder.delete({ where: { id } });
     await writeAudit(tx, context, {
@@ -383,18 +398,23 @@ export async function closeSalesOrder(context: ServiceContext, target: Target, r
   });
 }
 
-/** 生産や出荷の手配をした受注は、内容を変えたり取り消したりできない */
+/** 生産や出荷の手配をした受注は、内容を変えられない */
 async function assertNotStarted(tx: Prisma.TransactionClient, row: SalesOrderDetail) {
-  if (row.lines.some((line) => !line.shippedQuantity.isZero())) {
-    throw new BusinessError("既に出荷しているため、この操作は行えません。");
-  }
+  assertNotShipped(row);
   const production = await tx.productionOrder.findFirst({
     where: { salesOrderLine: { salesOrderId: row.id }, status: { not: "CANCELLED" } },
   });
-  if (production) {
-    throw new BusinessError(
-      `生産計画「${production.number}」があるため、この操作は行えません。先に生産管理で計画を取り消してください。`,
-    );
+  if (!production) return;
+  throw new BusinessError(
+    production.status === "COMPLETED"
+      ? `製造指示「${production.number}」が完成しているため、内容を変更できません。不要になった場合は、受注を取り消してください。`
+      : `生産計画「${production.number}」があるため、この操作は行えません。先に生産管理で計画を取り消してください。`,
+  );
+}
+
+function assertNotShipped(row: SalesOrderDetail) {
+  if (row.lines.some((line) => !line.shippedQuantity.isZero())) {
+    throw new BusinessError("既に出荷しているため、この操作は行えません。");
   }
 }
 
@@ -413,17 +433,37 @@ export async function reopenSalesOrder(context: ServiceContext, target: Target) 
   });
 }
 
+/** 完成した製品は、ほかの受注に使える在庫として残す。製造中のものは、先に生産管理で中止するか、完成させる */
 export async function cancelSalesOrder(context: ServiceContext, target: Target, reason: string) {
   await db.$transaction(async (tx) => {
     const row = await findForTransition(tx, target);
-    await assertNotStarted(tx, row);
+    assertNotShipped(row);
+    const productions = await tx.productionOrder.findMany({
+      where: { salesOrderLine: { salesOrderId: row.id }, status: { not: "CANCELLED" } },
+      include: { item: { select: { name: true, unit: true } } },
+      orderBy: { number: "asc" },
+    });
+    const open = productions.find((order) => order.status !== "COMPLETED");
+    if (open) {
+      throw new BusinessError(
+        `生産計画「${open.number}」が進んでいるため、取り消せません。先に生産管理で、計画を取り消すか、製造を中止してください。`,
+      );
+    }
     await transition(tx, context, row, {
       from: ["DRAFT", "PENDING", "CONFIRMED"],
       to: "CANCELLED",
       invalid: "この受注は取り消せません。",
       verb: "取り消しました",
       data: { cancelReason: reason },
-      details: { 取消理由: reason },
+      details: {
+        取消理由: reason,
+        ...Object.fromEntries(
+          productions.map((order) => [
+            `在庫に残す製品(${order.number})`,
+            `${order.item.name} ${formatDecimal(order.completedQuantity)}${order.item.unit}`,
+          ]),
+        ),
+      },
     });
     await releaseQuotation(tx, context, row);
   });

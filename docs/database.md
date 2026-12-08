@@ -55,6 +55,7 @@ erDiagram
   production_order_operations ||--o{ purchase_order_lines : "外注"
   production_order_operations ||--o{ inspections : "工程内検査"
   production_orders ||--o{ inspections : "最終検査"
+  production_orders ||--o{ purchase_requests : "足りない部材"
   purchase_requests ||--|{ purchase_request_lines : "明細"
   purchase_request_lines ||--o{ purchase_order_lines : "発注した分"
   purchase_orders ||--|{ purchase_order_lines : "明細"
@@ -116,6 +117,7 @@ erDiagram
 | `role_permissions` | ロールに付与した権限。`permissions` にある権限だけを付与できる |
 | `user_roles` | 利用者とロールの対応(兼務可) |
 | `audit_logs` | 監査ログ |
+| `operation_requests` | 画面から届いた送信の番号と結果。同じ送信が 2 回届いても、1 回だけ処理するために使う。内容はハッシュだけを持ち、24 時間を過ぎた行は消す |
 | `notifications` | 利用者ごとの通知。種類(`category`)を持つ |
 | `notification_policies` | 通知の種類ごとの、会社全体の設定。使うかどうかと、各自が止められるかどうか |
 | `notification_preferences` | 利用者ごとの通知の設定。変えていない種類の行はない |
@@ -127,6 +129,7 @@ users ─┬─< sessions
        ├─< user_roles >── roles ──< role_permissions >── permissions
        ├─< notifications
        ├─< notification_preferences
+       ├─< operation_requests
        └─< audit_logs(操作者)
 ```
 
@@ -224,7 +227,7 @@ receivable_entries ── invoices または payments
 
 | テーブル | 内容 |
 |---|---|
-| `purchase_requests`、`purchase_request_lines` | 購買依頼と明細。見込みの単価、希望納期、希望の仕入先。発注したかどうかは、明細を参照する発注から求める |
+| `purchase_requests`、`purchase_request_lines` | 購買依頼と明細。見込みの単価、希望納期、希望の仕入先。発注したかどうかは、明細を参照する発注から求める。作成の方法(`source`)が製造指示の不足のときは、元の製造指示も参照する |
 | `purchase_orders`、`purchase_order_lines` | 発注と明細。材料の発注では品目、外注では工程、購買依頼から作った発注では元の明細を参照する |
 | `goods_receipts`、`goods_receipt_lines` | 入荷と明細。納品数、返品数、受け入れた数 |
 | `purchase_returns`、`purchase_return_lines` | 受け入れたあとの、仕入先への返品。代替品を受け取るかどうかと、入荷したときの単価 |
@@ -241,7 +244,7 @@ receivable_entries ── invoices または payments
 sales_order_lines ──< production_orders ─┬─< production_order_materials >── items
                                          └─< production_order_operations >── processes
                                                      └──< purchase_order_lines(外注)
-purchase_requests ──< purchase_request_lines ──< purchase_order_lines
+production_orders ──< purchase_requests ──< purchase_request_lines ──< purchase_order_lines
 suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_receipt_lines >── goods_receipts
                                                                   ├──< purchase_return_lines >── purchase_returns
                                                                   └──< stock_movements >── warehouses ──< storage_locations
@@ -371,6 +374,7 @@ suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_rec
 | `defect_reports`、`corrective_actions` | 数量は 0 より大きい。完了には原因と不適合品の扱いが必要。状態と、完了・実施・確認の日付が一致する |
 | `purchase_order_lines` | 数量は 0 より大きい、入荷済数は 0 以上で発注数を超えない |
 | `goods_receipt_lines` | 受け入れた数は、納品数から返品数を引いた数と等しい |
+| `purchase_requests` | 製造指示を参照するのは、製造指示の不足から作った依頼だけで、その依頼では必ず参照する |
 | `purchase_request_lines`、`purchase_return_lines` | 数量は 0 より大きい、単価は 0 以上 |
 | `item_locations` | 棚番の倉庫と、置き場を決めた倉庫が一致する(複合外部キー) |
 | `shipments`、`shipment_lines` | 検収日は検収基準の出荷だけ。数量は 0 より大きい |

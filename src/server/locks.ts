@@ -58,3 +58,12 @@ export async function lockRow(
     );
   }
 }
+
+/**
+ * 品目ごとの手配(購買依頼と発注)を直列化する。同じ不足を、2 人が同時に手配しないようにする。
+ * 入出庫の記録は待たせない。デッドロックを避けるため、必ず ID の順にロックする。
+ */
+export async function lockItemsForReorder(tx: Prisma.TransactionClient, itemIds: readonly string[]) {
+  await tx.$queryRaw`
+    SELECT id FROM items WHERE id = ANY(${[...itemIds]}::uuid[]) ORDER BY id FOR NO KEY UPDATE`;
+}

@@ -20,6 +20,7 @@ import { lookupCustomersAction, lookupEmployeesAction, lookupSuppliersAction } f
 import type { LookupOption } from "@/features/lookup/types";
 import { optionsOf } from "@/lib/fields";
 import { applyActionErrors } from "@/lib/form-errors";
+import { useSend } from "@/lib/use-send";
 
 type DefectReportFormProps = {
   editing?: { id: string; version: number };
@@ -43,6 +44,7 @@ export function DefectReportForm({
   cancelHref,
 }: DefectReportFormProps) {
   const router = useRouter();
+  const send = useSend();
   const [item, setItem] = useState(initialItem);
   const form = useForm({ resolver: zodResolver(defectReportSchema, undefined, { raw: true }), defaultValues });
   const { control, formState } = form;
@@ -52,8 +54,8 @@ export function DefectReportForm({
 
   const onSubmit = form.handleSubmit(async (values) => {
     const result = editing
-      ? await updateDefectReportAction({ ...editing, values })
-      : await createDefectReportAction(values);
+      ? await send(updateDefectReportAction, { ...editing, values })
+      : await send(createDefectReportAction, values);
     if (!result.ok) return applyActionErrors(form, result);
     toast.success(editing ? "不適合を保存しました" : "不適合を報告しました。原因を調べて、対策を登録してください。");
     router.push(`/defect-reports/${editing?.id ?? (result.data as { id: string }).id}`);

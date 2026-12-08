@@ -12,6 +12,7 @@ import { TableHead } from "@/components/ui/table";
 import { createGoodsReceiptAction } from "@/features/goods-receipts/actions";
 import { type GoodsReceiptFormValues, goodsReceiptSchema } from "@/features/goods-receipts/schema";
 import { applyActionErrors } from "@/lib/form-errors";
+import { useSend } from "@/lib/use-send";
 
 export type ReceivableLine = {
   id: string;
@@ -34,6 +35,7 @@ type GoodsReceiptFormProps = {
 
 export function GoodsReceiptForm({ defaultValues, lines, warehouses, isSubcontract }: GoodsReceiptFormProps) {
   const router = useRouter();
+  const send = useSend();
   const form = useForm({
     resolver: zodResolver(goodsReceiptSchema, undefined, { raw: true }),
     defaultValues,
@@ -43,7 +45,7 @@ export function GoodsReceiptForm({ defaultValues, lines, warehouses, isSubcontra
   const listError = formState.errors.lines?.root?.message ?? formState.errors.lines?.message;
 
   const onSubmit = form.handleSubmit(async (values) => {
-    const result = await createGoodsReceiptAction(values);
+    const result = await send(createGoodsReceiptAction, values);
     if (!result.ok) return applyActionErrors(form, result);
     toast.success(`入荷を登録しました(${result.data.number})`);
     router.push(`/goods-receipts/${result.data.id}`);

@@ -18,6 +18,7 @@ import type { TaxRounding } from "@/generated/prisma/enums";
 import { formatYen } from "@/lib/format";
 import { summarizeTax } from "@/lib/money";
 import { nextClosingDate, paymentDueDate } from "@/lib/payment-terms";
+import { useSend } from "@/lib/use-send";
 
 type IndividualFormProps = {
   today: string;
@@ -49,6 +50,7 @@ type IndividualFormProps = {
 /** 売上を選び、1 つの請求を作る */
 export function IndividualForm({ today, customer, sales, initialSaleIds }: IndividualFormProps) {
   const router = useRouter();
+  const send = useSend();
   const [isPending, startTransition] = useTransition();
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set(initialSaleIds));
   // 締めた場合と同じ支払条件を、初期値にする
@@ -71,7 +73,7 @@ export function IndividualForm({ today, customer, sales, initialSaleIds }: Indiv
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     startTransition(async () => {
-      const result = await createIndividualInvoiceAction({
+      const result = await send(createIndividualInvoiceAction, {
         ...values,
         customerId: customer.id,
         saleIds: targets.map((sale) => sale.id),

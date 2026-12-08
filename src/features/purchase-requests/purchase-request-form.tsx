@@ -12,6 +12,7 @@ import { createPurchaseRequestAction, updatePurchaseRequestAction } from "@/feat
 import { type PurchaseRequestFormValues, purchaseRequestSchema } from "@/features/purchase-requests/schema";
 import { selectableOptions } from "@/lib/fields";
 import { applyActionErrors } from "@/lib/form-errors";
+import { useSend } from "@/lib/use-send";
 
 type PurchaseRequestFormProps = {
   /** 省略時は新規登録 */
@@ -32,6 +33,7 @@ export function PurchaseRequestForm({
   showPrice,
 }: PurchaseRequestFormProps) {
   const router = useRouter();
+  const send = useSend();
   const form = useForm({
     resolver: zodResolver(purchaseRequestSchema, undefined, { raw: true }),
     defaultValues,
@@ -40,13 +42,13 @@ export function PurchaseRequestForm({
 
   const onSubmit = form.handleSubmit(async (values) => {
     if (editing) {
-      const result = await updatePurchaseRequestAction({ ...editing, values });
+      const result = await send(updatePurchaseRequestAction, { ...editing, values });
       if (!result.ok) return applyActionErrors(form, result);
       toast.success("購買依頼を変更しました");
       router.push(`/purchase-requests/${editing.id}`);
       return;
     }
-    const result = await createPurchaseRequestAction(values);
+    const result = await send(createPurchaseRequestAction, values);
     if (!result.ok) return applyActionErrors(form, result);
     toast.success(`購買依頼を登録しました(${result.data.number})`);
     router.push(`/purchase-requests/${result.data.id}`);

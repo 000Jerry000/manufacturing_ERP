@@ -4,6 +4,7 @@ import type { InspectionType, SamplingMethod } from "@/generated/prisma/enums";
 import {
   decimal,
   enumOf,
+  evenIfUnreadable,
   optionalDecimal,
   optionalText,
   requiredId,
@@ -52,17 +53,19 @@ export const standardSchema = z
     notes: optionalText(500),
     items: z.array(standardItem).min(1, "検査項目を1つ以上入力してください").max(50),
   })
-  .superRefine(({ type, processId, sampling, sampleSize, items }, context) => {
-    const fail = (path: (string | number)[], message: string) => context.addIssue({ code: "custom", path, message });
-    if (type === "IN_PROCESS" && !processId) fail(["processId"], "工程を選択してください");
-    if (type === "FINAL" && sampling === "SAMPLE") fail(["sampling"], "最終検査は、全数検査にしてください");
+  .superRefine(({ type, processId, sampling, sampleSize }, context) => {
+    const fail = (path: string, message: string) => context.addIssue({ code: "custom", path: [path], message });
+    if (type === "IN_PROCESS" && !processId) fail("processId", "工程を選択してください");
+    if (type === "FINAL" && sampling === "SAMPLE") fail("sampling", "最終検査は、全数検査にしてください");
     if (sampling === "SAMPLE" && type !== "FINAL" && (!sampleSize || sampleSize === "0")) {
-      fail(["sampleSize"], "抜き取る数を入力してください");
+      fail("sampleSize", "抜き取る数を入力してください");
     }
+  }, evenIfUnreadable)
+  .superRefine(({ items }, context) => {
     items.forEach((item, index) => {
       // 過去の測定値は項目の名前で並べるため、同じ名前を使えない
       if (items.findIndex((other) => other.name === item.name) < index) {
-        fail(["items", index, "name"], "同じ名前の項目があります");
+        context.addIssue({ code: "custom", path: ["items", index, "name"], message: "同じ名前の項目があります" });
       }
     });
   })

@@ -35,6 +35,7 @@ import {
 import { optionsOf, selectableOptions } from "@/lib/fields";
 import { applyActionErrors } from "@/lib/form-errors";
 import { formatDecimal } from "@/lib/format";
+import { useSend } from "@/lib/use-send";
 
 type PlanFormProps = {
   editing?: { id: string; version: number };
@@ -53,6 +54,7 @@ const toSlash = (isoDate: string) => isoDate.replaceAll("-", "/");
 const monthDay = (isoDate: string) => toSlash(isoDate).slice(5);
 
 export function PlanForm(props: PlanFormProps) {
+  const send = useSend();
   const { editing, defaultValues, item, departments, manager, isItemFixed, today } = props;
   const router = useRouter();
   const [unit, setUnit] = useState(item?.unit ?? "");
@@ -67,13 +69,13 @@ export function PlanForm(props: PlanFormProps) {
 
   const onSubmit = form.handleSubmit(async (values) => {
     if (editing) {
-      const result = await updateProductionOrderAction({ ...editing, values });
+      const result = await send(updateProductionOrderAction, { ...editing, values });
       if (!result.ok) return applyActionErrors(form, result);
       toast.success("生産計画を変更しました");
       router.push(`/production-orders/${editing.id}`);
       return;
     }
-    const result = await createProductionOrderAction(values);
+    const result = await send(createProductionOrderAction, values);
     if (!result.ok) return applyActionErrors(form, result);
     toast.success(`生産計画を登録しました(${result.data.number})`);
     router.push(`/production-orders/${result.data.id}`);

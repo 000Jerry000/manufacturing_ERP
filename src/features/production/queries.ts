@@ -196,6 +196,16 @@ export async function listProcessLoads(
 /** 使用中で、工程が 1 つ以上ある工程順序 */
 const hasSteps = { isCurrent: true, steps: { some: {} } } satisfies Prisma.RoutingWhereInput;
 
+/** 計画から、受注に回せる数を求めるための項目 */
+const plannedOutput = {
+  id: true,
+  number: true,
+  status: true,
+  quantity: true,
+  completedQuantity: true,
+  operations: { select: { defectQuantity: true } },
+} satisfies Prisma.ProductionOrderSelect;
+
 const orderLineInclude = {
   item: {
     select: {
@@ -209,21 +219,23 @@ const orderLineInclude = {
   salesOrder: { select: { id: true, number: true, orderDate: true, customer: { select: { name: true } } } },
   productionOrders: {
     where: { status: { not: "CANCELLED" } },
-    select: { id: true, number: true, status: true, quantity: true, completedQuantity: true },
+    select: plannedOutput,
   },
 } satisfies Prisma.SalesOrderLineInclude;
 
 type OrderLineRow = Prisma.SalesOrderLineGetPayload<{ include: typeof orderLineInclude }>;
 
-/** 生産の手配をしていない数。完成した分は、実際の良品数で数える */
+/** 生産の手配をしていない数。完成した分は実際の良品数で、製造中の分は、いままでに出た不良を引いた数で数える */
 export function unplannedQuantity(
-  line: Pick<OrderLineRow, "quantity" | "shippedQuantity" | "fromStock"> & {
-    productionOrders: Pick<OrderLineRow["productionOrders"][number], "status" | "quantity" | "completedQuantity">[];
-  },
+  line: Pick<OrderLineRow, "quantity" | "shippedQuantity" | "fromStock" | "productionOrders">,
 ): Decimal {
   if (line.fromStock) return new Decimal(0);
   const produced = sum(
-    line.productionOrders.map((order) => (order.status === "COMPLETED" ? order.completedQuantity : order.quantity)),
+    line.productionOrders.map((order) =>
+      order.status === "COMPLETED"
+        ? order.completedQuantity
+        : toDecimal(order.quantity).sub(sum(order.operations.map((row) => row.defectQuantity))),
+    ),
   );
   const covered = Decimal.max(produced, toDecimal(line.shippedQuantity));
   return Decimal.max(toDecimal(line.quantity).sub(covered), 0);
@@ -239,6 +251,16 @@ export async function listOpenOrderLines() {
   return lines
     .filter((line) => line.shippedQuantity.lt(line.quantity))
     .map((line) => ({ ...line, unplanned: unplannedQuantity(line) }));
+}
+
+/** 計画を登録する直前に、受注の行をロックしてから読み込む。編集している計画は除く */
+export async function unplannedQuantityOf(tx: DbClient, lineId: string, exceptId?: string) {
+  const line = await tx.salesOrderLine.findUniqueOrThrow({
+    where: { id: lineId },
+    include: { productionOrders: { where: { status: { not: "CANCELLED" }, id: { not: exceptId } }, select: plannedOutput } },
+  });
+  // 在庫から出荷することにしていた明細も、計画を登録すると、生産する明細に変わる
+  return { line, unplanned: unplannedQuantity({ ...line, fromStock: false }) };
 }
 
 export async function getOrderLineForPlan(id: string) {

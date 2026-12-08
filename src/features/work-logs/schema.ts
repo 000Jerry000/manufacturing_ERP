@@ -3,6 +3,7 @@ import { MAX_WORK_MINUTES, workTimesOf } from "@/features/work-logs/times";
 import type { WorkType } from "@/generated/prisma/enums";
 import {
   enumOf,
+  evenIfUnreadable,
   integer,
   optionalDecimal,
   optionalId,
@@ -76,7 +77,7 @@ export const startWorkSchema = z.object({
 
 export const finishWorkSchema = versionedId
   .extend({ breakMinutes: integer("休憩時間", MAX_WORK_MINUTES), ...quantityFields, complete })
-  .superRefine(requireDefectCategory);
+  .superRefine(requireDefectCategory, evenIfUnreadable);
 
 export const workLogSchema = z
   .object({
@@ -88,7 +89,7 @@ export const workLogSchema = z
     ...quantityFields,
     complete,
   })
-  .superRefine(requireDefectCategory)
+  .superRefine(requireDefectCategory, evenIfUnreadable)
   .superRefine(checkTimes);
 
 /** 登録した実績の訂正。工程を間違えたときは、取り消して登録し直す */
@@ -100,7 +101,7 @@ export const correctWorkSchema = z
     ...quantityFields,
     reason: z.string().trim().min(1, "訂正の理由を入力してください").max(200, "200文字以内で入力してください"),
   })
-  .superRefine(requireDefectCategory)
+  .superRefine(requireDefectCategory, evenIfUnreadable)
   .superRefine(checkTimes);
 
 export const updateWorkSchema = versionedInput(correctWorkSchema);

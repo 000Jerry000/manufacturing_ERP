@@ -2,7 +2,15 @@ import { z } from "zod";
 import type { StatusTone } from "@/components/common/status-badge";
 import type { SalesOrderStatus } from "@/generated/prisma/enums";
 import { linesOf, salesLineFields } from "@/lib/document-lines";
-import { optionalId, optionalText, requiredDate, requiredId, requiredText, versionedInput } from "@/lib/fields";
+import {
+  evenIfUnreadable,
+  optionalId,
+  optionalText,
+  requiredDate,
+  requiredId,
+  requiredText,
+  versionedInput,
+} from "@/lib/fields";
 import { listParams } from "@/lib/list-params";
 
 export const SALES_ORDER_STATUS: Record<SalesOrderStatus, { label: string; tone: StatusTone }> = {
@@ -38,7 +46,7 @@ export const salesOrderSchema = z
         });
       }
     });
-  });
+  }, evenIfUnreadable);
 
 export const updateSalesOrderSchema = versionedInput(salesOrderSchema);
 

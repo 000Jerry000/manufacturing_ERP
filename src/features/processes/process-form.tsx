@@ -18,6 +18,7 @@ import { createProcessAction, updateProcessAction } from "@/features/processes/a
 import { PROCESS_TYPE_LABELS, type ProcessFormValues, createProcessSchema } from "@/features/processes/schema";
 import { CODE_HINT, optionsOf } from "@/lib/fields";
 import { applyActionErrors } from "@/lib/form-errors";
+import { useSend } from "@/lib/use-send";
 
 type ProcessFormProps = {
   editing?: { id: string; version: number };
@@ -27,6 +28,7 @@ type ProcessFormProps = {
 
 export function ProcessForm({ editing, defaultValues, supplier }: ProcessFormProps) {
   const router = useRouter();
+  const send = useSend();
   const form = useForm({
     resolver: zodResolver(createProcessSchema, undefined, { raw: true }),
     defaultValues,
@@ -36,8 +38,8 @@ export function ProcessForm({ editing, defaultValues, supplier }: ProcessFormPro
 
   const onSubmit = form.handleSubmit(async (values) => {
     const result = editing
-      ? await updateProcessAction({ ...editing, values })
-      : await createProcessAction(values);
+      ? await send(updateProcessAction, { ...editing, values })
+      : await send(createProcessAction, values);
     if (!result.ok) return applyActionErrors(form, result);
     toast.success(editing ? "工程の登録内容を変更しました" : "工程を登録しました");
     router.push("/process-master");

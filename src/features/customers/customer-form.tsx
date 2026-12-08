@@ -24,6 +24,7 @@ import type { LookupOption } from "@/features/lookup/types";
 import { CODE_HINT, optionsOf } from "@/lib/fields";
 import { applyActionErrors } from "@/lib/form-errors";
 import { DAY_OPTIONS, PAYMENT_MONTH_OPTIONS } from "@/lib/payment-terms";
+import { useSend } from "@/lib/use-send";
 
 type CustomerFormProps = {
   /** 省略時は新規登録 */
@@ -33,6 +34,7 @@ type CustomerFormProps = {
 
 export function CustomerForm({ editing, defaultValues }: CustomerFormProps) {
   const router = useRouter();
+  const send = useSend();
   const form = useForm({
     // サーバー側でも同じ検証を行うため、変換前の入力値をそのまま送る
     resolver: zodResolver(createCustomerSchema, undefined, { raw: true }),
@@ -42,13 +44,13 @@ export function CustomerForm({ editing, defaultValues }: CustomerFormProps) {
 
   const onSubmit = form.handleSubmit(async (values) => {
     if (editing) {
-      const result = await updateCustomerAction({ id: editing.id, version: editing.version, values });
+      const result = await send(updateCustomerAction, { id: editing.id, version: editing.version, values });
       if (!result.ok) return applyActionErrors(form, result);
       toast.success("得意先の登録内容を変更しました");
       router.push(`/customers/${editing.id}`);
       return;
     }
-    const result = await createCustomerAction(values);
+    const result = await send(createCustomerAction, values);
     if (!result.ok) return applyActionErrors(form, result);
     toast.success(`得意先を登録しました(${result.data.code})`);
     router.push(`/customers/${result.data.id}`);

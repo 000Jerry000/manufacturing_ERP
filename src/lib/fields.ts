@@ -77,10 +77,29 @@ function canonicalDecimal(value: string): string {
 
 const decimalText = z.string().transform((value) => toHalfWidth(value).replaceAll(",", ""));
 
-function decimalPattern({ integerDigits, scale }: DecimalOptions) {
+function decimalPattern({ integerDigits, scale }: DecimalOptions, { allowsEmpty = false } = {}) {
   const fraction = scale > 0 ? `(\\.\\d{1,${scale}})?` : "";
-  return new RegExp(`^\\d{1,${integerDigits}}${fraction}$`);
+  return new RegExp(`^(\\d{1,${integerDigits}}${fraction})${allowsEmpty ? "?" : ""}$`);
 }
+
+/**
+ * 数値、日付、時刻として読めるかどうかの検証。
+ * 読めない値があるときは、項目どうしを比べる検証(superRefine など)をしない。
+ * 読めない値のまま計算すると失敗し、画面に何も表示されなくなる。
+ */
+const readable =
+  (pattern: RegExp, invalid: string, blank = invalid) =>
+  ({ value, issues }: z.core.ParsePayload<string>) => {
+    if (!pattern.test(value)) issues.push({ code: "custom", message: value ? invalid : blank, input: value });
+  };
+
+/**
+ * 読めない値があっても行う検証に付ける。入力の誤りを、一度にすべて示すため。
+ * 選んだかどうかや、日付の前後のように、どの文字列でも失敗しない検証だけに使う。
+ */
+export const evenIfUnreadable = {
+  when: ({ issues }: z.core.ParsePayload) => issues.every((issue) => issue.code !== "invalid_type"),
+};
 
 const decimalMessage = ({ integerDigits, scale }: DecimalOptions) =>
   scale > 0
@@ -93,8 +112,7 @@ export const decimal = (options: DecimalOptions) =>
     .pipe(
       z
         .string()
-        .min(1, `${options.label}を入力してください`)
-        .regex(decimalPattern(options), decimalMessage(options)),
+        .check(readable(decimalPattern(options), decimalMessage(options), `${options.label}を入力してください`)),
     )
     .transform(canonicalDecimal);
 
@@ -105,7 +123,7 @@ export const positiveDecimal = (options: DecimalOptions) =>
 /** 空欄なら null にする数値 */
 export const optionalDecimal = (options: DecimalOptions) =>
   decimalText
-    .pipe(z.union([z.literal(""), z.string().regex(decimalPattern(options), decimalMessage(options))]))
+    .pipe(z.string().check(readable(decimalPattern(options, { allowsEmpty: true }), decimalMessage(options))))
     .transform((value) => (value ? canonicalDecimal(value) : null));
 
 /** 0 以上の整数(日数など)。画面では文字列、保存時は数値 */
@@ -113,16 +131,14 @@ export const integer = (label: string, max: number) =>
   z
     .string()
     .transform(toHalfWidth)
-    .pipe(
-      z
-        .string()
-        .min(1, `${label}を入力してください`)
-        .regex(/^\d{1,6}$/, "0以上の整数で入力してください"),
-    )
+    .pipe(z.string().check(readable(/^\d{1,6}$/, "0以上の整数で入力してください", `${label}を入力してください`)))
     .transform(Number)
     .pipe(z.number().max(max, `${max}以下で入力してください`));
 
-export const requiredDate = (label: string) => z.iso.date(`${label}を入力してください`);
+export const requiredDate = (label: string) => {
+  const message = `${label}を入力してください`;
+  return z.string(message).check(readable(z.regexes.date, message));
+};
 
 export const optionalDate = z
   .union([z.literal(""), z.iso.date("日付の形式で入力してください")])
@@ -157,17 +173,19 @@ export const requiredId = (label: string) => z.uuid(`${label}を選択してく�
 export const requiredTime = (label: string) =>
   z
     .string()
-    .min(1, `${label}を入力してください`)
-    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "時刻の形式で入力してください");
+    .check(readable(/^([01]\d|2[0-3]):[0-5]\d$/, "時刻の形式で入力してください", `${label}を入力してください`));
+
+/** 画面に表示した伝票の版。表示したあとに、ほかの利用者が更新していないかを確かめる */
+export const versionNumber = z.number().int().positive();
 
 /** 更新時に、どの時点の内容を編集したかを一緒に送る */
 export const versionedInput = <T extends z.ZodType>(values: T) =>
-  z.object({ id: z.uuid(), version: z.number().int().positive(), values });
+  z.object({ id: z.uuid(), version: versionNumber, values });
 
 export const idInput = z.object({ id: z.uuid() });
 
 /** 伝票の状態を変える操作。画面を開いたあとに更新されていないかを確認する */
-export const versionedId = idInput.extend({ version: z.number().int().positive() });
+export const versionedId = idInput.extend({ version: versionNumber });
 
 export const reasonInput = versionedId.extend({
   reason: z.string().trim().min(1, "理由を入力してください").max(500, "500文字以内で入力してください"),

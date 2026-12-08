@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import type { ActionResult } from "@/lib/action-result";
 import type { BulkResult, BulkTarget } from "@/lib/bulk";
+import { useSend } from "@/lib/use-send";
 
 export type BulkActionItem = {
   /** 「承認」「使用停止」など、動作の名前 */
@@ -38,6 +39,7 @@ const SHOWN = 8;
 
 /** 選択した行をまとめて処理するボタン。対象を確認してから行い、処理できなかった行は理由を示す */
 export function BulkActionButton({ item, selected, onDone }: BulkActionButtonProps) {
+  const send = useSend();
   const [open, setOpen] = useState(false);
   const [failures, setFailures] = useState<{ name: string; error: string }[]>([]);
   const [isPending, startTransition] = useTransition();
@@ -47,7 +49,7 @@ export function BulkActionButton({ item, selected, onDone }: BulkActionButtonPro
 
   const run = () =>
     startTransition(async () => {
-      const result = await item.action({ targets: targets.map(({ id, version }) => ({ id, version })) });
+      const result = await send(item.action, { targets: targets.map(({ id, version }) => ({ id, version })) });
       if (!result.ok) {
         toast.error(result.error);
         return;

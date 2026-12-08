@@ -10,7 +10,12 @@ import { checkMaterials } from "@/features/production/availability";
 import { checkCapacity } from "@/features/production/capacity";
 import { PRODUCTION_AUDIT_COLUMNS, describeAssignees } from "@/features/production/columns";
 import { operationCost, plannedMinutesOf, roundYen } from "@/features/production/cost";
-import { type ProductionOrderDetail, getLastAssignment, productionOrderInclude } from "@/features/production/queries";
+import {
+  type ProductionOrderDetail,
+  getLastAssignment,
+  productionOrderInclude,
+  unplannedQuantityOf,
+} from "@/features/production/queries";
 import { scheduleBackward, scheduleForward, stepDays } from "@/features/production/schedule";
 import { type AssignmentInput, PRODUCTION_STATUS, type ProductionPlanInput } from "@/features/production/schema";
 import { requirementFor } from "@/features/products/bom";
@@ -143,8 +148,15 @@ async function buildPlan(
   };
 }
 
-/** 受注の取消や変更と同時に計画ができないよう、受注の行をロックして確認する */
-async function assertPlannableLine(tx: Prisma.TransactionClient, { salesOrderLineId: lineId, itemId }: ProductionPlanInput) {
+/**
+ * 受注の取消や変更と同時に計画ができないよう、受注の行をロックして確認する。
+ * 必要な数をすでに計画している明細は断る。分けて作る計画と、不良で足りなくなった分の計画は登録できる。
+ */
+async function assertPlannableLine(
+  tx: Prisma.TransactionClient,
+  { salesOrderLineId: lineId, itemId }: ProductionPlanInput,
+  editingId?: string,
+) {
   if (!lineId) return;
   const line = await tx.salesOrderLine.findUnique({ where: { id: lineId } });
   if (!line) throw new BusinessError("対象の受注明細が見つかりません。受注の内容を確認してください。");
@@ -152,12 +164,21 @@ async function assertPlannableLine(tx: Prisma.TransactionClient, { salesOrderLin
   const order = await tx.salesOrder.findUniqueOrThrow({ where: { id: line.salesOrderId } });
   assertStatus(order.status, ["CONFIRMED"], "確定した受注だけ、生産を計画できます。");
   if (line.itemId !== itemId) throw new BusinessError("受注と異なる製品は計画できません。");
+  const { line: planned, unplanned } = await unplannedQuantityOf(tx, lineId, editingId);
+  if (unplanned.isZero()) {
+    const numbers = planned.productionOrders.map((row) => row.number).join("、");
+    throw new BusinessError(
+      numbers
+        ? `受注「${order.number}」のこの明細は、必要な数をすでに計画しています(${numbers})。余分に作る場合は、受注に結び付けずに、在庫用の計画を登録してください。`
+        : `受注「${order.number}」のこの明細は、すべて出荷しています。`,
+    );
+  }
 }
 
 /** 登録せずに、日程と、工程の負荷、部材がそろうかどうかを確かめる */
 export async function previewProductionPlan(context: ServiceContext, input: ProductionPlanInput, editingId?: string) {
   const { plan, materials, processes } = await db.$transaction(async (tx) => {
-    await assertPlannableLine(tx, input);
+    await assertPlannableLine(tx, input, editingId);
     const current = editingId
       ? await tx.productionOrder.findUniqueOrThrow({ where: { id: editingId }, include: productionOrderInclude })
       : undefined;
@@ -223,7 +244,7 @@ export async function updateProductionOrder(
 ) {
   await db.$transaction(async (tx) => {
     // 受注、製造指示の順にロックする
-    await assertPlannableLine(tx, input);
+    await assertPlannableLine(tx, input, id);
     const before = await findForUpdate(tx, { id, version });
     assertStatus(before.status, ["PLANNED"], "製造指示を発行したあとは変更できません。計画に戻してから変更してください。");
     if (before.itemId !== input.itemId || before.salesOrderLineId !== input.salesOrderLineId) {
@@ -418,11 +439,13 @@ function assertUntouched(row: ProductionOrderDetail) {
 export async function unreleaseProductionOrder(context: ServiceContext, target: Target) {
   await db.$transaction(async (tx) => {
     const row = await findForUpdate(tx, target);
+    const invalid = "指示済の状態のときだけ、計画に戻せます。";
+    assertStatus(row.status, ["RELEASED"], invalid);
     assertUntouched(row);
     await transitionProduction(tx, context, row, {
       from: ["RELEASED"],
       to: "PLANNED",
-      invalid: "指示済の状態のときだけ、計画に戻せます。",
+      invalid,
       verb: "計画に戻しました",
       data: { releasedAt: null, releasedById: null },
     });
@@ -432,11 +455,15 @@ export async function unreleaseProductionOrder(context: ServiceContext, target: 
 export async function cancelProductionOrder(context: ServiceContext, target: Target, reason: string) {
   await db.$transaction(async (tx) => {
     const row = await findForUpdate(tx, target);
+    // 完成や中止のあとに、材料を戻すように案内しないため、状態を先に確かめる
+    const from = ["PLANNED", "RELEASED"] as const;
+    const invalid = "製造を始める前だけ取り消せます。";
+    assertStatus(row.status, from, invalid);
     assertUntouched(row);
     await transitionProduction(tx, context, row, {
-      from: ["PLANNED", "RELEASED"],
+      from,
       to: "CANCELLED",
-      invalid: "製造を始める前だけ取り消せます。",
+      invalid,
       verb: "取り消しました",
       data: { cancelReason: reason },
       details: { 取消理由: reason },

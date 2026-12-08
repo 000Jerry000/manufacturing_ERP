@@ -11,12 +11,14 @@ import type { OpenInvoice } from "@/features/payments/queries";
 import { allocatePaymentSchema } from "@/features/payments/schema";
 import { applyActionErrors } from "@/lib/form-errors";
 import { toDecimal } from "@/lib/money";
+import { useSend } from "@/lib/use-send";
 
 type AllocateFormProps = { id: string; version: number; unapplied: string; invoices: OpenInvoice[] };
 
 /** 未消込で残っている金額を、あとから請求に充てる */
 export function AllocateForm({ id, version, unapplied, invoices }: AllocateFormProps) {
   const router = useRouter();
+  const send = useSend();
   const form = useForm({
     resolver: zodResolver(allocatePaymentSchema, undefined, { raw: true }),
     defaultValues: { id, version, allocations: invoices.map((row) => ({ invoiceId: row.id, amount: "" })) },
@@ -25,7 +27,7 @@ export function AllocateForm({ id, version, unapplied, invoices }: AllocateFormP
   const allocations = useWatch({ control, name: "allocations" });
 
   const onSubmit = form.handleSubmit(async (values) => {
-    const result = await allocatePaymentAction(values);
+    const result = await send(allocatePaymentAction, values);
     if (!result.ok) return applyActionErrors(form, result);
     toast.success("請求に消し込みました");
     router.push(`/payments/${id}`);

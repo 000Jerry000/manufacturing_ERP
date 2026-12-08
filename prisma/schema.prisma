@@ -90,6 +90,7 @@ model User {
   correctionsRequested       AttendanceCorrection[] @relation("CorrectionRequestedBy")
   correctionsDecided         AttendanceCorrection[] @relation("CorrectionDecidedBy")
   costPolicies               CostPolicy[]
+  operationRequests          OperationRequest[]
   processRates               ProcessRate[]
   employeeRates              EmployeeRate[]
   inspectionStandards        InspectionStandard[]
@@ -302,6 +303,26 @@ model Notification {
 
   @@index([userId, createdAt(sort: Desc)])
   @@map("notifications")
+}
+
+/// 画面から受け取った登録や変更。同じ送信が 2 回届いても、処理は 1 回だけ行う。1 日たつと削除する
+model OperationRequest {
+  /// 画面が、送信ごとに決める番号
+  key         String    @id @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  /// 送信した内容の SHA-256。同じ番号で、違う内容が届いたときに見分ける
+  contentHash String    @map("content_hash") @db.Char(64)
+  /// 処理が終わった日時。NULL = 処理中か、終わったかどうか分からない
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
+  /// 画面に返した結果。パスワードなどを含む結果は残さない
+  result      Json?
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@index([userId])
+  @@map("operation_requests")
 }
 
 /// 通知の種類ごとの、会社全体の決まり。すべての種類の行を、マイグレーションで登録する
@@ -1107,22 +1128,24 @@ model ProductionOrder {
   createdAt              DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt              DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  item           Item                       @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  item             Item                       @relation(fields: [itemId], references: [id], onDelete: Restrict)
   /// 受注の明細は、生産がすべて取り消されている場合だけ削除できる
-  salesOrderLine SalesOrderLine?            @relation(fields: [salesOrderLineId], references: [id], onDelete: SetNull)
-  bom            Bom?                       @relation(fields: [bomId], references: [id], onDelete: Restrict)
-  routing        Routing?                   @relation(fields: [routingId], references: [id], onDelete: Restrict)
-  department     Department?                @relation(fields: [departmentId], references: [id], onDelete: Restrict)
-  manager        Employee?                  @relation(fields: [managerId], references: [id], onDelete: Restrict)
-  createdBy      User?                      @relation("ProductionOrderCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  releasedBy     User?                      @relation("ProductionOrderReleasedBy", fields: [releasedById], references: [id], onDelete: Restrict)
-  materials      ProductionOrderMaterial[]
-  operations     ProductionOrderOperation[]
-  inspections    Inspection[]
-  stockMovements StockMovement[]
-  lot            Lot?
-  costs          ProductionCost[]
-  defectReports  DefectReport[]
+  salesOrderLine   SalesOrderLine?            @relation(fields: [salesOrderLineId], references: [id], onDelete: SetNull)
+  bom              Bom?                       @relation(fields: [bomId], references: [id], onDelete: Restrict)
+  routing          Routing?                   @relation(fields: [routingId], references: [id], onDelete: Restrict)
+  department       Department?                @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  manager          Employee?                  @relation(fields: [managerId], references: [id], onDelete: Restrict)
+  createdBy        User?                      @relation("ProductionOrderCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  releasedBy       User?                      @relation("ProductionOrderReleasedBy", fields: [releasedById], references: [id], onDelete: Restrict)
+  materials        ProductionOrderMaterial[]
+  operations       ProductionOrderOperation[]
+  inspections      Inspection[]
+  stockMovements   StockMovement[]
+  lot              Lot?
+  costs            ProductionCost[]
+  defectReports    DefectReport[]
+  /// 足りない部材の購買依頼
+  purchaseRequests PurchaseRequest[]
 
   @@index([status, plannedStart])
   @@index([itemId])
@@ -1333,41 +1356,47 @@ enum PurchaseRequestSource {
   MANUAL
   /// 在庫と所要量から計算した提案をもとに作った
   REORDER
+  /// 製造指示の部材の不足から作った
+  PRODUCTION
 }
 
 /// 購買依頼。必要な部署が依頼し、承認されたものを購買が仕入先ごとの発注にまとめる
 model PurchaseRequest {
-  id              String                @id @default(uuid(7)) @db.Uuid
-  number          String                @unique @db.VarChar(20)
-  source          PurchaseRequestSource @default(MANUAL)
-  requestDate     DateTime              @map("request_date") @db.Date
+  id                String                @id @default(uuid(7)) @db.Uuid
+  number            String                @unique @db.VarChar(20)
+  source            PurchaseRequestSource @default(MANUAL)
+  requestDate       DateTime              @map("request_date") @db.Date
+  /// 部材が足りない製造指示。source が PRODUCTION のときだけ持つ
+  productionOrderId String?               @map("production_order_id") @db.Uuid
   /// 依頼した部署
-  departmentId    String?               @map("department_id") @db.Uuid
+  departmentId      String?               @map("department_id") @db.Uuid
   /// 使い道や理由
-  purpose         String                @db.VarChar(200)
-  notes           String                @default("") @db.VarChar(1000)
+  purpose           String                @db.VarChar(200)
+  notes             String                @default("") @db.VarChar(1000)
   /// 見込みの金額(税抜)
-  totalAmount     Decimal               @map("total_amount") @db.Decimal(14, 0)
-  status          PurchaseRequestStatus @default(DRAFT)
-  requestedById   String?               @map("requested_by_id") @db.Uuid
-  approvedById    String?               @map("approved_by_id") @db.Uuid
-  approvedAt      DateTime?             @map("approved_at") @db.Timestamptz(3)
-  rejectionReason String                @default("") @map("rejection_reason") @db.VarChar(500)
+  totalAmount       Decimal               @map("total_amount") @db.Decimal(14, 0)
+  status            PurchaseRequestStatus @default(DRAFT)
+  requestedById     String?               @map("requested_by_id") @db.Uuid
+  approvedById      String?               @map("approved_by_id") @db.Uuid
+  approvedAt        DateTime?             @map("approved_at") @db.Timestamptz(3)
+  rejectionReason   String                @default("") @map("rejection_reason") @db.VarChar(500)
   /// 取消、または残りを打ち切った理由
-  closeReason     String                @default("") @map("close_reason") @db.VarChar(500)
-  createdById     String?               @map("created_by_id") @db.Uuid
-  version         Int                   @default(1)
-  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+  closeReason       String                @default("") @map("close_reason") @db.VarChar(500)
+  createdById       String?               @map("created_by_id") @db.Uuid
+  version           Int                   @default(1)
+  createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  department  Department?           @relation(fields: [departmentId], references: [id], onDelete: Restrict)
-  createdBy   User?                 @relation("PurchaseRequestCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  requestedBy User?                 @relation("PurchaseRequestRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
-  approvedBy  User?                 @relation("PurchaseRequestApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
-  lines       PurchaseRequestLine[]
+  department      Department?           @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  productionOrder ProductionOrder?      @relation(fields: [productionOrderId], references: [id], onDelete: Restrict)
+  createdBy       User?                 @relation("PurchaseRequestCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  requestedBy     User?                 @relation("PurchaseRequestRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
+  approvedBy      User?                 @relation("PurchaseRequestApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
+  lines           PurchaseRequestLine[]
 
   @@index([status, requestDate(sort: Desc)])
   @@index([departmentId])
+  @@index([productionOrderId])
   @@map("purchase_requests")
 }
 

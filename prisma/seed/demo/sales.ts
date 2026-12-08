@@ -197,12 +197,14 @@ export class SalesDesk {
         day.as("warehouse"),
         shipmentSchema.parse({
           salesOrderId: order.id,
+          orderVersion: order.version,
           warehouseId,
           shippedOn: day.date,
           deliveryPlace: order.deliveryPlace,
           carrier: day.world.random.pick(["みらい架空運輸", "アズマノ急送"]),
           trackingNumber: String(day.world.random.int(1_000_000_000, 9_999_999_999)),
           notes: "",
+          reservedReason: "",
           lines: lines.map(({ line, quantity }) => ({ salesOrderLineId: line.id, quantity: quantity ? String(quantity) : "" })),
         }),
       );

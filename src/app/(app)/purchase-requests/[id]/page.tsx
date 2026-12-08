@@ -46,6 +46,20 @@ export default async function PurchaseRequestDetailPage({ params }: PageProps<"/
           title="依頼の内容"
           items={[
             ["使い道・理由", request.purpose],
+            ...(request.productionOrder
+              ? ([
+                  [
+                    "製造指示",
+                    <RelatedLink
+                      key="production"
+                      href={`/production-orders/${request.productionOrder.id}`}
+                      allowed={permissions.has("productionOrders.view")}
+                    >
+                      {request.productionOrder.number} {request.productionOrder.item.name}
+                    </RelatedLink>,
+                  ],
+                ] as const)
+              : []),
             ["依頼日", formatDate(request.requestDate)],
             ["依頼部署", request.department?.name],
             ["備考", request.notes],

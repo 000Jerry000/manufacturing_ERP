@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { loadCalendar } from "@/features/calendar/service";
 import { goodsReceiptSchema } from "@/features/goods-receipts/schema";
 import { createGoodsReceipt } from "@/features/goods-receipts/service";
 import { getPositions } from "@/features/inventory/positions";
@@ -9,12 +10,14 @@ import { paymentSchema } from "@/features/payments/schema";
 import { createPayment } from "@/features/payments/service";
 import { productionPlanSchema } from "@/features/production/schema";
 import * as production from "@/features/production/service";
+import { purchaseOrderSchema } from "@/features/purchase-orders/schema";
 import * as purchasing from "@/features/purchase-orders/service";
 import { salesOrderSchema } from "@/features/sales-orders/schema";
 import * as orders from "@/features/sales-orders/service";
 import { shipmentSchema } from "@/features/shipments/schema";
 import { createShipment } from "@/features/shipments/service";
 import type { Prisma } from "@/generated/prisma/client";
+import { EMPTY_LINE } from "@/lib/document-lines";
 import { businessToday, formatTime } from "@/lib/format";
 import { addCalendarDays, timeOn } from "@/lib/work-calendar";
 import type { ServiceContext } from "@/server/context";
@@ -137,6 +140,32 @@ export async function workSlot(employeeId: string, minutes: number) {
   };
 }
 
+/** 材料を標準仕入先に発注する。発注書は作成中のまま */
+export async function orderMaterial(itemId: string, quantity: string, unitPrice?: string) {
+  const { item, ...material } = await db.material.findUniqueOrThrow({ where: { itemId }, include: { item: true } });
+  return purchasing.createPurchaseOrder(
+    buyer,
+    purchaseOrderSchema.parse({
+      type: "MATERIAL",
+      supplierId: material.defaultSupplierId,
+      orderDate: today,
+      deliveryPlace: "",
+      notes: "",
+      internalNotes: "",
+      lines: [
+        {
+          ...EMPTY_LINE,
+          itemId,
+          quantity,
+          unit: item.unit,
+          unitPrice: unitPrice ?? item.standardCost.toString(),
+          dueDate: (await loadCalendar(db)).shift(today, item.leadTimeDays),
+        },
+      ],
+    }),
+  );
+}
+
 export async function approve(id: string) {
   await purchasing.requestPurchaseOrderApproval(buyer, await purchaseTarget(id));
   await purchasing.approvePurchaseOrder(management, await purchaseTarget(id));
@@ -157,6 +186,7 @@ export async function receive(
     context,
     goodsReceiptSchema.parse({
       purchaseOrderId: orderId,
+      orderVersion: order.version,
       warehouseId: materialWarehouse.id,
       receiptDate: today,
       deliveryNoteNumber: "",
@@ -202,20 +232,25 @@ export async function newCustomer(data: Partial<Prisma.CustomerUncheckedCreateIn
   });
 }
 
-export const ship = (order: { orderId: string; lineIds: string[] }, quantities: string[], shippedOn = today) =>
-  createShipment(
-    warehouse,
-    shipmentSchema.parse({
-      salesOrderId: order.orderId,
-      warehouseId: productWarehouse.id,
-      shippedOn,
-      deliveryPlace: "",
-      carrier: "架空運輸",
-      trackingNumber: "",
-      notes: "",
-      lines: order.lineIds.map((salesOrderLineId, index) => ({ salesOrderLineId, quantity: quantities[index] ?? "" })),
-    }),
-  );
+type ShippableOrder = { orderId: string; lineIds: string[] };
+
+export const shipmentInput = async (order: ShippableOrder, quantities: string[], values: object = {}) =>
+  shipmentSchema.parse({
+    salesOrderId: order.orderId,
+    orderVersion: (await db.salesOrder.findUniqueOrThrow({ where: { id: order.orderId } })).version,
+    warehouseId: productWarehouse.id,
+    shippedOn: today,
+    deliveryPlace: "",
+    carrier: "架空運輸",
+    trackingNumber: "",
+    notes: "",
+    reservedReason: "",
+    lines: order.lineIds.map((salesOrderLineId, index) => ({ salesOrderLineId, quantity: quantities[index] ?? "" })),
+    ...values,
+  });
+
+export const ship = async (order: ShippableOrder, quantities: string[], shippedOn = today) =>
+  createShipment(warehouse, await shipmentInput(order, quantities, { shippedOn }));
 
 export const bill = async (customerId: string, closingDate: string) =>
   (

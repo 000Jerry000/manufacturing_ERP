@@ -13,6 +13,7 @@ import { TableHead } from "@/components/ui/table";
 import { createSalesReturnAction } from "@/features/sales/actions";
 import { SCRAP, type SalesReturnFormValues, salesReturnSchema } from "@/features/sales/schema";
 import { applyActionErrors } from "@/lib/form-errors";
+import { useSend } from "@/lib/use-send";
 
 export type ReturnableLine = {
   id: string;
@@ -33,12 +34,13 @@ type ReturnFormProps = {
 
 export function ReturnForm({ defaultValues, lines, warehouses }: ReturnFormProps) {
   const router = useRouter();
+  const send = useSend();
   const form = useForm({ resolver: zodResolver(salesReturnSchema, undefined, { raw: true }), defaultValues });
   const { control, formState } = form;
   const listError = formState.errors.lines?.root?.message ?? formState.errors.lines?.message;
 
   const onSubmit = form.handleSubmit(async (values) => {
-    const result = await createSalesReturnAction(values);
+    const result = await send(createSalesReturnAction, values);
     if (!result.ok) return applyActionErrors(form, result);
     toast.success(`返品を登録しました(${result.data.number})`);
     router.push(`/sales/${result.data.id}`);

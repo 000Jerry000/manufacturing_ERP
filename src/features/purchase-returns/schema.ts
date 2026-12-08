@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { optionalDecimal, optionalText, requiredDate, requiredId, requiredText } from "@/lib/fields";
+import { optionalDecimal, optionalText, requiredDate, requiredId, requiredText, versionNumber } from "@/lib/fields";
 import { listParams } from "@/lib/list-params";
 
 export const RETURN_HANDLING_LABELS = {
@@ -15,6 +15,7 @@ export const handlingOf = ({ isReplacement }: { isReplacement: boolean }): Retur
 export const purchaseReturnSchema = z
   .object({
     goodsReceiptId: z.uuid(),
+    receiptVersion: versionNumber,
     warehouseId: requiredId("返品する品物のある倉庫"),
     returnDate: requiredDate("返品日"),
     reason: requiredText("返品の理由", 200),

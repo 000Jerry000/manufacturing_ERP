@@ -1,6 +1,8 @@
 import "server-only";
+import { listReservations } from "@/features/inventory/order-reservations";
 import type { ShipmentListParams, ShipmentStatus } from "@/features/shipments/schema";
 import type { Prisma } from "@/generated/prisma/client";
+import { Decimal, sum, toDecimal } from "@/lib/money";
 import { db } from "@/server/db";
 import { dateRange, pageOf } from "@/server/list-query";
 
@@ -125,7 +127,7 @@ const openLineInclude = {
   },
 } satisfies Prisma.SalesOrderLineInclude;
 
-/** 確定した受注のうち、出荷が残っている明細。納期の早い順 */
+/** 確定した受注のうち、出荷が残っている明細。納期の早い順。ほかの受注のために製造した分は、出荷できる在庫に数えない */
 export async function listShippableLines() {
   const lines = await db.salesOrderLine.findMany({
     where: {
@@ -135,9 +137,13 @@ export async function listShippableLines() {
     include: openLineInclude,
     orderBy: [{ dueDate: "asc" }, { salesOrder: { number: "asc" } }, { lineNumber: "asc" }],
   });
+  const reservations = await listReservations(db, [...new Set(lines.map((line) => line.itemId))]);
   return lines.map((line) => {
     const remaining = line.quantity.sub(line.shippedQuantity);
-    const onHand = line.item.stock?.quantity ?? line.quantity.mul(0);
-    return { ...line, remaining, onHand, isReady: onHand.gte(remaining) };
+    const onHand = toDecimal(line.item.stock?.quantity ?? 0);
+    const others = reservations.filter((row) => row.itemId === line.itemId && row.id !== line.salesOrder.id);
+    const reserved = Decimal.min(sum(others.map((row) => row.quantity)), onHand);
+    const available = onHand.sub(reserved);
+    return { ...line, remaining, reserved, available, isReady: available.gte(toDecimal(remaining)) };
   });
 }

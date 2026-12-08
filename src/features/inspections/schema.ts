@@ -4,6 +4,7 @@ import type { InspectionResult, InspectionStatus, InspectionType } from "@/gener
 import {
   decimal,
   enumOf,
+  evenIfUnreadable,
   optionalDecimal,
   optionalId,
   optionalText,
@@ -119,6 +120,8 @@ export const inspectionSchema = z
     if (value.type !== "IN_PROCESS" && !value.warehouseId) {
       context.addIssue({ code: "custom", path: ["warehouseId"], message: "倉庫を選択してください" });
     }
+  }, evenIfUnreadable)
+  .superRefine((value, context) => {
     const hasFailed = value.measurements.some((line) => !judgeMeasurement(line));
     if (hasFailed && value.defects.length === 0 && !value.notes) {
       context.addIssue({

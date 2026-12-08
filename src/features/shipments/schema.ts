@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { StatusTone } from "@/components/common/status-badge";
-import { automaticId, optionalDecimal, optionalText, requiredDate, requiredId } from "@/lib/fields";
+import { automaticId, optionalDecimal, optionalText, requiredDate, requiredId, versionNumber } from "@/lib/fields";
 import { listParams } from "@/lib/list-params";
 
 const line = z.object({
@@ -14,12 +14,15 @@ const line = z.object({
 export const shipmentSchema = z
   .object({
     salesOrderId: z.uuid(),
+    orderVersion: versionNumber,
     warehouseId: requiredId("出荷元の倉庫"),
     shippedOn: requiredDate("出荷日"),
     deliveryPlace: optionalText(200),
     carrier: optionalText(50),
     trackingNumber: optionalText(50),
     notes: optionalText(1000),
+    /** ほかの受注のために製造した分を先に出荷する理由。空欄のときは、その分には手を付けない */
+    reservedReason: optionalText(200),
     lines: z.array(line).min(1).max(100),
   })
   .refine((value) => value.lines.some((row) => row.quantity !== "0"), {

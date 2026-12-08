@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/common/empty-state";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { markNotificationsReadAction } from "@/features/notifications/actions";
+import { useSend } from "@/lib/use-send";
 import { cn } from "@/lib/utils";
 
 export type NotificationItem = {
@@ -28,12 +29,13 @@ export function NotificationCenter({
   items: NotificationItem[];
 }) {
   const router = useRouter();
+  const send = useSend();
   const [open, setOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
 
   const markRead = (ids?: string[]) =>
     startTransition(async () => {
-      const result = await markNotificationsReadAction({ ids });
+      const result = await send(markNotificationsReadAction, { ids });
       if (!result.ok) toast.error(result.error);
     });
 

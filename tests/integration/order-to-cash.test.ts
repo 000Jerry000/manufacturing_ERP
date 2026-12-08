@@ -2,10 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { InvoicePdf } from "@/features/invoices/pdf";
 import {
   getInvoice,
-  getReceivableLedger,
   getUnbilledSales,
   listBillingTargets,
-  listReceivables,
 } from "@/features/invoices/queries";
 import { individualInvoiceSchema } from "@/features/invoices/schema";
 import * as invoices from "@/features/invoices/service";
@@ -21,6 +19,7 @@ import { sum } from "@/lib/money";
 import { latestClosingDate, paymentDueDate } from "@/lib/payment-terms";
 import { addCalendarDays } from "@/lib/work-calendar";
 import { db } from "@/server/db";
+import { expectReceivable } from "../support/consistency";
 import {
   accounting,
   bill,
@@ -62,19 +61,6 @@ async function postedSale(customerId: string, unitPrice: string, quantity = "1")
   const order = await confirmSalesOrder(customerId, [{ product: FIRST, quantity, unitPrice }], addCalendarDays(inPeriod, -10));
   const shipment = await ship(order, [quantity], inPeriod);
   return { order, shipment, sale: (await salesOf(shipment.id))[0]! };
-}
-
-/** 売掛金の残高が、台帳・請求・入金のどこから求めても同じになる */
-async function expectReceivable(customerId: string, expected: string) {
-  const ledger = await getReceivableLedger(customerId, { from: "", to: "" });
-  expect(String(ledger.closing)).toBe(expected);
-  const open = await db.invoice.findMany({ where: { customerId, cancelledAt: null } });
-  const received = await db.payment.findMany({ where: { customerId, cancelledAt: null } });
-  const outstanding = sum(open.map((row) => row.totalAmount.sub(row.paidAmount)));
-  const unapplied = sum(received.map((row) => row.amount.add(row.feeAmount).sub(row.allocatedAmount)));
-  expect(String(outstanding.sub(unapplied))).toBe(expected);
-  const row = (await listReceivables()).find((item) => item.customerId === customerId);
-  expect(String(row?.balance ?? 0)).toBe(expected);
 }
 
 describe("出荷", () => {

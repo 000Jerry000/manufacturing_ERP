@@ -12,8 +12,8 @@ import {
   purchaseOrderSchema,
 } from "@/features/purchase-orders/schema";
 import type { OrderRequestLinesInput } from "@/features/purchase-requests/schema";
-import { getSuggestions } from "@/features/replenishment/queries";
 import type { ReorderLine } from "@/features/replenishment/schema";
+import { claimSuggestions } from "@/features/replenishment/service";
 import type { Prisma } from "@/generated/prisma/client";
 import type { PurchaseOrderStatus } from "@/generated/prisma/enums";
 import { describe, diffDescriptions, removedDescription } from "@/lib/audit";
@@ -217,36 +217,25 @@ async function createPerSupplier(
 /** 手配の提案で選んだ材料を、標準仕入先ごとにまとめて発注書にする */
 export async function orderShortages(context: ServiceContext, requested: ReorderLine[]) {
   return db.$transaction(async (tx) => {
-    const itemIds = requested.map((line) => line.itemId);
-    const materials = await tx.material.findMany({
-      where: { itemId: { in: itemIds } },
-      include: { item: true, defaultSupplier: true },
-    });
-    const today = businessToday(nowOf(context));
-    const suggestions = await getSuggestions(tx, { today, itemIds });
-    const calendar = await loadCalendar(tx);
-
-    const missing = materials.find((row) => !row.defaultSupplier?.isActive);
+    const { lines: claimed } = await claimSuggestions(tx, context, requested);
+    const missing = claimed.find(({ material }) => !material.defaultSupplier?.isActive);
     if (missing) {
       throw new BusinessError(
-        `材料「${missing.item.name}」に取引中の標準仕入先がありません。材料の登録内容を確認してください。`,
+        `材料「${missing.material.item.name}」に取引中の標準仕入先がありません。材料の登録内容を確認してください。`,
       );
     }
     const groups = new Map<string, LineValues[]>();
-    for (const { itemId, quantity } of requested) {
-      const material = materials.find((row) => row.itemId === itemId);
-      if (!material) throw new BusinessError("選択した材料が見つかりません。画面を再読み込みしてください。");
-      const suggestion = suggestions.find((row) => row.position.itemId === itemId);
+    for (const { material, quantity, suggestion } of claimed) {
       const lines = groups.get(material.defaultSupplierId!) ?? [];
       groups.set(material.defaultSupplierId!, lines);
       lines.push({
         ...EMPTY_LINE,
-        itemId,
+        itemId: material.itemId,
         specification: materialSpecification(material),
         quantity,
         unit: material.item.unit,
         unitPrice: material.item.standardCost.toString(),
-        dueDate: suggestion?.dueDate ?? calendar.shift(today, material.item.leadTimeDays),
+        dueDate: suggestion.dueDate,
       });
     }
     return createPerSupplier(tx, context, groups, () => "手配の提案から作成");

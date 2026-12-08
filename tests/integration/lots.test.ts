@@ -5,7 +5,6 @@ import { listLotStock, listMaterialStock } from "@/features/inventory/stock-quer
 import { materialStockListSchema } from "@/features/inventory/schema";
 import { createLocationSchema } from "@/features/locations/schema";
 import { createLocation, locationLifecycle, setItemLocation } from "@/features/locations/service";
-import { shipmentSchema } from "@/features/shipments/schema";
 import { createShipment } from "@/features/shipments/service";
 import { sum } from "@/lib/money";
 import { addCalendarDays } from "@/lib/work-calendar";
@@ -18,6 +17,7 @@ import {
   positionOf,
   productWarehouse,
   secondWarehouse,
+  shipmentInput,
   today,
   warehouse,
 } from "../support/flows";
@@ -110,14 +110,7 @@ describe("製品のロット", () => {
     const { orderId, lineId } = await confirmedOrder("P00016", "C0009", "6");
     const { id } = await createShipment(
       warehouse,
-      shipmentSchema.parse({
-        salesOrderId: orderId,
-        warehouseId: productWarehouse.id,
-        shippedOn: today,
-        deliveryPlace: "",
-        carrier: "",
-        trackingNumber: "",
-        notes: "",
+      await shipmentInput({ orderId, lineIds: [] }, [], {
         lines: [{ salesOrderLineId: lineId, lotId: recent.id, quantity: "6" }],
       }),
     );

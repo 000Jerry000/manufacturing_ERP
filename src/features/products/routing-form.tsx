@@ -16,6 +16,7 @@ import { TableHead } from "@/components/ui/table";
 import { updateRoutingAction } from "@/features/products/actions";
 import { type RoutingFormValues, routingSchema } from "@/features/products/schema";
 import { applyActionErrors } from "@/lib/form-errors";
+import { useSend } from "@/lib/use-send";
 
 type ProcessOption = { id: string; name: string; isOutsourced: boolean };
 
@@ -36,6 +37,7 @@ const EMPTY_STEP = {
 
 export function RoutingForm({ product, processes, defaultValues }: RoutingFormProps) {
   const router = useRouter();
+  const send = useSend();
   const form = useForm({
     resolver: zodResolver(routingSchema, undefined, { raw: true }),
     defaultValues,
@@ -44,7 +46,7 @@ export function RoutingForm({ product, processes, defaultValues }: RoutingFormPr
   const { fields, append, remove, move } = useFieldArray({ control, name: "steps" });
 
   const onSubmit = form.handleSubmit(async (values) => {
-    const result = await updateRoutingAction({ id: product.id, version: product.version, values });
+    const result = await send(updateRoutingAction, { id: product.id, version: product.version, values });
     if (!result.ok) return applyActionErrors(form, result);
     const { revision } = result.data;
     if (revision) toast.success(`工程順序の第${revision}版を登録しました`);

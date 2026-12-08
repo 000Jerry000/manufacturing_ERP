@@ -20,6 +20,7 @@ import {
 import { CODE_HINT, optionsOf } from "@/lib/fields";
 import { applyActionErrors } from "@/lib/form-errors";
 import { DAY_OPTIONS, PAYMENT_MONTH_OPTIONS } from "@/lib/payment-terms";
+import { useSend } from "@/lib/use-send";
 
 type SupplierFormProps = {
   /** 省略時は新規登録 */
@@ -29,6 +30,7 @@ type SupplierFormProps = {
 
 export function SupplierForm({ editing, defaultValues }: SupplierFormProps) {
   const router = useRouter();
+  const send = useSend();
   const form = useForm({
     // サーバー側でも同じ検証を行うため、変換前の入力値をそのまま送る
     resolver: zodResolver(createSupplierSchema, undefined, { raw: true }),
@@ -38,13 +40,13 @@ export function SupplierForm({ editing, defaultValues }: SupplierFormProps) {
 
   const onSubmit = form.handleSubmit(async (values) => {
     if (editing) {
-      const result = await updateSupplierAction({ id: editing.id, version: editing.version, values });
+      const result = await send(updateSupplierAction, { id: editing.id, version: editing.version, values });
       if (!result.ok) return applyActionErrors(form, result);
       toast.success("仕入先の登録内容を変更しました");
       router.push(`/suppliers/${editing.id}`);
       return;
     }
-    const result = await createSupplierAction(values);
+    const result = await send(createSupplierAction, values);
     if (!result.ok) return applyActionErrors(form, result);
     toast.success(`仕入先を登録しました(${result.data.code})`);
     router.push(`/suppliers/${result.data.id}`);

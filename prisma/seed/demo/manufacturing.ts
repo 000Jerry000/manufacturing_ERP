@@ -185,7 +185,13 @@ export class Factory {
       const warehouseId = day.world.warehouseId(line.item.type);
       const quantity = line.requiredQuantity.sub(line.issuedQuantity);
       const onHand = balances.find((row) => row.itemId === line.itemId && row.warehouseId === warehouseId)?.quantity;
-      return { materialId: line.id, warehouseId, quantity: quantity.toString(), isEnough: !!onHand?.gte(quantity) };
+      return {
+        materialId: line.id,
+        warehouseId,
+        issued: line.issuedQuantity.toString(),
+        quantity: quantity.toString(),
+        isEnough: !!onHand?.gte(quantity),
+      };
     });
   }
 

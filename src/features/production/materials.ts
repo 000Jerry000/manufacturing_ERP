@@ -6,13 +6,24 @@ import type { ProductionOrderDetail } from "@/features/production/queries";
 import { productionLabel } from "@/features/production/service";
 import type { Prisma } from "@/generated/prisma/client";
 import { businessToday, formatDecimal } from "@/lib/format";
-import { Decimal, toDecimal } from "@/lib/money";
+import { Decimal, type DecimalInput, toDecimal } from "@/lib/money";
 import { assertStatus } from "@/server/approvals";
 import { writeAudit } from "@/server/audit";
 import { BusinessError, type ServiceContext, nowOf } from "@/server/context";
 import { db } from "@/server/db";
 import { lockRow } from "@/server/locks";
 import { type NewMovement, partsToReturn, postMovements } from "@/server/stock";
+
+/** 同じ部材を、2 人が同時に出庫したり、完成の登録でもう一度消費したりしないようにする */
+export function assertIssued(
+  material: { issuedQuantity: DecimalInput; item: { name: string; unit: string } },
+  shown: DecimalInput,
+) {
+  if (toDecimal(material.issuedQuantity).eq(toDecimal(shown))) return;
+  throw new BusinessError(
+    `画面を開いたあとに、「${material.item.name}」の出庫か戻しが登録されました(出庫済 ${formatDecimal(material.issuedQuantity)}${material.item.unit})。画面を再読み込みして、数を確かめてください。`,
+  );
+}
 
 /** 製造に使う部材の出庫と、余った分の戻し */
 export async function moveMaterials(context: ServiceContext, input: MaterialMovementInput) {
@@ -45,6 +56,7 @@ export async function moveMaterials(context: ServiceContext, input: MaterialMove
       if (!material || moved.some((row) => row.materialId === line.materialId)) {
         throw new BusinessError("製造指示の部材が変更されています。画面を再読み込みしてください。");
       }
+      assertIssued(material, line.issued);
       const quantity = toDecimal(line.quantity);
       const issued = toDecimal(material.issuedQuantity);
       if (!isIssue && quantity.gt(issued)) {
@@ -142,6 +154,7 @@ export async function materialChoices(lines: MaterialRow[], direction: "ISSUE" |
     return {
       materialId: line.id,
       warehouseId: stocked?.warehouseId ?? standard?.id ?? "",
+      issued: line.issuedQuantity.toString(),
       quantity: direction === "RETURN" || remaining.isZero() ? "" : remaining.toString(),
     };
   });

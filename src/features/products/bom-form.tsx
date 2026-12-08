@@ -19,6 +19,7 @@ import type { ItemLookupOption } from "@/features/lookup/types";
 import { updateBomAction } from "@/features/products/actions";
 import { type BomFormValues, bomSchema } from "@/features/products/schema";
 import { applyActionErrors } from "@/lib/form-errors";
+import { useSend } from "@/lib/use-send";
 
 type BomFormProps = {
   product: { id: string; version: number; unit: string };
@@ -32,6 +33,7 @@ type BomFormProps = {
 
 export function BomForm({ product, isFirst, today, defaultValues, components }: BomFormProps) {
   const router = useRouter();
+  const send = useSend();
   const form = useForm({
     resolver: zodResolver(bomSchema, undefined, { raw: true }),
     defaultValues,
@@ -40,7 +42,7 @@ export function BomForm({ product, isFirst, today, defaultValues, components }: 
   const effectiveFrom = useWatch({ control: form.control, name: "effectiveFrom" });
 
   const onSubmit = form.handleSubmit(async (values) => {
-    const result = await updateBomAction({ id: product.id, version: product.version, values });
+    const result = await send(updateBomAction, { id: product.id, version: product.version, values });
     if (!result.ok) return applyActionErrors(form, result);
     const { revision } = result.data;
     if (revision) toast.success(`部品構成の第${revision}版を登録しました`);

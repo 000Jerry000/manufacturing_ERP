@@ -15,16 +15,15 @@ import {
   measurementListSchema,
 } from "@/features/inspections/schema";
 import * as inspections from "@/features/inspections/service";
-import * as purchasing from "@/features/purchase-orders/service";
 import { fromIsoDate } from "@/lib/format";
 import { addCalendarDays } from "@/lib/work-calendar";
 import { db } from "@/server/db";
 import { customerByCode, itemByCode } from "../support/actors";
 import {
   approve,
-  buyer,
   employeeIdOf,
   materialWarehouse,
+  orderMaterial,
   planner,
   receive,
   releasedPlan,
@@ -355,9 +354,9 @@ describe("不良の分類", () => {
 
   it("受入検査の不合格は、材料の仕入先を引き継いで報告できる", async () => {
     const material = await itemByCode("M00020");
-    const [order] = await purchasing.orderShortages(buyer, [{ itemId: material.id, quantity: "8" }]);
-    await approve(order!.id);
-    const receipt = await receive(order!.id, "8");
+    const order = await orderMaterial(material.id, "8");
+    await approve(order.id);
+    const receipt = await receive(order.id, "8");
     const line = await db.goodsReceiptLine.findFirstOrThrow({
       where: { goodsReceiptId: receipt.id },
       include: { goodsReceipt: true },

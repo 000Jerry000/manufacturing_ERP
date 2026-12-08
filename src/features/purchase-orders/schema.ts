@@ -4,6 +4,7 @@ import type { PurchaseOrderStatus, PurchaseOrderType } from "@/generated/prisma/
 import { lineFields, linesOf } from "@/lib/document-lines";
 import {
   enumOf,
+  evenIfUnreadable,
   optionalId,
   optionalText,
   requiredDate,
@@ -52,7 +53,7 @@ const line = z
     if (!value.itemId && !value.name) {
       context.addIssue({ code: "custom", path: ["name"], message: "品名を入力するか、材料を選択してください" });
     }
-  });
+  }, evenIfUnreadable);
 
 export const purchaseOrderSchema = z
   .object({
@@ -74,7 +75,7 @@ export const purchaseOrderSchema = z
         });
       }
     });
-  });
+  }, evenIfUnreadable);
 
 export const updatePurchaseOrderSchema = versionedInput(purchaseOrderSchema);
 
