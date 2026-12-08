@@ -194,6 +194,11 @@ export async function cancelGoodsReceipt(
       throw new BusinessError(`受入検査「${inspection.number}」を登録しているため、取り消せません。先に検査を取り消してください。`);
     }
 
+    const returned = await tx.purchaseReturn.findFirst({ where: { goodsReceiptId: receipt.id, cancelledAt: null } });
+    if (returned) {
+      throw new BusinessError(`返品「${returned.number}」を登録しているため、取り消せません。先に返品を取り消してください。`);
+    }
+
     for (const row of receipt.lines) {
       if (row.acceptedQuantity.isZero()) continue;
       await tx.purchaseOrderLine.update({

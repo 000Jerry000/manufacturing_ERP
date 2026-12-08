@@ -18,7 +18,7 @@ import { db } from "@/server/db";
 import { auditStatusChange } from "@/server/documents";
 import { lockRow } from "@/server/locks";
 import { nextDocumentNumber } from "@/server/numbering";
-import { postMovements, reverseMovements } from "@/server/stock";
+import { type NewMovement, partsToReturn, postMovements, reverseMovements } from "@/server/stock";
 
 /**
  * 売上の計上と取消。
@@ -309,20 +309,25 @@ export async function createSalesReturn(context: ServiceContext, input: SalesRet
       lines: lines.map((line) => line.data),
     });
     if (warehouse) {
-      await postMovements(
-        tx,
-        context,
-        row.lines.map((line, index) => ({
-          type: "SALES_RETURN" as const,
-          itemId: lines[index]!.itemId,
-          warehouseId: warehouse.id,
-          movedOn: input.salesDate,
-          quantity: line.quantity.neg(),
-          unitCost: lines[index]!.unitCost,
-          reason: `${row.number} ${row.customer.name}`,
-          saleLineId: line.id,
-        })),
-      );
+      const movements: NewMovement[] = [];
+      for (const [index, line] of row.lines.entries()) {
+        const shipmentLineId = line.shipmentLineId!;
+        const shipped = { OR: [{ shipmentLineId }, { saleLine: { shipmentLineId } }] };
+        const parts = await partsToReturn(tx, shipped, toDecimal(line.quantity).neg());
+        movements.push(
+          ...parts.map((part) => ({
+            ...part,
+            type: "SALES_RETURN" as const,
+            itemId: lines[index]!.itemId,
+            warehouseId: warehouse.id,
+            movedOn: input.salesDate,
+            unitCost: lines[index]!.unitCost,
+            reason: `${row.number} ${row.customer.name}`,
+            saleLineId: line.id,
+          })),
+        );
+      }
+      await postMovements(tx, context, movements);
     }
     return { id: row.id, number: row.number };
   });

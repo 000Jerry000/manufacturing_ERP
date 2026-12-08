@@ -6,18 +6,25 @@ import { Notice } from "@/components/common/notice";
 import { PageHeader } from "@/components/common/page-header";
 import { Quantity } from "@/components/common/quantity";
 import { StatusBadge } from "@/components/common/status-badge";
+import { DocumentHistory } from "@/features/audit-logs/document-history";
 import { canViewMaterialCost } from "@/features/items/access";
 import { PurchaseOrderActions } from "@/features/purchase-orders/purchase-order-actions";
 import { PurchaseOrderStatusBadge } from "@/features/purchase-orders/purchase-order-status";
-import { getPurchaseOrder } from "@/features/purchase-orders/queries";
+import { type PurchaseOrderDetail, getPurchaseOrder } from "@/features/purchase-orders/queries";
 import { PURCHASE_ORDER_TYPE_LABELS, PURCHASE_TAX_ROUNDING } from "@/features/purchase-orders/schema";
+import { returnedQuantityOf } from "@/features/purchase-returns/queries";
+import { RETURN_HANDLING_LABELS, handlingOf } from "@/features/purchase-returns/schema";
 import { businessToday, formatDate, formatDateTime, formatDecimal, formatYen } from "@/lib/format";
 import { isOverdue } from "@/lib/line-progress";
-import { summarizeTax, taxRateLabel } from "@/lib/money";
+import { sum, summarizeTax, taxRateLabel } from "@/lib/money";
 import { findByRouteId } from "@/lib/route-params";
 import { requirePermission } from "@/server/auth/session";
 
 export const metadata: Metadata = { title: "発注の詳細" };
+
+/** 受入時に返した分と、受け入れたあとに返品した分 */
+const returnedOf = (line: PurchaseOrderDetail["lines"][number]) =>
+  sum(line.receiptLines.flatMap((row) => [row.rejectedQuantity, returnedQuantityOf(row)]));
 
 export default async function PurchaseOrderDetailPage({ params }: PageProps<"/purchase-orders/[id]">) {
   const user = await requirePermission("purchaseOrders.view");
@@ -33,7 +40,7 @@ export default async function PurchaseOrderDetailPage({ params }: PageProps<"/pu
       <PageHeader
         title={order.number}
         description={supplier.name}
-        badge={<PurchaseOrderStatusBadge status={status} />}
+        badge={<PurchaseOrderStatusBadge order={order} />}
         trail={[{ label: "購買管理" }, { label: "発注", href: "/purchase-orders" }]}
         actions={<PurchaseOrderActions order={order} user={user} />}
       />
@@ -107,6 +114,16 @@ export default async function PurchaseOrderDetailPage({ params }: PageProps<"/pu
                     </RelatedLink>
                   </span>
                 )}
+                {line.requestLine && (
+                  <span className="ml-2 text-xs">
+                    <RelatedLink
+                      href={`/purchase-requests/${line.requestLine.purchaseRequest.id}`}
+                      allowed={permissions.has("purchaseRequests.view")}
+                    >
+                      購買依頼 {line.requestLine.purchaseRequest.number}
+                    </RelatedLink>
+                  </span>
+                )}
                 {line.notes && <p className="text-xs text-muted-foreground">{line.notes}</p>}
               </>
             ),
@@ -129,12 +146,31 @@ export default async function PurchaseOrderDetailPage({ params }: PageProps<"/pu
             align: "right",
             value: (line) => <Quantity value={line.receivedQuantity} unit={line.unit} />,
           },
+          {
+            label: "発注残",
+            align: "right",
+            value: (line) =>
+              status === "ORDERED" ? (
+                <Quantity
+                  value={line.quantity.sub(line.receivedQuantity)}
+                  unit={line.unit}
+                  className={line.receivedQuantity.lt(line.quantity) ? "font-bold" : undefined}
+                />
+              ) : (
+                "–"
+              ),
+          },
+          {
+            label: "返品",
+            align: "right",
+            value: (line) => <Quantity value={returnedOf(line)} unit={line.unit} />,
+          },
           showPrice && { label: "単価", align: "right", value: (line) => formatDecimal(line.unitPrice) },
           showPrice && { label: "消費税", align: "right", value: (line) => taxRateLabel(line.taxRate) },
           showPrice && { label: "金額", align: "right", value: (line) => formatYen(line.amount) },
         ]}
         footer={
-          showPrice && <DocumentTotals tax={summarizeTax(order.lines, PURCHASE_TAX_ROUNDING)} colSpan={9} />
+          showPrice && <DocumentTotals tax={summarizeTax(order.lines, PURCHASE_TAX_ROUNDING)} colSpan={11} />
         }
       />
       {order.receipts.length > 0 && (
@@ -155,6 +191,42 @@ export default async function PurchaseOrderDetailPage({ params }: PageProps<"/pu
             },
             { label: "入荷日", value: (row) => formatDate(row.receiptDate) },
             {
+              label: "受け入れた品物",
+              className: "whitespace-normal",
+              value: (row) =>
+                row.lines.map((line) => (
+                  <p key={line.id}>
+                    {line.purchaseOrderLine.name}{" "}
+                    <Quantity value={line.acceptedQuantity} unit={line.purchaseOrderLine.unit} />
+                    {!line.rejectedQuantity.isZero() && (
+                      <span className="ml-2 text-xs text-muted-foreground">
+                        ほかに受入時の返品 {formatDecimal(line.rejectedQuantity)}
+                        {line.purchaseOrderLine.unit}
+                      </span>
+                    )}
+                  </p>
+                )),
+            },
+            {
+              label: "受け入れたあとの返品",
+              value: (row) =>
+                row.returns
+                  .filter((document) => !document.cancelledAt)
+                  .map((document) => (
+                    <p key={document.id}>
+                      <RelatedLink
+                        href={`/goods-receipts/returns/${document.id}`}
+                        allowed={permissions.has("goodsReceipts.view")}
+                      >
+                        {document.number}
+                      </RelatedLink>{" "}
+                      <span className="text-xs text-muted-foreground">
+                        {RETURN_HANDLING_LABELS[handlingOf(document)]}
+                      </span>
+                    </p>
+                  )),
+            },
+            {
               label: "状態",
               value: (row) =>
                 row.cancelledAt ? (
@@ -166,6 +238,15 @@ export default async function PurchaseOrderDetailPage({ params }: PageProps<"/pu
           ]}
         />
       )}
+      <DocumentHistory
+        targets={[
+          { entityType: "purchaseOrder", ids: [order.id] },
+          { entityType: "goodsReceipt", ids: order.receipts.map((row) => row.id) },
+          { entityType: "purchaseReturn", ids: order.receipts.flatMap((row) => row.returns.map(({ id }) => id)) },
+        ]}
+        // 変更の内容には金額も含まれる
+        showChanges={showPrice}
+      />
     </>
   );
 }

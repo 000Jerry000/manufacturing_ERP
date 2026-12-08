@@ -144,6 +144,25 @@ export default async function ShipmentDetailPage({ params }: PageProps<"/shipmen
           },
           { label: "図番・仕様", value: (line) => line.salesOrderLine.specification || "–" },
           {
+            label: "ロット",
+            value: ({ stockMovements, salesOrderLine: { unit } }) =>
+              stockMovements.map(
+                ({ lot, quantity }) =>
+                  lot && (
+                    <p key={lot.id}>
+                      <RelatedLink href={`/inventory/lots/${lot.id}`} allowed={permissions.has("inventory.view")}>
+                        {lot.number}
+                      </RelatedLink>
+                      {stockMovements.length > 1 && (
+                        <span className="ml-2 text-xs">
+                          <Quantity value={quantity.neg()} unit={unit} />
+                        </span>
+                      )}
+                    </p>
+                  ),
+              ),
+          },
+          {
             label: "受注数",
             align: "right",
             value: (line) => <Quantity value={line.salesOrderLine.quantity} unit={line.salesOrderLine.unit} />,

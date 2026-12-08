@@ -8,6 +8,8 @@ import { listDelays } from "@/features/production/delay-queries";
 import { latePurchaseOrders } from "@/features/purchase-orders/queries";
 import { listQuotations } from "@/features/quotations/queries";
 import { quotationListSchema } from "@/features/quotations/schema";
+import { NOT_ORDERED } from "@/features/replenishment/queries";
+import { evaluateSuppliers, evaluationStart } from "@/features/supplier-performance/queries";
 import { Prisma } from "@/generated/prisma/client";
 import { businessToday, fromIsoDate } from "@/lib/format";
 import { db } from "@/server/db";
@@ -33,11 +35,33 @@ const MISMATCHES: Record<string, Prisma.Sql> = {
     LEFT JOIN shipment_lines sl ON sl.sales_order_line_id = l.id
       AND EXISTS (SELECT 1 FROM shipments s WHERE s.id = sl.shipment_id AND s.cancelled_at IS NULL)
     GROUP BY l.id HAVING l.shipped_quantity <> COALESCE(SUM(sl.quantity), 0)`,
-  "発注の入荷済数は、入荷の合計と同じ": Prisma.sql`
+  "ロットごとの在庫数は、入出庫の合計と同じ": Prisma.sql`
+    SELECT lot_id, warehouse_id FROM lot_balances b
+    FULL JOIN (
+      SELECT lot_id, warehouse_id, SUM(quantity) AS total FROM stock_movements WHERE lot_id IS NOT NULL GROUP BY 1, 2
+    ) m USING (lot_id, warehouse_id)
+    WHERE COALESCE(b.quantity, 0) <> COALESCE(m.total, 0)`,
+  "製品の在庫数は、ロットごとの在庫数の合計と同じ": Prisma.sql`
+    SELECT b.item_id, b.warehouse_id FROM stock_balances b
+    JOIN items i ON i.id = b.item_id AND i.type = 'PRODUCT'
+    WHERE b.quantity <> COALESCE((
+      SELECT SUM(lb.quantity) FROM lot_balances lb JOIN lots l ON l.id = lb.lot_id
+      WHERE l.item_id = b.item_id AND lb.warehouse_id = b.warehouse_id
+    ), 0)`,
+  "発注の入荷済数は、入荷の合計から、代替品を待つ返品を引いた数と同じ": Prisma.sql`
     SELECT l.id FROM purchase_order_lines l
     LEFT JOIN goods_receipt_lines gl ON gl.purchase_order_line_id = l.id
       AND EXISTS (SELECT 1 FROM goods_receipts g WHERE g.id = gl.goods_receipt_id AND g.cancelled_at IS NULL)
-    GROUP BY l.id HAVING l.received_quantity <> COALESCE(SUM(gl.accepted_quantity), 0)`,
+    GROUP BY l.id HAVING l.received_quantity <> COALESCE(SUM(gl.accepted_quantity), 0) - COALESCE((
+      SELECT SUM(tl.quantity) FROM purchase_return_lines tl
+      JOIN purchase_returns t ON t.id = tl.purchase_return_id AND t.cancelled_at IS NULL AND t.is_replacement
+      JOIN goods_receipt_lines rl ON rl.id = tl.goods_receipt_line_id
+      WHERE rl.purchase_order_line_id = l.id
+    ), 0)`,
+  "購買依頼の明細には、取り消していない発注が 2 つ以上ない": Prisma.sql`
+    SELECT l.request_line_id FROM purchase_order_lines l
+    JOIN purchase_orders o ON o.id = l.purchase_order_id AND o.status <> 'CANCELLED'
+    WHERE l.request_line_id IS NOT NULL GROUP BY 1 HAVING COUNT(*) > 1`,
   "製造指示の出庫済数は、出庫の合計と同じ": Prisma.sql`
     SELECT m.id FROM production_order_materials m
     LEFT JOIN stock_movements s
@@ -226,6 +250,19 @@ describe("デモで試せる仕事が残っている", () => {
     expect(await db.productionOrder.count({ where: { status: "IN_PROGRESS" } })).toBeGreaterThan(0);
     expect(await db.productionOrder.count({ where: { status: "PLANNED" } })).toBeGreaterThan(0);
     expect(await db.purchaseOrder.count({ where: latePurchaseOrders(businessToday()) })).toBeGreaterThan(0);
+  });
+
+  test("承認待ちと発注待ちの購買依頼、仕入先への返品、倉庫の間の移動", async () => {
+    expect(await db.purchaseRequest.count({ where: { status: "PENDING" } })).toBeGreaterThan(0);
+    expect(await db.purchaseRequestLine.count({ where: { purchaseRequest: { status: "APPROVED" }, ...NOT_ORDERED } }))
+      .toBeGreaterThan(0);
+    expect(await db.purchaseReturn.groupBy({ by: ["isReplacement"] })).toHaveLength(2);
+    expect(await db.stockMovement.count({ where: { type: "TRANSFER" } })).toBeGreaterThan(2);
+  });
+
+  test("仕入先の評価は、仕入先によって分かれる", async () => {
+    const ratings = new Set((await evaluateSuppliers(evaluationStart("6"))).map((row) => row.rating));
+    expect(ratings.size).toBeGreaterThan(1);
   });
 
   test("在庫はマイナスにならず、不足の品目はわずかしかない", async () => {

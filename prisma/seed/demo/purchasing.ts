@@ -1,9 +1,18 @@
 import { goodsReceiptSchema } from "@/features/goods-receipts/schema";
 import { createGoodsReceipt } from "@/features/goods-receipts/service";
-import { getPositions, roundUpToLot } from "@/features/inventory/positions";
-import { adjustStock } from "@/features/inventory/service";
+import { adjustStock, transferStock } from "@/features/inventory/service";
+import { updateMaterialSchema } from "@/features/materials/schema";
+import { updateMaterial } from "@/features/materials/service";
 import * as purchasing from "@/features/purchase-orders/service";
-import { toIsoDate } from "@/lib/format";
+import { purchaseRequestSchema } from "@/features/purchase-requests/schema";
+import * as requests from "@/features/purchase-requests/service";
+import { returnableInclude, returnableQuantityOf } from "@/features/purchase-returns/queries";
+import { type ReturnHandling, purchaseReturnSchema } from "@/features/purchase-returns/schema";
+import { createPurchaseReturn } from "@/features/purchase-returns/service";
+import { roundUpToLot } from "@/features/replenishment/calc";
+import { getSuggestions } from "@/features/replenishment/queries";
+import { EMPTY_LINE } from "@/lib/document-lines";
+import { fromIsoDate, toIsoDate } from "@/lib/format";
 import { toDecimal } from "@/lib/money";
 import { weekdayOf } from "@/lib/work-calendar";
 import { db } from "@/server/db";
@@ -15,6 +24,35 @@ type Delivery = { on: string; isSplit: boolean; hasReject: boolean };
 /** 仕入れた消耗品を、決まった間隔で使う [材料, 数量] */
 const CONSUMPTION: [code: string, quantity: string][] = [["M00038", "18"], ["M00039", "4"], ["M00040", "60"]];
 
+/** 在庫を持たない工具や保護具の購買依頼。最後の 2 件は、発注待ちと承認待ちで残す */
+const TOOL_REQUESTS: { day: number; purpose: string; lines: [name: string, spec: string, quantity: string, unit: string, price: string][] }[] = [
+  { day: 96, purpose: "旋盤の刃先交換", lines: [["旋削チップ", "CNMG120408 鋼用", "30", "個", "820"], ["旋削チップ", "DNMG150604 仕上げ用", "20", "個", "940"]] },
+  { day: 71, purpose: "測定器の更新", lines: [["デジタルノギス", "150mm 防水", "3", "個", "14800"]] },
+  { day: 47, purpose: "エンドミルの補充", lines: [["超硬エンドミル", "φ10 4枚刃", "12", "本", "6200"], ["超硬エンドミル", "φ6 4枚刃", "12", "本", "3900"]] },
+  { day: 23, purpose: "保護具の補充", lines: [["耐切創手袋", "Lサイズ 10双入", "4", "箱", "6800"], ["保護めがね", "くもり止め", "15", "個", "950"]] },
+  { day: 2, purpose: "穴あけ工程の工具の補充", lines: [["ハイスドリル", "φ8.5", "20", "本", "1150"], ["スパイラルタップ", "M10×1.5", "10", "本", "2400"]] },
+  { day: 1, purpose: "研削砥石の交換", lines: [["平形砥石", "205×19×31.75 WA60", "2", "個", "8600"]] },
+];
+
+/** 受け入れたあとに不良が見つかり、仕入先へ返品する日 */
+const RETURNS: { day: number; reason: string; handling: ReturnHandling }[] = [
+  { day: 104, reason: "切断したところ、内部に割れが見つかった", handling: "REPLACE" },
+  { day: 66, reason: "材質の違う品物が混ざっていた", handling: "REPLACE" },
+  { day: 38, reason: "外径が公差を外れていた", handling: "REFUND" },
+  { day: 9, reason: "開梱後に深いきずが見つかった", handling: "REFUND" },
+];
+
+/** 梱包資材を、材料倉庫と第二倉庫の間で移す */
+const TRAYS = "M00040";
+const TRANSFERS: { day: number; to: "RESERVE" | "MAIN"; quantity: string; reason: string }[] = [
+  { day: 88, to: "RESERVE", quantity: "50", reason: "予備を分けて保管" },
+  { day: 52, to: "RESERVE", quantity: "50", reason: "予備を分けて保管" },
+  { day: 30, to: "MAIN", quantity: "50", reason: "出荷が多いため戻す" },
+];
+
+/** 仕入先から値上げの連絡があり、標準仕入単価を変えた日 */
+const PRICE_RISE = { day: 64, rate: "1.06", codes: ["M00002", "M00005", "M00021", "M00022", "M00023"] };
+
 /** 購買と、倉庫の入荷の 1 日 */
 export class Purchasing {
   private readonly deliveries = new Map<string, Delivery>();
@@ -23,8 +61,12 @@ export class Purchasing {
   async run(day: Day) {
     await this.approveWaiting(day);
     await this.receive(day);
+    await this.raisePrices(day);
     await this.orderSubcontracts(day);
     await this.orderMaterials(day);
+    await this.requestTools(day);
+    await this.returnDefects(day);
+    await this.transfer(day);
     await this.consume(day);
   }
 
@@ -37,21 +79,161 @@ export class Purchasing {
     await purchasing.requestPurchaseOrderApproval(day.as("purchasing"), { id, version: 1 });
   }
 
-  /** 月・水・金に、不足している材料をまとめて発注する */
+  private async raisePrices(day: Day) {
+    if (day.daysAgo !== PRICE_RISE.day) return;
+    const items = await db.item.findMany({
+      where: { code: { in: PRICE_RISE.codes } },
+      include: { material: true },
+      orderBy: { code: "asc" },
+    });
+    for (const { material, ...item } of items) {
+      const { id, version, values } = updateMaterialSchema.parse({
+        id: item.id,
+        version: item.version,
+        values: {
+          ...item,
+          safetyStock: item.safetyStock.toString(),
+          leadTimeDays: String(item.leadTimeDays),
+          categoryId: material!.categoryId,
+          grade: material!.grade,
+          dimensions: material!.dimensions,
+          standardCost: toDecimal(item.standardCost).mul(PRICE_RISE.rate).ceil().toString(),
+          reorderPoint: material!.reorderPoint.toString(),
+          orderLot: material!.orderLot.toString(),
+          defaultSupplierId: material!.defaultSupplierId ?? "",
+        },
+      });
+      await updateMaterial(day.as("purchasing"), id, version, values);
+    }
+  }
+
+  /** 購買の担当者が依頼を承認し、その日のうちに仕入先ごとに発注する */
+  private async orderRequest(day: Day, id: string) {
+    await requests.approvePurchaseRequest(day.as("purchasing"), { id, version: 2 });
+    const lines = await db.purchaseRequestLine.findMany({ where: { purchaseRequestId: id } });
+    const orders = await purchasing.orderRequestLines(
+      day.as("purchasing"),
+      lines.map((line) => ({ id: line.id, supplierId: line.supplierId! })),
+    );
+    for (const order of orders) await this.request(day, order.id);
+  }
+
+  /** 月・水・金に、倉庫の担当者が、発注点を下回った材料の購買を依頼する */
   private async orderMaterials(day: Day) {
     if (weekdayOf(day.date) % 2 === 0) return;
-    const shortages = (await getPositions(db, { type: "MATERIAL" })).filter((row) => row.shortage.gt(0));
-    if (shortages.length === 0) return;
-    const materials = await db.material.findMany({ where: { itemId: { in: shortages.map((row) => row.itemId) } } });
-    const created = await purchasing.orderShortages(
-      day.as("purchasing"),
-      shortages.map((row) => {
-        const { orderLot } = materials.find((material) => material.itemId === row.itemId)!;
-        // すぐに次の不足が出ないよう、安全在庫の半分を上乗せする
-        return { itemId: row.itemId, quantity: roundUpToLot(row.shortage.add(row.safetyStock.div(2)), orderLot).toString() };
+    // 最後の数日は急ぐものだけを手配し、残りは手配の提案に残す
+    const suggestions = (await getSuggestions(db, { today: day.date })).filter(
+      (row) => day.daysAgo > 6 || row.urgency === "LATE",
+    );
+    if (suggestions.length === 0) return;
+    const materials = await db.material.findMany({
+      where: { itemId: { in: suggestions.map(({ position }) => position.itemId) } },
+    });
+    const { id } = await requests.requestReorder(
+      day.as("warehouse"),
+      suggestions.map(({ position }) => {
+        const { orderLot } = materials.find((material) => material.itemId === position.itemId)!;
+        // すぐに次の手配が必要にならないよう、安全在庫の 1.5 倍まで戻す
+        const quantity = position.safetyStock.mul("1.5").sub(position.projected);
+        return { itemId: position.itemId, quantity: roundUpToLot(quantity, orderLot).toString() };
       }),
     );
-    for (const { id } of created) await this.request(day, id);
+    await requests.requestPurchaseRequestApproval(day.as("warehouse"), { id, version: 1 });
+    await this.orderRequest(day, id);
+  }
+
+  /** 製造の担当者が、工具や保護具の購入を依頼する */
+  private async requestTools(day: Day) {
+    const seed = TOOL_REQUESTS.find((row) => row.day === day.daysAgo);
+    if (!seed) return;
+    const supplier = await db.supplier.findUniqueOrThrow({ where: { code: "S0010" } });
+    const department = await db.department.findFirstOrThrow({ where: { name: "製造部" } });
+    const { id } = await requests.createPurchaseRequest(
+      day.as("production"),
+      purchaseRequestSchema.parse({
+        requestDate: day.date,
+        departmentId: department.id,
+        purpose: seed.purpose,
+        notes: "",
+        lines: seed.lines.map(([name, specification, quantity, unit, unitPrice]) => ({
+          ...EMPTY_LINE,
+          itemId: "",
+          name,
+          specification,
+          quantity,
+          unit,
+          unitPrice,
+          dueDate: day.shift(5),
+          supplierId: supplier.id,
+        })),
+      }),
+    );
+    await requests.requestPurchaseRequestApproval(day.as("production"), { id, version: 1 });
+    if (day.daysAgo > 2) await this.orderRequest(day, id);
+    else if (day.daysAgo === 2) await requests.approvePurchaseRequest(day.as("purchasing"), { id, version: 2 });
+  }
+
+  /** 最近受け入れた材料から 1 件を選び、発注単位 1 つ分を返品する */
+  private async returnDefects(day: Day) {
+    const seed = RETURNS.find((row) => row.day === day.daysAgo);
+    if (!seed) return;
+    const warehouseId = day.world.warehouseId("MATERIAL");
+    const lines = await db.goodsReceiptLine.findMany({
+      where: {
+        goodsReceipt: { cancelledAt: null, receiptDate: { gte: fromIsoDate(day.shift(-8)) } },
+        purchaseOrderLine: { item: { material: { category: { code: { in: ["STEEL", "STAINLESS", "ALUMINUM"] } } } } },
+      },
+      include: {
+        ...returnableInclude,
+        goodsReceipt: true,
+        purchaseOrderLine: {
+          include: { item: { include: { material: true, stockBalances: { where: { warehouseId } } } } },
+        },
+      },
+      orderBy: { id: "desc" },
+    });
+    const target = lines.find((line) => {
+      const { material, stockBalances } = line.purchaseOrderLine.item!;
+      const lot = toDecimal(material!.orderLot);
+      return returnableQuantityOf(line).gt(lot) && toDecimal(stockBalances[0]?.quantity ?? 0).gt(lot);
+    });
+    if (!target) return;
+    await createPurchaseReturn(
+      day.as("warehouse"),
+      purchaseReturnSchema.parse({
+        goodsReceiptId: target.goodsReceiptId,
+        warehouseId,
+        returnDate: day.date,
+        reason: seed.reason,
+        handling: seed.handling,
+        notes: "",
+        lines: [
+          {
+            goodsReceiptLineId: target.id,
+            quantity: target.purchaseOrderLine.item!.material!.orderLot.toString(),
+          },
+        ],
+      }),
+    );
+    // 代替品は、数日後に届く
+    this.deliveries.set(target.purchaseOrderLineId, { on: day.shift(3), isSplit: false, hasReject: false });
+  }
+
+  private async transfer(day: Day) {
+    const seed = TRANSFERS.find((row) => row.day === day.daysAgo);
+    if (!seed) return;
+    const item = await db.item.findUniqueOrThrow({ where: { code: TRAYS } });
+    const reserve = await db.warehouse.findUniqueOrThrow({ where: { code: "W03" } });
+    const main = day.world.warehouseId("MATERIAL");
+    const [fromWarehouseId, toWarehouseId] = seed.to === "RESERVE" ? [main, reserve.id] : [reserve.id, main];
+    await transferStock(day.as("warehouse"), {
+      itemId: item.id,
+      fromWarehouseId,
+      toWarehouseId,
+      quantity: seed.quantity,
+      movedOn: day.date,
+      reason: seed.reason,
+    });
   }
 
   /** 前の工程が終わった外注工程を発注する */
@@ -141,12 +323,16 @@ export class Purchasing {
 
   private async consume(day: Day) {
     if (day.daysAgo % 12 !== 0) return;
+    const warehouseId = day.world.warehouseId("MATERIAL");
     for (const [code, quantity] of CONSUMPTION) {
-      const item = await db.item.findUniqueOrThrow({ where: { code }, include: { stock: true } });
-      if (!item.stock?.quantity.gte(quantity)) continue;
+      const item = await db.item.findUniqueOrThrow({
+        where: { code },
+        include: { stockBalances: { where: { warehouseId } } },
+      });
+      if (!item.stockBalances[0]?.quantity.gte(quantity)) continue;
       await adjustStock(day.as("warehouse"), {
         itemId: item.id,
-        warehouseId: day.world.warehouseId("MATERIAL"),
+        warehouseId,
         direction: "OUT",
         quantity,
         movedOn: day.date,

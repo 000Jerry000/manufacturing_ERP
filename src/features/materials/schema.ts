@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { itemFields, unitPrice } from "@/features/items/schema";
 import {
+  decimal,
   masterCode,
   optionalId,
   optionalText,
@@ -9,6 +10,7 @@ import {
   versionedInput,
 } from "@/lib/fields";
 import { listParams } from "@/lib/list-params";
+import { toDecimal } from "@/lib/money";
 
 const fields = z.object({
   ...itemFields,
@@ -16,12 +18,20 @@ const fields = z.object({
   grade: optionalText(50),
   dimensions: optionalText(100),
   standardCost: unitPrice("標準仕入単価"),
+  reorderPoint: decimal({ label: "発注点", integerDigits: 11, scale: 3 }),
   orderLot: positiveDecimal({ label: "発注単位", integerDigits: 11, scale: 3 }),
   defaultSupplierId: optionalId,
 });
 
-export const createMaterialSchema = fields.extend({ code: masterCode(30) });
-export const updateMaterialSchema = versionedInput(fields);
+/** 安全在庫まで減ってから発注すると、届くまでに安全在庫を割り込む */
+const coversSafetyStock = (value: { reorderPoint: string; safetyStock: string }) =>
+  toDecimal(value.reorderPoint).gte(toDecimal(value.safetyStock));
+const reorderPointIssue = { path: ["reorderPoint"], message: "安全在庫以上の数を入力してください" };
+
+export const createMaterialSchema = fields
+  .extend({ code: masterCode(30) })
+  .refine(coversSafetyStock, reorderPointIssue);
+export const updateMaterialSchema = versionedInput(fields.refine(coversSafetyStock, reorderPointIssue));
 
 export type MaterialFormValues = z.input<typeof createMaterialSchema>;
 export type CreateMaterialInput = z.output<typeof createMaterialSchema>;

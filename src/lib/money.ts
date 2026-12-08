@@ -88,12 +88,14 @@ export function summarizeTax(
   return { subtotal, taxes, taxAmount, totalAmount: subtotal.add(taxAmount) };
 }
 
+/** 割合(%)。分母が 0 のときは計算できないので null */
+export const percentOf = (part: DecimalInput, total: DecimalInput): Decimal | null =>
+  toDecimal(total).isZero() ? null : toDecimal(part).mul(100).div(toDecimal(total));
+
+export const formatPercent = (rate: Decimal | null): string => (rate ? `${rate.toDecimalPlaces(1).toFixed(1)}%` : "–");
+
 /** 粗利と粗利率。売上が 0 の場合、率は求められない */
 export function marginOf(sales: DecimalInput, cost: DecimalInput) {
-  const amount = toDecimal(sales);
-  const profit = amount.sub(toDecimal(cost));
-  return {
-    profit,
-    rate: amount.isZero() ? "–" : `${profit.mul(100).div(amount).toDecimalPlaces(1).toFixed(1)}%`,
-  };
+  const profit = toDecimal(sales).sub(toDecimal(cost));
+  return { profit, rate: formatPercent(percentOf(profit, sales)) };
 }

@@ -13,3 +13,9 @@ export function codeNameKanaFilter(query: string) {
     { nameKana: { contains: toKatakana(query) } },
   ];
 }
+
+/** 取得後に絞り込む一覧で使う検索。全角と半角、大文字と小文字を区別しない */
+export function matchesText(query: string, ...values: (string | null | undefined)[]): boolean {
+  const fold = (value: string) => value.normalize("NFKC").toLowerCase();
+  return !query || values.some((value) => value && fold(value).includes(fold(query)));
+}

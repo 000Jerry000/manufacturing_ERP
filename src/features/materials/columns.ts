@@ -15,6 +15,7 @@ export const MATERIAL_COLUMNS: readonly Column<MaterialRow>[] = [
   ["発注単位", (row) => row.orderLot.toString(), "number"],
   ["調達日数", (row) => String(row.item.leadTimeDays)],
   ["安全在庫", (row) => row.item.safetyStock.toString(), "number"],
+  ["発注点", (row) => row.reorderPoint.toString(), "number"],
   ["備考", (row) => row.item.notes],
   ["状態", (row) => (row.item.isActive ? "使用中" : "使用停止")],
 ];

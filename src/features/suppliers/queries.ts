@@ -56,5 +56,15 @@ export async function listSupplierMaterials(supplierId: string) {
 }
 
 export async function listSupplierOrders(supplierId: string) {
-  return db.purchaseOrder.findMany({ where: { supplierId }, orderBy: { number: "desc" }, take: 10 });
+  return db.purchaseOrder.findMany({
+    where: { supplierId },
+    include: { lines: { select: { receivedQuantity: true } } },
+    orderBy: { number: "desc" },
+    take: 10,
+  });
+}
+
+/** 絞り込みの選択肢。取引を止めた仕入先も、過去の記録を探すために含める */
+export async function listSupplierOptions() {
+  return db.supplier.findMany({ orderBy: { code: "asc" }, select: { id: true, name: true } });
 }

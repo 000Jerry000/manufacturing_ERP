@@ -3,6 +3,7 @@
 import { type Control, type FieldPath, type FieldValues, useController } from "react-hook-form";
 import { CellError } from "@/components/common/lines-editor";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 type CellInputProps<T extends FieldValues, C, O> = {
   control: Control<T, C, O>;
@@ -29,6 +30,43 @@ export function CellInput<T extends FieldValues, C, O>({
         className={numeric ? "text-right tabular-nums" : undefined}
         {...field}
       />
+      <CellError message={fieldState.error?.message} />
+    </>
+  );
+}
+
+type CellSelectProps<T extends FieldValues, C, O> = Omit<CellInputProps<T, C, O>, "numeric"> & {
+  options: readonly { value: string; label: string }[];
+};
+
+/** 表のセルに置く選択欄。値が選択肢にないときは、先頭を選んだものとして表示する */
+export function CellSelect<T extends FieldValues, C, O>({
+  control,
+  name,
+  label,
+  options,
+}: CellSelectProps<T, C, O>) {
+  const {
+    field: { ref, value, onChange },
+    fieldState,
+  } = useController({ control, name });
+  return (
+    <>
+      <Select
+        value={options.some((option) => option.value === value) ? value : options[0]?.value}
+        onValueChange={onChange}
+      >
+        <SelectTrigger ref={ref} aria-label={label} className="w-full">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {options.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
       <CellError message={fieldState.error?.message} />
     </>
   );

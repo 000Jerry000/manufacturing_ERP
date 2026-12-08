@@ -14,6 +14,7 @@ async function hasTransactions() {
     db.quotation.count(),
     db.salesOrder.count(),
     db.productionOrder.count(),
+    db.purchaseRequest.count(),
     db.purchaseOrder.count(),
     db.stocktake.count(),
     db.attendanceRecord.count(),

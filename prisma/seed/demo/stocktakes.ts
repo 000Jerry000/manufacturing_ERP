@@ -3,7 +3,10 @@ import { stocktakeCountSchema, stocktakeSchema } from "@/features/stocktakes/sch
 import * as stocktakes from "@/features/stocktakes/service";
 import type { Day } from "./world";
 
-const REASONS = ["出庫の記録もれ", "端材を廃棄した分", "数え間違いの修正"];
+const REASONS = {
+  MATERIAL: ["出庫の記録もれ", "端材を廃棄した分", "数え間違いの修正"],
+  PRODUCT: ["傷のある品物を廃棄した分", "見本として使った分", "数え間違いの修正"],
+};
 
 /** 棚卸する日(何稼働日前か)と倉庫、帳簿と差異のある品目。最後の棚卸は、承認待ちで残す */
 const SCHEDULE: { day: number; type: "MATERIAL" | "PRODUCT"; different: string[] }[] = [
@@ -20,6 +23,10 @@ export async function takeStock(day: Day) {
         stocktakeSchema.parse({ warehouseId: day.world.warehouseId(type), countDate: day.date, notes: "定期の棚卸" }),
       );
       const row = (await getStocktake(id))!;
+      // 製品はロットごとに数えるため、差異は品目ごとに1ロットだけにする
+      const differentLines = new Set(
+        different.map((code) => row.lines.find((line) => line.item.code === code && line.bookQuantity.gte(5))?.id),
+      );
       await stocktakes.saveStocktakeCounts(
         day.as("warehouse"),
         stocktakeCountSchema.parse({
@@ -27,11 +34,11 @@ export async function takeStock(day: Day) {
           version: row.version,
           lines: row.lines.map((line) => {
             const book = line.bookQuantity.toNumber();
-            const isDifferent = different.includes(line.item.code) && book >= 5;
+            const isDifferent = differentLines.has(line.id);
             return {
               id: line.id,
               countedQuantity: isDifferent ? String(Math.floor(book) - random.int(1, 2)) : line.bookQuantity.toString(),
-              reason: isDifferent ? random.pick(REASONS) : "",
+              reason: isDifferent ? random.pick(REASONS[type]) : "",
             };
           }),
         }),

@@ -12,7 +12,7 @@ import { writeAudit } from "@/server/audit";
 import { BusinessError, type ServiceContext, nowOf } from "@/server/context";
 import { db } from "@/server/db";
 import { lockRow } from "@/server/locks";
-import { postMovements } from "@/server/stock";
+import { type NewMovement, partsToReturn, postMovements } from "@/server/stock";
 
 /** 製造に使う部材の出庫と、余った分の戻し */
 export async function moveMaterials(context: ServiceContext, input: MaterialMovementInput) {
@@ -38,7 +38,7 @@ export async function moveMaterials(context: ServiceContext, input: MaterialMove
     const isIssue = input.direction === "ISSUE";
     const verb = isIssue ? "出庫" : "戻し";
     const moved: { materialId: string; name: string; unit: string; quantity: Decimal }[] = [];
-    const movements: Parameters<typeof postMovements>[2] = [];
+    const movements: NewMovement[] = [];
     for (const [index, line] of input.lines.entries()) {
       if (line.quantity === "0") continue;
       const material = order.materials.find((row) => row.id === line.materialId);
@@ -52,16 +52,21 @@ export async function moveMaterials(context: ServiceContext, input: MaterialMove
         throw new BusinessError(`${material.item.name}: ${message}。`, { [`lines.${index}.quantity`]: message });
       }
       moved.push({ materialId: material.id, name: material.item.name, unit: material.item.unit, quantity });
-      movements.push({
+      const movement = {
         type: input.direction,
         itemId: material.itemId,
         warehouseId: line.warehouseId,
         movedOn: input.movedOn,
-        quantity: isIssue ? quantity.neg() : quantity,
-        unitCost: isIssue ? undefined : await issuedUnitCost(tx, order.id, material.itemId),
         reason: `${productionLabel(order)} への部材の${verb}`,
         productionOrderId: order.id,
-      });
+      };
+      if (isIssue) {
+        movements.push({ ...movement, quantity: quantity.neg() });
+        continue;
+      }
+      const unitCost = await issuedUnitCost(tx, order.id, material.itemId);
+      const parts = await partsToReturn(tx, issuedTo(order.id, material.itemId), quantity);
+      movements.push(...parts.map((part) => ({ ...movement, ...part, unitCost })));
     }
     await postMovements(tx, context, movements);
     for (const row of moved) {
@@ -84,10 +89,14 @@ export async function moveMaterials(context: ServiceContext, input: MaterialMove
   });
 }
 
+/** この製造指示への出庫と、戻した分 */
+const issuedTo = (productionOrderId: string, itemId: string) =>
+  ({ productionOrderId, itemId, type: { in: ["ISSUE", "RETURN"] } }) satisfies Prisma.StockMovementWhereInput;
+
 /** 戻した分だけ原価が減るよう、この製造指示で出庫したときの平均単価を使う */
 async function issuedUnitCost(tx: Prisma.TransactionClient, productionOrderId: string, itemId: string) {
   const { _sum } = await tx.stockMovement.aggregate({
-    where: { productionOrderId, itemId, type: { in: ["ISSUE", "RETURN"] } },
+    where: issuedTo(productionOrderId, itemId),
     _sum: { quantity: true, amount: true },
   });
   const quantity = toDecimal(_sum.quantity ?? 0);
@@ -99,8 +108,12 @@ type MaterialRow = ProductionOrderDetail["materials"][number];
 
 /** 部材を出し入れする画面の、部材ごとの倉庫の選択肢と、入力の初期値 */
 export async function materialChoices(lines: MaterialRow[], direction: "ISSUE" | "RETURN" = "ISSUE") {
-  const [warehouses, balances] = await Promise.all([
+  const [warehouses, locations, balances] = await Promise.all([
     listActiveWarehouses(),
+    db.itemLocation.findMany({
+      where: { itemId: { in: lines.map((line) => line.itemId) } },
+      include: { location: { select: { code: true } } },
+    }),
     db.stockBalance.findMany({
       where: { itemId: { in: lines.map((line) => line.itemId) }, quantity: { gt: 0 }, warehouse: { isActive: true } },
       orderBy: [{ quantity: "desc" }, { warehouse: { code: "asc" } }],
@@ -115,9 +128,10 @@ export async function materialChoices(lines: MaterialRow[], direction: "ISSUE" |
     issued: line.issuedQuantity.toString(),
     warehouses: warehouses.map((warehouse) => {
       const balance = balances.find((row) => row.itemId === item.id && row.warehouseId === warehouse.id);
+      const place = locations.find((row) => row.itemId === item.id && row.warehouseId === warehouse.id);
       return {
         value: warehouse.id,
-        label: `${warehouse.name}(在庫 ${formatDecimal(balance?.quantity ?? 0)}${item.unit})`,
+        label: `${[warehouse.name, place?.location.code].filter(Boolean).join(" ")}(在庫 ${formatDecimal(balance?.quantity ?? 0)}${item.unit})`,
       };
     }),
   }));

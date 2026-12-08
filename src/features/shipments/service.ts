@@ -62,7 +62,7 @@ export async function createShipment(context: ServiceContext, input: ShipmentInp
           ? `受注残(${formatDecimal(remaining)}${ordered.unit})を超えています`
           : null;
       if (problem) throw new BusinessError(`${ordered.name}: ${problem}。`, { [`lines.${index}.quantity`]: problem });
-      return [{ ordered, quantity: line.quantity }];
+      return [{ ordered, quantity: line.quantity, lotId: line.lotId }];
     });
 
     const shipment = await tx.shipment.create({
@@ -104,6 +104,8 @@ export async function createShipment(context: ServiceContext, input: ShipmentInp
         type: "SHIPMENT" as const,
         itemId: line.salesOrderLine.itemId,
         warehouseId: warehouse.id,
+        lotId: lines.find(({ ordered }) => ordered.id === line.salesOrderLineId)?.lotId,
+        salesOrderLineId: line.salesOrderLineId,
         movedOn: input.shippedOn,
         quantity: line.quantity.neg(),
         reason: labelOf(shipment),

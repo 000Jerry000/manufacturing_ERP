@@ -36,6 +36,7 @@ export const productionOrderInclude = {
   salesOrderLine: salesOrderLineSelect,
   department: { select: { id: true, name: true } },
   manager: { select: { id: true, code: true, name: true } },
+  lot: { select: { id: true, number: true } },
   bom: { select: { id: true, revision: true } },
   routing: { select: { id: true, revision: true } },
   createdBy: { select: { name: true } },

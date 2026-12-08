@@ -5,6 +5,8 @@ import { DEMO_PASSWORD } from "../support/test-env";
 import { choose, loginAs, onHand } from "./helpers";
 
 test("棚卸で数えた差異が、承認すると在庫に反映される", async ({ page }) => {
+  // ロットごとにすべて数えるため、標準の制限時間では足りないことがある
+  test.slow();
   await loginAs(page, "warehouse", DEMO_PASSWORD);
   const before = await onHand(page, "P00012");
   await page.goto("/stocktakes/new");
@@ -15,12 +17,12 @@ test("棚卸で数えた差異が、承認すると在庫に反映される", as
   const url = page.url();
   expect((await page.request.get(`${url}/pdf`)).status()).toBe(200);
 
-  // 1 品目だけ 2 個少なく、残りは帳簿のとおりに数える
+  // 製品はロットごとに数える。1 ロットだけ 2 個少なく、残りは帳簿のとおりに数える
   for (const row of await page.getByRole("row").filter({ has: page.getByLabel(/の実棚数$/) }).all()) {
-    const book = await row.getByRole("cell").nth(1).innerText();
+    const book = await row.getByRole("cell").nth(2).innerText();
     await row.getByLabel(/の実棚数$/).fill(book.replace(/[^\d.]/g, ""));
   }
-  await page.getByLabel("P00012の実棚数").fill(String(before - 2));
+  await page.getByLabel(/^P00012 L\d{4}-\d{4}の実棚数$/).fill(String(before - 2));
   await expect(page.getByRole("row", { name: /P00012/ })).toContainText("-2");
   await page.getByRole("button", { name: "入力を保存" }).click();
   await expect(page.getByText("実棚数を保存しました")).toBeVisible();
@@ -28,7 +30,7 @@ test("棚卸で数えた差異が、承認すると在庫に反映される", as
   await page.getByRole("button", { name: "申請する" }).click();
   await expect(page.getByText(/理由を入力してください: P00012/)).toBeVisible();
   await page.getByRole("button", { name: "キャンセル" }).click();
-  await page.getByLabel("P00012の差異の理由").fill("出荷の記録もれ");
+  await page.getByLabel(/^P00012 L\d{4}-\d{4}の差異の理由$/).fill("出荷の記録もれ");
   await page.getByRole("button", { name: "入力を保存" }).click();
   await expect(page.getByRole("button", { name: "入力を保存" })).toBeDisabled();
   await page.getByRole("button", { name: "承認を申請" }).click();

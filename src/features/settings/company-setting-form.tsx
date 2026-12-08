@@ -49,6 +49,11 @@ const WORK_FIELDS: TextFieldConfig[] = [
   { name: "workEndTime", required: true, type: "time", hint: "勤怠を手で入力するときの初期値に使います" },
 ];
 
+const SUPPLIER_FIELDS: TextFieldConfig[] = [
+  { name: "supplierOnTimeTarget", required: true, hint: "納期までに届いた明細の割合。これ以上なら達成とします" },
+  { name: "supplierDefectLimit", required: true, hint: "納品額のうち、返品や不合格になった割合。これ以下なら達成とします" },
+];
+
 const BREAK_HINT = "勤務が6時間を超える日は、打刻のときに差し引きます";
 
 const MONTHS = Array.from({ length: 12 }, (_, index) => index + 1);
@@ -161,6 +166,7 @@ export function CompanySettingForm({
           />
         </FormField>
       </Section>
+      <Section title="仕入先の評価">{SUPPLIER_FIELDS.map(textField)}</Section>
       {canEdit && (
         <div className="flex justify-end gap-2 bg-muted/40 px-6 py-3">
           <Button

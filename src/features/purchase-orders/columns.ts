@@ -1,5 +1,5 @@
 import type { PurchaseOrderDetail, PurchaseOrderRow } from "@/features/purchase-orders/queries";
-import { PURCHASE_ORDER_STATUS, PURCHASE_ORDER_TYPE_LABELS } from "@/features/purchase-orders/schema";
+import { PURCHASE_ORDER_TYPE_LABELS, purchaseOrderProgress } from "@/features/purchase-orders/schema";
 import type { Column } from "@/lib/audit";
 import { formatDate } from "@/lib/format";
 
@@ -18,7 +18,7 @@ export const purchaseOrderListColumns = (showPrice: boolean): readonly Column<Pu
   ...(showPrice ? PRICE_COLUMNS : []),
   ["納期", (row) => [...new Set(row.lines.map((line) => formatDate(line.dueDate)))].toSorted().join("、")],
   ["作成者", (row) => row.createdBy?.name ?? ""],
-  ["状態", (row) => PURCHASE_ORDER_STATUS[row.status].label],
+  ["状態", (row) => purchaseOrderProgress(row).label],
 ];
 
 export const PURCHASE_ORDER_AUDIT_COLUMNS: readonly Column<PurchaseOrderDetail>[] = [

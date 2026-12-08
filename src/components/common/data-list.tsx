@@ -70,29 +70,7 @@ export function DataList<Row>(props: DataListProps<Row>) {
       />
       {props.children}
 
-      <FilterBar pathname={path} state={params} keep={["sort", "dir", "size"]}>
-        {filters.map((filter) => (
-          <FilterField key={filter.name} id={filter.name} label={filter.label}>
-            {filter.type === "select" ? (
-              <FilterSelect
-                id={filter.name}
-                name={filter.name}
-                defaultValue={String(params[filter.name])}
-                options={filter.options}
-              />
-            ) : (
-              <Input
-                id={filter.name}
-                name={filter.name}
-                type={filter.type}
-                defaultValue={params[filter.name]}
-                maxLength={filter.type === "text" ? 100 : undefined}
-                className={filter.type === "text" ? "w-72" : "w-40"}
-              />
-            )}
-          </FilterField>
-        ))}
-      </FilterBar>
+      <ListFilters path={path} params={params} filters={filters} />
 
       <div className="rounded-b-lg border bg-card">
         <DataTable
@@ -106,6 +84,41 @@ export function DataList<Row>(props: DataListProps<Row>) {
         <Pagination pathname={path} state={params} total={props.total} />
       </div>
     </>
+  );
+}
+
+type ListFiltersProps = {
+  path: string;
+  params: Record<string, string | number>;
+  filters: readonly ListFilter[];
+};
+
+/** 一覧の検索条件。DataList を使わず、独自の表を置く画面でも使う */
+export function ListFilters({ path, params, filters }: ListFiltersProps) {
+  return (
+    <FilterBar pathname={path} state={params} keep={["sort", "dir", "size"]}>
+      {filters.map((filter) => (
+        <FilterField key={filter.name} id={filter.name} label={filter.label}>
+          {filter.type === "select" ? (
+            <FilterSelect
+              id={filter.name}
+              name={filter.name}
+              defaultValue={String(params[filter.name])}
+              options={filter.options}
+            />
+          ) : (
+            <Input
+              id={filter.name}
+              name={filter.name}
+              type={filter.type}
+              defaultValue={params[filter.name]}
+              maxLength={filter.type === "text" ? 100 : undefined}
+              className={filter.type === "text" ? "w-72" : "w-40"}
+            />
+          )}
+        </FilterField>
+      ))}
+    </FilterBar>
   );
 }
 

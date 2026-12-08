@@ -11,6 +11,7 @@ import { bomSchema, createProductSchema } from "@/features/products/schema";
 import { createProduct } from "@/features/products/service";
 import { createSupplierSchema } from "@/features/suppliers/schema";
 import { createSupplier } from "@/features/suppliers/service";
+import { toDecimal } from "@/lib/money";
 import { db } from "@/server/db";
 import { SEED_CONTEXT, forMissing, idsByCode, openingDate } from "./helpers";
 import { CUSTOMERS, DEPARTMENTS, EMPLOYEES, MATERIALS, PRODUCTS, SUPPLIERS } from "./master-data";
@@ -99,6 +100,7 @@ async function seedMaterials() {
       SEED_CONTEXT,
       createMaterialSchema.parse({
         ...values,
+        reorderPoint: toDecimal(values.safetyStock).mul("1.2").ceil().toString(),
         categoryId: categoryId(category),
         defaultSupplierId: supplierId(supplier),
         notes: "",

@@ -1,6 +1,10 @@
 import "server-only";
-import type { GoodsReceiptListParams } from "@/features/goods-receipts/schema";
+import type { ExpectedReceiptListParams, GoodsReceiptListParams } from "@/features/goods-receipts/schema";
+import { itemLocations } from "@/features/locations/queries";
+import { returnableInclude } from "@/features/purchase-returns/queries";
 import type { Prisma } from "@/generated/prisma/client";
+import { businessToday, fromIsoDate } from "@/lib/format";
+import { addCalendarDays } from "@/lib/work-calendar";
 import { db } from "@/server/db";
 import { dateRange, pageOf } from "@/server/list-query";
 
@@ -12,12 +16,14 @@ export const goodsReceiptInclude = {
   purchaseOrder: { select: { id: true, number: true, type: true } },
   createdBy: { select: { name: true } },
   cancelledBy: { select: { name: true } },
+  returns: { orderBy: { number: "asc" } },
   lines: {
     orderBy: { lineNumber: "asc" },
     include: {
+      ...returnableInclude,
       purchaseOrderLine: {
         include: {
-          item: { select: { id: true, code: true } },
+          item: { select: { id: true, code: true, locations: itemLocations } },
           operation: { select: { id: true, productionOrder: { select: { id: true, number: true } } } },
         },
       },
@@ -27,7 +33,21 @@ export const goodsReceiptInclude = {
 
 export type GoodsReceiptDetail = Prisma.GoodsReceiptGetPayload<{ include: typeof goodsReceiptInclude }>;
 
-function whereOf({ q, status, from, to }: GoodsReceiptListParams): Prisma.GoodsReceiptWhereInput {
+/** 受入時に返した分か、受け入れたあとに返品した分がある入荷 */
+const withReturns: Prisma.GoodsReceiptWhereInput = {
+  cancelledAt: null,
+  OR: [{ lines: { some: { rejectedQuantity: { gt: 0 } } } }, { returns: { some: { cancelledAt: null } } }],
+};
+
+const statusFilter = {
+  ALL: {},
+  ACTIVE: { cancelledAt: null },
+  RETURNED: withReturns,
+  CANCELLED: { cancelledAt: { not: null } },
+} satisfies Record<GoodsReceiptListParams["status"], Prisma.GoodsReceiptWhereInput>;
+
+function whereOf(params: GoodsReceiptListParams): Prisma.GoodsReceiptWhereInput {
+  const { q, supplier, warehouse, status, from, to } = params;
   const halfWidth = q.normalize("NFKC");
   return {
     ...(q && {
@@ -39,7 +59,9 @@ function whereOf({ q, status, from, to }: GoodsReceiptListParams): Prisma.GoodsR
         { lines: { some: { purchaseOrderLine: { name: { contains: q, mode: "insensitive" } } } } },
       ],
     }),
-    ...(status !== "ALL" && { cancelledAt: status === "CANCELLED" ? { not: null } : null }),
+    AND: statusFilter[status],
+    ...(supplier !== "ALL" && { supplierId: supplier }),
+    ...(warehouse !== "ALL" && { warehouseId: warehouse }),
     receiptDate: dateRange(from, to),
   };
 }
@@ -74,14 +96,76 @@ export async function getGoodsReceipt(id: string) {
   return db.goodsReceipt.findUnique({ where: { id }, include: goodsReceiptInclude });
 }
 
-/** 発注済で、まだ届いていない明細。納期の早い順 */
-export async function listExpectedLines() {
-  const lines = await db.purchaseOrderLine.findMany({
-    where: { purchaseOrder: { status: "ORDERED" } },
-    include: {
-      purchaseOrder: { select: { id: true, number: true, type: true, supplier: { select: { name: true } } } },
+// ---- 入荷予定 ----
+
+const expectedInclude = {
+  item: { select: { id: true, code: true } },
+  purchaseOrder: {
+    select: {
+      id: true,
+      number: true,
+      type: true,
+      orderDate: true,
+      supplier: { select: { code: true, name: true } },
     },
-    orderBy: [{ dueDate: "asc" }, { purchaseOrder: { number: "asc" } }, { lineNumber: "asc" }],
-  });
-  return lines.filter((line) => line.receivedQuantity.lt(line.quantity));
+  },
+} satisfies Prisma.PurchaseOrderLineInclude;
+
+/** 発注済で、まだ届いていない明細 */
+function expectedWhere(params: ExpectedReceiptListParams): Prisma.PurchaseOrderLineWhereInput {
+  const { q, supplier, type, due } = params;
+  const halfWidth = q.normalize("NFKC");
+  const today = businessToday();
+  return {
+    receivedQuantity: { lt: db.purchaseOrderLine.fields.quantity },
+    purchaseOrder: {
+      status: "ORDERED",
+      ...(supplier !== "ALL" && { supplierId: supplier }),
+      ...(type !== "ALL" && { type }),
+    },
+    ...(due === "LATE" && { dueDate: { lt: fromIsoDate(today) } }),
+    ...(due === "TODAY" && { dueDate: { lte: fromIsoDate(today) } }),
+    ...(due === "WEEK" && { dueDate: { gte: fromIsoDate(today), lte: fromIsoDate(addCalendarDays(today, 7)) } }),
+    ...(q && {
+      OR: [
+        { purchaseOrder: { number: { contains: halfWidth, mode: "insensitive" } } },
+        { purchaseOrder: { supplier: { name: { contains: q, mode: "insensitive" } } } },
+        { item: { code: { contains: halfWidth, mode: "insensitive" } } },
+        { name: { contains: q, mode: "insensitive" } },
+        { specification: { contains: q, mode: "insensitive" } },
+      ],
+    }),
+  };
 }
+
+function expectedOrder({ sort, dir }: ExpectedReceiptListParams): Prisma.PurchaseOrderLineOrderByWithRelationInput[] {
+  const by = {
+    dueDate: { dueDate: dir },
+    number: { purchaseOrder: { number: dir } },
+    supplier: { purchaseOrder: { supplier: { code: dir } } },
+  }[sort];
+  return [by, { dueDate: "asc" }, { purchaseOrder: { number: "asc" } }, { lineNumber: "asc" }];
+}
+
+export async function listExpectedLines(params: ExpectedReceiptListParams) {
+  const where = expectedWhere(params);
+  const [total, rows] = await Promise.all([
+    db.purchaseOrderLine.count({ where }),
+    db.purchaseOrderLine.findMany({
+      where,
+      include: expectedInclude,
+      orderBy: expectedOrder(params),
+      ...pageOf(params),
+    }),
+  ]);
+  return { total, rows };
+}
+
+export const listExpectedLinesForExport = (params: ExpectedReceiptListParams) =>
+  db.purchaseOrderLine.findMany({
+    where: expectedWhere(params),
+    include: expectedInclude,
+    orderBy: expectedOrder(params),
+  });
+
+export type ExpectedLine = Awaited<ReturnType<typeof listExpectedLinesForExport>>[number];

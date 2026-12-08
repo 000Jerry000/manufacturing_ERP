@@ -38,7 +38,7 @@ export function defineLifecycle(options: LifecycleOptions) {
     await lockRow(tx, table, id);
     const row = await options.find(tx, id);
     if (!row) throw new BusinessError(`対象の${noun}が見つかりません。`);
-    return { ...row, label: `${row.code} ${row.name}` };
+    return { ...row, label: `${row.code} ${row.name}`.trim() };
   }
 
   return {

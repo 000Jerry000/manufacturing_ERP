@@ -55,6 +55,8 @@ export async function adjustStock(context: ServiceContext, input: AdjustStockInp
         warehouseId: warehouse.id,
         movedOn: input.movedOn,
         quantity: input.direction === "OUT" ? quantity.neg() : quantity,
+        lotId: input.lotId,
+        newLot: { notes: input.reason },
         reason: input.reason,
       },
     ]);
@@ -85,10 +87,20 @@ export async function transferStock(context: ServiceContext, input: TransferStoc
     const quantity = toDecimal(input.quantity);
     const reason = `${from.name} → ${to.name} ${input.reason}`;
     const common = { type: "TRANSFER", itemId: item.id, movedOn: input.movedOn, reason } as const;
-    await postMovements(tx, context, [
-      { ...common, warehouseId: from.id, quantity: quantity.neg() },
-      { ...common, warehouseId: to.id, quantity },
+    // 製品は、移動元から出したロットのまま移動先に入れる
+    const issued = await postMovements(tx, context, [
+      { ...common, lotId: input.lotId, warehouseId: from.id, quantity: quantity.neg() },
     ]);
+    await postMovements(
+      tx,
+      context,
+      issued.map((row) => ({
+        ...common,
+        lotId: row.lotId ?? undefined,
+        warehouseId: to.id,
+        quantity: row.quantity.neg(),
+      })),
+    );
     const label = `${item.code} ${item.name}`;
     await writeAudit(tx, context, {
       action: "UPDATE",

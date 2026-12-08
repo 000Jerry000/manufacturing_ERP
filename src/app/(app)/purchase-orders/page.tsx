@@ -4,16 +4,18 @@ import Link from "next/link";
 import { DataList, PrimaryLink } from "@/components/common/data-list";
 import { StatusBadge } from "@/components/common/status-badge";
 import { Button } from "@/components/ui/button";
-import { canViewMaterialCost } from "@/features/items/access";
+import { canViewMaterialCost, withPriceSort } from "@/features/items/access";
 import { PurchaseNav } from "@/features/purchase-orders/purchase-nav";
 import { PurchaseOrderStatusBadge } from "@/features/purchase-orders/purchase-order-status";
 import { listPurchaseOrders, receiptProgress } from "@/features/purchase-orders/queries";
 import {
+  PARTIALLY_RECEIVED,
   PURCHASE_ORDER_STATUS,
   PURCHASE_ORDER_TYPE_LABELS,
   purchaseOrderListSchema,
 } from "@/features/purchase-orders/schema";
-import { filterOptionsOf, statusFilterOptions } from "@/lib/fields";
+import { listSupplierOptions } from "@/features/suppliers/queries";
+import { filterOptionsOf, recordFilterOptions, statusFilterOptions } from "@/lib/fields";
 import { businessToday, formatDate, formatYen } from "@/lib/format";
 import { isOverdue, nextDueDateOf, progressPercent } from "@/lib/line-progress";
 import { requirePermission } from "@/server/auth/session";
@@ -23,8 +25,8 @@ export const metadata: Metadata = { title: "発注" };
 export default async function PurchaseOrdersPage({ searchParams }: PageProps<"/purchase-orders">) {
   const { permissions } = await requirePermission("purchaseOrders.view");
   const showPrice = canViewMaterialCost(permissions);
-  const params = purchaseOrderListSchema.parse(await searchParams);
-  const { total, rows } = await listPurchaseOrders(params);
+  const params = withPriceSort(purchaseOrderListSchema.parse(await searchParams), showPrice, "number");
+  const [{ total, rows }, suppliers] = await Promise.all([listPurchaseOrders(params), listSupplierOptions()]);
   const today = businessToday();
   const canEdit = permissions.has("purchaseOrders.edit");
 
@@ -41,11 +43,11 @@ export default async function PurchaseOrdersPage({ searchParams }: PageProps<"/p
       create={canEdit && { href: "/purchase-orders/new", label: "発注を登録" }}
       actions={
         canEdit &&
-        permissions.has("productionPlans.view") && (
+        permissions.has("purchaseRequests.view") && (
           <Button variant="outline" asChild>
-            <Link href="/production-plans/requirements">
+            <Link href="/purchase-requests/suggestions">
               <PackageSearch />
-              不足材料を確認
+              手配の提案
             </Link>
           </Button>
         )
@@ -53,11 +55,15 @@ export default async function PurchaseOrdersPage({ searchParams }: PageProps<"/p
       empty="条件に一致する発注はありません。検索条件を変えてお試しください。"
       filters={[
         { type: "text", name: "q", label: "発注番号・仕入先・品名" },
+        { type: "select", name: "supplier", label: "仕入先", options: recordFilterOptions(suppliers) },
         {
           type: "select",
           name: "status",
           label: "状態",
-          options: statusFilterOptions(PURCHASE_ORDER_STATUS, { LATE: { label: "納期遅れ" } }),
+          options: statusFilterOptions(PURCHASE_ORDER_STATUS, {
+            LATE: { label: "納期遅れ" },
+            PARTIAL: PARTIALLY_RECEIVED,
+          }),
         },
         { type: "select", name: "type", label: "区分", options: filterOptionsOf(PURCHASE_ORDER_TYPE_LABELS) },
         { type: "date", name: "dueFrom", label: "納期(から)" },
@@ -96,7 +102,7 @@ export default async function PurchaseOrdersPage({ searchParams }: PageProps<"/p
         },
         { label: "入荷", align: "right", value: (row) => `${progressPercent(receiptProgress(row.lines))}%` },
         { label: "作成者", value: (row) => row.createdBy?.name ?? "–" },
-        { label: "状態", value: (row) => <PurchaseOrderStatusBadge status={row.status} /> },
+        { label: "状態", value: (row) => <PurchaseOrderStatusBadge order={row} /> },
       ]}
     >
       <PurchaseNav current="/purchase-orders" />

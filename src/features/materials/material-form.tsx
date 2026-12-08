@@ -25,9 +25,11 @@ type MaterialFormProps = {
   editing?: { id: string; version: number; supplier: LookupOption | null };
   categories: { value: string; label: string }[];
   defaultValues: MaterialFormValues;
+  /** 発注点の目安。新規登録では、使った実績がないため省略する */
+  reorderHint?: string;
 };
 
-export function MaterialForm({ editing, categories, defaultValues }: MaterialFormProps) {
+export function MaterialForm({ editing, categories, defaultValues, reorderHint }: MaterialFormProps) {
   const router = useRouter();
   const form = useForm({
     resolver: zodResolver(createMaterialSchema, undefined, { raw: true }),
@@ -113,6 +115,16 @@ export function MaterialForm({ editing, categories, defaultValues }: MaterialFor
           required
           inputMode="decimal"
           suffix={unit}
+          hint="使う量の増加や入荷の遅れに備えて、残しておく数"
+        />
+        <TextField
+          control={control}
+          name="reorderPoint"
+          label="発注点"
+          required
+          inputMode="decimal"
+          suffix={unit}
+          hint={reorderHint ?? "見込みの在庫がこの数を下回ると、手配を提案します"}
         />
         <TextareaField control={control} name="notes" label="備考" className="sm:col-span-2" />
       </FormSection>

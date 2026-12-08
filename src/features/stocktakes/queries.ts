@@ -1,7 +1,8 @@
 import "server-only";
+import { itemLocations, locationCodeOf } from "@/features/locations/queries";
 import type { StocktakeListParams } from "@/features/stocktakes/schema";
 import type { Prisma } from "@/generated/prisma/client";
-import { Decimal, type DecimalInput, toDecimal } from "@/lib/money";
+import { Decimal, type DecimalInput, percentOf, sum, toDecimal } from "@/lib/money";
 import { db } from "@/server/db";
 import { dateRange, pageOf } from "@/server/list-query";
 
@@ -13,9 +14,10 @@ export const stocktakeInclude = {
   requestedBy: { select: { name: true } },
   approvedBy: { select: { name: true } },
   lines: {
-    orderBy: [{ item: { type: "desc" } }, { item: { code: "asc" } }],
+    orderBy: [{ item: { type: "desc" } }, { item: { code: "asc" } }, { lot: { producedOn: "asc" } }, { id: "asc" }],
     include: {
-      item: { include: { stock: { select: { averageCost: true } } } },
+      item: { include: { stock: { select: { averageCost: true } }, locations: itemLocations } },
+      lot: { select: { id: true, number: true, producedOn: true } },
       countedBy: { select: { name: true } },
       movement: { select: { amount: true } },
     },
@@ -29,13 +31,46 @@ export type StocktakeLineDetail = StocktakeDetail["lines"][number];
 export const differenceOf = (line: { bookQuantity: DecimalInput; countedQuantity: DecimalInput | null }): Decimal | null =>
   line.countedQuantity === null ? null : toDecimal(line.countedQuantity).sub(toDecimal(line.bookQuantity));
 
-/** 差異の金額。確定したあとは入出庫に記録した金額、その前は現在の評価単価による見込み */
-export function differenceAmount(line: StocktakeLineDetail): Decimal {
-  if (line.movement) return toDecimal(line.movement.amount).toDecimalPlaces(0, Decimal.ROUND_HALF_UP);
+/** 確定したあとは確定時の評価単価、その前は現在の評価単価 */
+function unitCostOf(line: StocktakeLineDetail): Decimal {
+  if (line.unitCost) return toDecimal(line.unitCost);
   const average = toDecimal(line.item.stock?.averageCost ?? 0);
-  const unitCost = average.isZero() ? toDecimal(line.item.standardCost) : average;
-  return (differenceOf(line) ?? new Decimal(0)).mul(unitCost).toDecimalPlaces(0, Decimal.ROUND_HALF_UP);
+  return average.isZero() ? toDecimal(line.item.standardCost) : average;
 }
+
+const amountOf = (line: StocktakeLineDetail, quantity: Decimal) =>
+  quantity.mul(unitCostOf(line)).toDecimalPlaces(0, Decimal.ROUND_HALF_UP);
+
+/** 差異の金額。確定したあとは入出庫に記録した金額、その前は現在の評価単価による見込み */
+export const differenceAmount = (line: StocktakeLineDetail): Decimal =>
+  line.movement
+    ? toDecimal(line.movement.amount).toDecimalPlaces(0, Decimal.ROUND_HALF_UP)
+    : amountOf(line, differenceOf(line) ?? new Decimal(0));
+
+/** 棚卸報告書の集計。金額は、差異を足すと実棚の金額になるようにそろえる */
+export function summarizeStocktake(lines: StocktakeLineDetail[]) {
+  const progress = progressOf(lines);
+  const differences = lines.map(differenceAmount);
+  const book = sum(lines.map((line) => amountOf(line, toDecimal(line.bookQuantity))));
+  const difference = sum(differences);
+  return {
+    ...progress,
+    /** 帳簿と実物が一致した割合(%)。数え終わった行を分母にする */
+    accuracy: percentOf(progress.counted - progress.different, progress.counted),
+    book,
+    actual: book.add(difference),
+    difference,
+    surplus: sum(differences.filter((value) => value.isPositive())),
+    loss: sum(differences.filter((value) => value.isNegative())),
+  };
+}
+
+/** 倉庫の中を順に回れるよう、置き場の順に並べる。置き場の決まっていない品目は最後にする */
+export const inLocationOrder = ({ lines, warehouseId }: StocktakeDetail) =>
+  lines
+    .map((line) => ({ line, code: locationCodeOf(line.item, warehouseId) || "\uffff" }))
+    .toSorted((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0))
+    .map(({ line }) => line);
 
 /** 品目の数、数え終わった数、差異がある数 */
 export function progressOf(lines: Parameters<typeof differenceOf>[0][]) {

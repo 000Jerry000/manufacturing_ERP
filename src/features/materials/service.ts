@@ -12,11 +12,11 @@ import { rethrowDuplicateCode } from "@/server/masters";
 import { nextMasterCode } from "@/server/numbering";
 
 function splitInput(input: MaterialInput) {
-  const { categoryId, grade, dimensions, orderLot, defaultSupplierId, ...common } = input;
+  const { categoryId, grade, dimensions, orderLot, reorderPoint, defaultSupplierId, ...common } = input;
   const { name, unit, standardCost, safetyStock, leadTimeDays, notes } = common;
   return {
     item: { name, unit, standardCost, safetyStock, leadTimeDays, notes },
-    material: { categoryId, grade, dimensions, orderLot, defaultSupplierId },
+    material: { categoryId, grade, dimensions, orderLot, reorderPoint, defaultSupplierId },
   };
 }
 

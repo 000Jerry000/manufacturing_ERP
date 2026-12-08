@@ -15,7 +15,9 @@ export type LockableTable =
   | "processes"
   | "production_orders"
   | "purchase_orders"
+  | "purchase_requests"
   | "goods_receipts"
+  | "purchase_returns"
   | "work_logs"
   | "inspections"
   | "shipments"
@@ -24,7 +26,8 @@ export type LockableTable =
   | "stocktakes"
   | "attendance_months"
   | "leave_requests"
-  | "warehouses";
+  | "warehouses"
+  | "storage_locations";
 
 /**
  * 更新対象の行をロックする。

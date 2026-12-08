@@ -5,7 +5,10 @@ import { StatusBadge } from "@/components/common/status-badge";
 import { listGoodsReceipts } from "@/features/goods-receipts/queries";
 import { ReceiptNav } from "@/features/goods-receipts/receipt-nav";
 import { goodsReceiptListSchema } from "@/features/goods-receipts/schema";
-import { canViewMaterialCost } from "@/features/items/access";
+import { listActiveWarehouses } from "@/features/inventory/queries";
+import { canViewMaterialCost, withPriceSort } from "@/features/items/access";
+import { listSupplierOptions } from "@/features/suppliers/queries";
+import { filterOptionsOf, recordFilterOptions } from "@/lib/fields";
 import { formatDate, formatYen } from "@/lib/format";
 import { requirePermission } from "@/server/auth/session";
 
@@ -13,8 +16,13 @@ export const metadata: Metadata = { title: "入荷" };
 
 export default async function GoodsReceiptsPage({ searchParams }: PageProps<"/goods-receipts">) {
   const { permissions } = await requirePermission("goodsReceipts.view");
-  const params = goodsReceiptListSchema.parse(await searchParams);
-  const { total, rows } = await listGoodsReceipts(params);
+  const showPrice = canViewMaterialCost(permissions);
+  const params = withPriceSort(goodsReceiptListSchema.parse(await searchParams), showPrice, "number");
+  const [{ total, rows }, suppliers, warehouses] = await Promise.all([
+    listGoodsReceipts(params),
+    listSupplierOptions(),
+    listActiveWarehouses(),
+  ]);
 
   return (
     <DataList
@@ -30,15 +38,13 @@ export default async function GoodsReceiptsPage({ searchParams }: PageProps<"/go
       empty="条件に一致する入荷はありません。検索条件を変えてお試しください。"
       filters={[
         { type: "text", name: "q", label: "入荷番号・発注番号・仕入先・品名" },
+        { type: "select", name: "supplier", label: "仕入先", options: recordFilterOptions(suppliers) },
+        { type: "select", name: "warehouse", label: "倉庫", options: recordFilterOptions(warehouses) },
         {
           type: "select",
           name: "status",
           label: "状態",
-          options: [
-            { value: "ALL", label: "すべて" },
-            { value: "ACTIVE", label: "入荷済" },
-            { value: "CANCELLED", label: "取消" },
-          ],
+          options: filterOptionsOf({ ACTIVE: "入荷済", RETURNED: "返品あり", CANCELLED: "取消" }),
         },
         { type: "date", name: "from", label: "入荷日(から)" },
         { type: "date", name: "to", label: "入荷日(まで)" },
@@ -69,7 +75,7 @@ export default async function GoodsReceiptsPage({ searchParams }: PageProps<"/go
             row.lines[0]!.purchaseOrderLine.name + (row.lines.length > 1 ? ` ほか${row.lines.length - 1}件` : ""),
         },
         { label: "納品書番号", value: (row) => row.deliveryNoteNumber || "–" },
-        canViewMaterialCost(permissions) && {
+        showPrice && {
           label: "金額(税抜)",
           sortKey: "amount",
           align: "right",
@@ -84,9 +90,10 @@ export default async function GoodsReceiptsPage({ searchParams }: PageProps<"/go
               ) : (
                 <StatusBadge tone="success">入荷済</StatusBadge>
               )}
-              {!row.cancelledAt && row.lines.some((line) => !line.rejectedQuantity.isZero()) && (
-                <StatusBadge tone="warning">返品あり</StatusBadge>
-              )}
+              {!row.cancelledAt &&
+                row.lines.some((line) => !line.rejectedQuantity.isZero() || line.returnLines.length > 0) && (
+                  <StatusBadge tone="warning">返品あり</StatusBadge>
+                )}
             </span>
           ),
         },

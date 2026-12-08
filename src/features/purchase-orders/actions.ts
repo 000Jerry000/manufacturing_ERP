@@ -2,11 +2,11 @@
 
 import {
   orderOperationSchema,
-  orderShortagesSchema,
   purchaseOrderSchema,
   updatePurchaseOrderSchema,
 } from "@/features/purchase-orders/schema";
 import * as service from "@/features/purchase-orders/service";
+import { reorderSchema } from "@/features/replenishment/schema";
 import { reasonInput, versionedId } from "@/lib/fields";
 import { authorizedMutation } from "@/server/authorized";
 
@@ -26,7 +26,7 @@ export const updatePurchaseOrderAction = authorizedMutation({
 
 export const orderShortagesAction = authorizedMutation({
   permission,
-  schema: orderShortagesSchema,
+  schema: reorderSchema,
   handler: (context, { lines }) => service.orderShortages(context, lines),
 });
 

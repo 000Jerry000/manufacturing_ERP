@@ -15,12 +15,12 @@ import {
 } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { UNIT_OPTIONS } from "@/features/items/schema";
-import type { LineItemOption } from "@/features/lookup/types";
+import type { LineItemOption, LookupOption } from "@/features/lookup/types";
 import type { TaxRounding } from "@/generated/prisma/enums";
 import type { ActionResult } from "@/lib/action-result";
 import { EMPTY_LINE, type LineValues, salesLineFields } from "@/lib/document-lines";
 import { formatYen } from "@/lib/format";
-import { TAX_RATE_OPTIONS, discountTotal, salesAmount, summarizeTax, taxRateLabel } from "@/lib/money";
+import { TAX_RATE_OPTIONS, discountTotal, salesAmount, sum, summarizeTax, taxRateLabel } from "@/lib/money";
 
 type LinesFormValues = { lines: LineValues[] };
 
@@ -32,16 +32,22 @@ type LinesEditorProps = {
   allowFreeText?: boolean;
   /** 指定すると納期の列を表示する */
   defaultDueDate?: string;
+  dueDateLabel?: string;
   /** 値引率の列を表示する(見積と受注) */
   withDiscount?: boolean;
-  taxRounding: TaxRounding;
+  /** 省略すると、消費税を計算しない(社内の依頼など) */
+  taxRounding?: TaxRounding;
+  /** false では、単価と金額を表示しない */
+  showPrice?: boolean;
+  /** 指定すると、行ごとに希望の仕入先を選べる */
+  suppliers?: { options: LookupOption[]; load: (query: string) => Promise<ActionResult<LookupOption[]>> };
   itemLabel?: string;
   /** 元の伝票から作った明細など、品目と行数を変えられない場合 */
   fixedItems?: boolean;
 };
 
 /**
- * 見積・受注・発注の明細入力。FormProvider の中で使い、lines 項目を編集する。
+ * 見積・受注・発注・購買依頼の明細入力。FormProvider の中で使い、lines 項目を編集する。
  * 金額と消費税は、サーバーと同じ関数で入力中に計算して表示する。
  */
 export function LinesEditor({
@@ -49,8 +55,11 @@ export function LinesEditor({
   load,
   allowFreeText = false,
   defaultDueDate,
+  dueDateLabel = "納期",
   withDiscount = false,
   taxRounding,
+  showPrice = true,
+  suppliers,
   itemLabel = "品目",
   fixedItems = false,
 }: LinesEditorProps) {
@@ -69,11 +78,12 @@ export function LinesEditor({
             <TableHead className="min-w-22">図番・仕様</TableHead>
             <TableHead className="w-24 min-w-24">数量</TableHead>
             <TableHead className="w-20 min-w-20">単位</TableHead>
-            <TableHead className="w-26 min-w-26">単価(税抜)</TableHead>
+            {showPrice && <TableHead className="w-26 min-w-26">{taxRounding ? "単価(税抜)" : "見込みの単価"}</TableHead>}
             {withDiscount && <TableHead className="w-20 min-w-20">値引率(%)</TableHead>}
-            <TableHead className="w-28 min-w-28">消費税</TableHead>
-            {withDueDate && <TableHead className="w-36 min-w-36">納期</TableHead>}
-            <TableHead className="w-26 min-w-26 text-right">金額</TableHead>
+            {taxRounding && <TableHead className="w-28 min-w-28">消費税</TableHead>}
+            {withDueDate && <TableHead className="w-36 min-w-36">{dueDateLabel}</TableHead>}
+            {suppliers && <TableHead className="w-40 min-w-40">希望の仕入先</TableHead>}
+            {showPrice && <TableHead className="w-26 min-w-26 text-right">金額</TableHead>}
             <TableHead className="w-28 min-w-28">
               <span className="sr-only">行の操作</span>
             </TableHead>
@@ -87,8 +97,11 @@ export function LinesEditor({
               initialItem={items.find((item) => item.id === field.itemId) ?? null}
               load={load}
               allowFreeText={allowFreeText}
-              withDueDate={withDueDate}
+              dueDateLabel={withDueDate ? dueDateLabel : null}
               withDiscount={withDiscount}
+              withTax={!!taxRounding}
+              showPrice={showPrice}
+              suppliers={suppliers}
               itemLabel={itemLabel}
               fixedItems={fixedItems}
               controls={
@@ -127,7 +140,7 @@ export function LinesEditor({
               onClick={() => {
                 // 納期は、直前の行と同じ日を初期値にする
                 const dueDate = getValues("lines").at(-1)?.dueDate || (defaultDueDate ?? "");
-                append({ ...EMPTY_LINE, dueDate }, { shouldFocus: false });
+                append({ ...EMPTY_LINE, dueDate, ...(suppliers && { supplierId: "" }) }, { shouldFocus: false });
               }}
             >
               <Plus />
@@ -140,7 +153,7 @@ export function LinesEditor({
             </p>
           )}
         </div>
-        <LinesTotal taxRounding={taxRounding} />
+        {showPrice && <LinesTotal taxRounding={taxRounding} />}
       </div>
     </section>
   );
@@ -178,9 +191,17 @@ function pricedLine(line: Pick<LineValues, "quantity" | "unitPrice" | "discountR
   };
 }
 
-function LinesTotal({ taxRounding }: { taxRounding: TaxRounding }) {
+function LinesTotal({ taxRounding }: { taxRounding?: TaxRounding }) {
   const lines = useWatch<LinesFormValues, "lines">({ name: "lines" });
   const priced = lines.flatMap((line) => pricedLine(line) ?? []);
+  if (!taxRounding) {
+    return (
+      <p className="text-sm">
+        見込みの合計(税抜)
+        <strong className="ml-4 tabular-nums">{formatYen(sum(priced.map((line) => line.amount)))}</strong>
+      </p>
+    );
+  }
   const summary = summarizeTax(priced, taxRounding);
   const discount = discountTotal(priced);
   return (
@@ -216,8 +237,12 @@ type LineRowProps = {
   initialItem: LineItemOption | null;
   load: LinesEditorProps["load"];
   allowFreeText: boolean;
-  withDueDate: boolean;
+  /** 納期の列を表示しない場合は null */
+  dueDateLabel: string | null;
   withDiscount: boolean;
+  withTax: boolean;
+  showPrice: boolean;
+  suppliers: LinesEditorProps["suppliers"];
   itemLabel: string;
   fixedItems: boolean;
   controls: ReactNode;
@@ -228,8 +253,11 @@ function LineRow({
   initialItem,
   load,
   allowFreeText,
-  withDueDate,
+  dueDateLabel,
   withDiscount,
+  withTax,
+  showPrice,
+  suppliers,
   itemLabel,
   fixedItems,
   controls,
@@ -239,6 +267,13 @@ function LineRow({
   const item = useController({ control, name: `lines.${index}.itemId` });
   const [selected, setSelected] = useState(initialItem);
   const line = useWatch({ control, name: `lines.${index}` });
+  const [supplier, setSupplier] = useState(
+    () => suppliers?.options.find((option) => option.id === line.supplierId) ?? null,
+  );
+  const selectSupplier = (option: LookupOption | null) => {
+    setSupplier(option);
+    setValue(`lines.${index}.supplierId`, option?.id ?? "", { shouldDirty: true });
+  };
   const amount = pricedLine(line)?.amount;
 
   const onSelect = (option: LineItemOption | null) => {
@@ -253,6 +288,7 @@ function LineRow({
       setValue(`lines.${index}.specification`, option.specification);
     }
     if (!isNewPart) setValue(`lines.${index}.unitPrice`, option.unitPrice, { shouldValidate: true });
+    if (suppliers) selectSupplier(option.supplier ?? null);
   };
 
   return (
@@ -291,25 +327,41 @@ function LineRow({
       <TableCell className="align-top">
         <CellSelect index={index} name="unit" label={`${row}行目の単位`} options={UNIT_OPTIONS} />
       </TableCell>
-      <TableCell className="align-top">
-        <CellInput index={index} name="unitPrice" label={`${row}行目の単価`} numeric />
-      </TableCell>
+      {showPrice && (
+        <TableCell className="align-top">
+          <CellInput index={index} name="unitPrice" label={`${row}行目の単価`} numeric />
+        </TableCell>
+      )}
       {withDiscount && (
         <TableCell className="align-top">
           <CellInput index={index} name="discountRate" label={`${row}行目の値引率`} placeholder="0" numeric />
         </TableCell>
       )}
-      <TableCell className="align-top">
-        <CellSelect index={index} name="taxRate" label={`${row}行目の消費税`} options={TAX_RATE_OPTIONS} />
-      </TableCell>
-      {withDueDate && (
+      {withTax && (
         <TableCell className="align-top">
-          <CellInput index={index} name="dueDate" label={`${row}行目の納期`} type="date" />
+          <CellSelect index={index} name="taxRate" label={`${row}行目の消費税`} options={TAX_RATE_OPTIONS} />
         </TableCell>
       )}
-      <TableCell className="pt-4 text-right align-top tabular-nums">
-        {amount ? formatYen(amount) : "–"}
-      </TableCell>
+      {dueDateLabel && (
+        <TableCell className="align-top">
+          <CellInput index={index} name="dueDate" label={`${row}行目の${dueDateLabel}`} type="date" />
+        </TableCell>
+      )}
+      {suppliers && (
+        <TableCell className="align-top">
+          <LookupSelect
+            aria-label={`${row}行目の希望の仕入先`}
+            value={supplier}
+            load={suppliers.load}
+            clearable
+            placeholder="指定しない"
+            onChange={selectSupplier}
+          />
+        </TableCell>
+      )}
+      {showPrice && (
+        <TableCell className="pt-4 text-right align-top tabular-nums">{amount ? formatYen(amount) : "–"}</TableCell>
+      )}
       <TableCell className="align-top">{controls}</TableCell>
     </TableRow>
   );

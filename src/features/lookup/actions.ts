@@ -7,6 +7,7 @@ import type {
   LookupOption,
   SalesCustomerOption,
 } from "@/features/lookup/types";
+import { canViewMaterialCost } from "@/features/items/access";
 import { ITEM_TYPE_LABELS } from "@/features/items/schema";
 import { codeNameKanaFilter } from "@/lib/search-text";
 import { toLineItemOption, toPurchaseItemOption, toSalesCustomerOption } from "@/features/lookup/options";
@@ -69,7 +70,7 @@ export const lookupStocktakeItemsAction = authorizedAction({
 });
 
 export const lookupSuppliersAction = authorizedAction({
-  permission: ["suppliers.view", "materials.edit", "processes.edit", "purchaseOrders.edit"],
+  permission: ["suppliers.view", "materials.edit", "processes.edit", "purchaseOrders.edit", "purchaseRequests.edit"],
   schema,
   handler: async (_context, { query }): Promise<LookupOption[]> =>
     db.supplier.findMany({
@@ -208,11 +209,11 @@ export const lookupPlannableProductsAction = authorizedAction({
   },
 });
 
-/** 発注の明細で選ぶ材料。検索語がなければ、選んだ仕入先の材料を表示する */
+/** 発注と購買依頼の明細で選ぶ材料。検索語がなければ、選んだ仕入先の材料を表示する */
 export const lookupPurchaseItemsAction = authorizedAction({
-  permission: ["purchaseOrders.edit"],
+  permission: ["purchaseOrders.edit", "purchaseRequests.edit"],
   schema: schema.extend({ supplierId: z.union([z.literal(""), z.uuid()]) }),
-  handler: async (_context, { query, supplierId }): Promise<LineItemOption[]> => {
+  handler: async ({ actor }, { query, supplierId }): Promise<LineItemOption[]> => {
     const halfWidth = query.normalize("NFKC");
     const rows = await db.material.findMany({
       where: {
@@ -229,8 +230,9 @@ export const lookupPurchaseItemsAction = authorizedAction({
       },
       orderBy: { item: { code: "asc" } },
       take: LIMIT,
-      include: { item: true },
+      include: { item: true, defaultSupplier: true },
     });
-    return rows.map(toPurchaseItemOption);
+    const showPrice = canViewMaterialCost(actor.permissions);
+    return rows.map((row) => toPurchaseItemOption(row, showPrice));
   },
 });

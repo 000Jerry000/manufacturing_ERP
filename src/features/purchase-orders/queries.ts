@@ -1,4 +1,5 @@
 import "server-only";
+import { itemLocations } from "@/features/locations/queries";
 import type { PurchaseOrderListParams } from "@/features/purchase-orders/schema";
 import type { Prisma } from "@/generated/prisma/client";
 import { businessToday, fromIsoDate } from "@/lib/format";
@@ -21,18 +22,33 @@ export const purchaseOrderInclude = {
   lines: {
     orderBy: { lineNumber: "asc" },
     include: {
-      item: { include: { material: true } },
+      item: { include: { material: true, locations: itemLocations } },
       operation: { select: { id: true, sequence: true, productionOrder: { select: { id: true, number: true } } } },
+      requestLine: { select: { purchaseRequest: { select: { id: true, number: true } } } },
+      receiptLines: {
+        where: { goodsReceipt: { cancelledAt: null } },
+        select: {
+          rejectedQuantity: true,
+          returnLines: { where: { purchaseReturn: { cancelledAt: null } }, select: { quantity: true } },
+        },
+      },
     },
   },
   receipts: {
     orderBy: { number: "asc" },
-    select: { id: true, number: true, receiptDate: true, cancelledAt: true },
+    include: {
+      lines: { include: { purchaseOrderLine: { select: { name: true, unit: true } } }, orderBy: { lineNumber: "asc" } },
+      returns: { orderBy: { number: "asc" } },
+    },
   },
 } satisfies Prisma.PurchaseOrderInclude;
 
 export type PurchaseOrderRow = Prisma.PurchaseOrderGetPayload<{ include: typeof listInclude }>;
 export type PurchaseOrderDetail = Prisma.PurchaseOrderGetPayload<{ include: typeof purchaseOrderInclude }>;
+
+/** 受け入れた記録があるか。代替品を待って発注残に戻した分も、入荷したものとして扱う */
+export const hasReceived = (order: PurchaseOrderDetail) =>
+  order.receipts.some((receipt) => !receipt.cancelledAt && receipt.lines.some((line) => !line.acceptedQuantity.isZero()));
 
 /** 発注済のうち、納期を過ぎても入荷が残っているもの */
 export const latePurchaseOrders = (today = businessToday()): Prisma.PurchaseOrderWhereInput => ({
@@ -42,7 +58,15 @@ export const latePurchaseOrders = (today = businessToday()): Prisma.PurchaseOrde
   },
 });
 
-function whereOf({ q, status, type, dueFrom, dueTo }: PurchaseOrderListParams): Prisma.PurchaseOrderWhereInput {
+function statusWhere(status: PurchaseOrderListParams["status"]): Prisma.PurchaseOrderWhereInput {
+  if (status === "ALL") return {};
+  if (status === "LATE") return latePurchaseOrders();
+  if (status === "PARTIAL") return { status: "ORDERED", lines: { some: { receivedQuantity: { gt: 0 } } } };
+  return { status };
+}
+
+function whereOf(params: PurchaseOrderListParams): Prisma.PurchaseOrderWhereInput {
+  const { q, supplier, status, type, dueFrom, dueTo } = params;
   const dueDate = dateRange(dueFrom, dueTo);
   return {
     ...(q && {
@@ -52,7 +76,8 @@ function whereOf({ q, status, type, dueFrom, dueTo }: PurchaseOrderListParams): 
         { lines: { some: { name: { contains: q, mode: "insensitive" } } } },
       ],
     }),
-    AND: status === "LATE" ? latePurchaseOrders() : status === "ALL" ? {} : { status },
+    AND: statusWhere(status),
+    ...(supplier !== "ALL" && { supplierId: supplier }),
     ...(type !== "ALL" && { type }),
     ...(dueDate && { lines: { some: { dueDate } } }),
   };

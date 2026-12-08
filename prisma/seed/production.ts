@@ -2,6 +2,8 @@ import { calendarDaySchema } from "@/features/calendar/schema";
 import { saveCalendarDays } from "@/features/calendar/service";
 import { createWarehouseSchema } from "@/features/inventory/schema";
 import { createWarehouse } from "@/features/inventory/service";
+import { createLocationSchema } from "@/features/locations/schema";
+import { createLocation, setItemLocation } from "@/features/locations/service";
 import { createProcessSchema } from "@/features/processes/schema";
 import { createProcess } from "@/features/processes/service";
 import { updateRouting } from "@/features/products/routing-service";
@@ -11,7 +13,7 @@ import { toDecimal } from "@/lib/money";
 import { db } from "@/server/db";
 import { postMovements } from "@/server/stock";
 import { SEED_CONTEXT, forMissing, idsByCode, openingDate } from "./helpers";
-import { HOLIDAYS, PROCESSES, PROCESS_INSTRUCTIONS, ROUTINGS, WAREHOUSES } from "./production-data";
+import { HOLIDAYS, LOCATIONS, PROCESSES, PROCESS_INSTRUCTIONS, ROUTINGS, WAREHOUSES } from "./production-data";
 
 async function seedCalendar() {
   if ((await db.calendarDay.count()) > 0) return;
@@ -100,11 +102,30 @@ async function seedOpeningStock() {
   });
 }
 
+async function seedLocations() {
+  if ((await db.storageLocation.count()) > 0) return;
+  const warehouses = await db.warehouse.findMany();
+  const items = await db.item.findMany();
+  for (const { warehouse: warehouseCode, items: itemCodes, ...values } of LOCATIONS) {
+    // 登録済みの環境に追加するときは、残っている倉庫と品目だけを対象にする
+    const warehouse = warehouses.find((row) => row.code === warehouseCode && row.isActive);
+    if (!warehouse) continue;
+    await createLocation(SEED_CONTEXT, createLocationSchema.parse({ ...values, warehouseId: warehouse.id }));
+    const location = await db.storageLocation.findFirstOrThrow({
+      where: { warehouseId: warehouse.id, code: values.code },
+    });
+    for (const item of items.filter((row) => itemCodes.includes(row.code))) {
+      await setItemLocation(SEED_CONTEXT, { itemId: item.id, warehouseId: warehouse.id, locationId: location.id });
+    }
+  }
+}
+
 export async function seedProduction() {
   await seedCalendar();
   await forMissing(WAREHOUSES, await db.warehouse.findMany(), (row) =>
     createWarehouse(SEED_CONTEXT, createWarehouseSchema.parse(row)),
   );
+  await seedLocations();
   await seedProcesses();
   await seedRoutings();
   await seedOpeningStock();

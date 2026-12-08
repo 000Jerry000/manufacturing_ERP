@@ -1,5 +1,6 @@
-import { Ban } from "lucide-react";
+import { Ban, Undo2 } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { ActionButton } from "@/components/common/action-button";
 import { TableCard } from "@/components/common/data-table";
 import { DetailCard, RelatedLink } from "@/components/common/detail-card";
@@ -7,11 +8,16 @@ import { Notice } from "@/components/common/notice";
 import { PageHeader } from "@/components/common/page-header";
 import { Quantity } from "@/components/common/quantity";
 import { StatusBadge } from "@/components/common/status-badge";
+import { Button } from "@/components/ui/button";
 import { TableCell, TableRow } from "@/components/ui/table";
+import { DocumentHistory } from "@/features/audit-logs/document-history";
 import { cancelGoodsReceiptAction } from "@/features/goods-receipts/actions";
+import { receiptLocationOf } from "@/features/goods-receipts/columns";
 import { getGoodsReceipt } from "@/features/goods-receipts/queries";
 import { listInspectionsOf } from "@/features/inspections/queries";
 import { canViewMaterialCost } from "@/features/items/access";
+import { returnableQuantityOf, returnedQuantityOf } from "@/features/purchase-returns/queries";
+import { RETURN_HANDLING_LABELS, handlingOf } from "@/features/purchase-returns/schema";
 import { formatDate, formatDateTime, formatDecimal, formatYen } from "@/lib/format";
 import { findByRouteId } from "@/lib/route-params";
 import { requirePermission } from "@/server/auth/session";
@@ -23,6 +29,8 @@ export default async function GoodsReceiptDetailPage({ params }: PageProps<"/goo
   const receipt = await findByRouteId(params, getGoodsReceipt);
   const showPrice = canViewMaterialCost(permissions);
   const showInspection = permissions.has("inspections.view");
+  const canReturn = receipt.lines.some((line) => line.purchaseOrderLine.itemId && returnableQuantityOf(line).gt(0));
+  const isSubcontract = receipt.purchaseOrder.type === "SUBCONTRACT";
   const inspections = showInspection ? await listInspectionsOf({ goodsReceiptId: receipt.id }) : [];
 
   return (
@@ -41,21 +49,32 @@ export default async function GoodsReceiptDetailPage({ params }: PageProps<"/goo
         actions={
           !receipt.cancelledAt &&
           permissions.has("goodsReceipts.edit") && (
-            <ActionButton
-              action={cancelGoodsReceiptAction}
-              input={{ id: receipt.id, version: receipt.version }}
-              success="入荷を取り消しました"
-              dialog={{
-                title: "入荷を取り消す",
-                description: "受け入れた数を在庫から戻し、発注残に戻します。既に使った材料がある場合は取り消せません。",
-                confirmLabel: "取り消す",
-                destructive: true,
-                fields: [{ name: "reason", label: "取消の理由", type: "textarea", required: true }],
-              }}
-            >
-              <Ban />
-              入荷取消
-            </ActionButton>
+            <>
+              <ActionButton
+                action={cancelGoodsReceiptAction}
+                input={{ id: receipt.id, version: receipt.version }}
+                success="入荷を取り消しました"
+                dialog={{
+                  title: "入荷を取り消す",
+                  description:
+                    "受け入れた数を在庫から戻し、発注残に戻します。既に使った材料がある場合は取り消せません。",
+                  confirmLabel: "取り消す",
+                  destructive: true,
+                  fields: [{ name: "reason", label: "取消の理由", type: "textarea", required: true }],
+                }}
+              >
+                <Ban />
+                入荷取消
+              </ActionButton>
+              {canReturn && (
+                <Button variant="outline" asChild>
+                  <Link href={`/goods-receipts/returns/new?receipt=${receipt.id}`}>
+                    <Undo2 />
+                    返品を登録
+                  </Link>
+                </Button>
+              )}
+            </>
           )
         }
       />
@@ -152,6 +171,12 @@ export default async function GoodsReceiptDetailPage({ params }: PageProps<"/goo
             ),
           },
           { label: "返品の理由", value: (line) => line.rejectReason || "–" },
+          !isSubcontract && {
+            label: "受入後の返品",
+            align: "right",
+            value: (line) => <Quantity value={returnedQuantityOf(line)} unit={line.purchaseOrderLine.unit} />,
+          },
+          !isSubcontract && { label: "棚番", value: (line) => receiptLocationOf(receipt, line) || "–" },
           showInspection && {
             label: "受入検査",
             value: (line) =>
@@ -169,13 +194,51 @@ export default async function GoodsReceiptDetailPage({ params }: PageProps<"/goo
         footer={
           showPrice && (
             <TableRow className="hover:bg-transparent">
-              <TableCell colSpan={showInspection ? 8 : 7} className="text-right font-normal text-muted-foreground">
+              <TableCell colSpan={7 + (showInspection ? 1 : 0) + (isSubcontract ? 0 : 2)} className="text-right font-normal text-muted-foreground">
                 合計(税抜)
               </TableCell>
               <TableCell className="text-right font-bold tabular-nums">{formatYen(receipt.amount)}</TableCell>
             </TableRow>
           )
         }
+      />
+      {receipt.returns.length > 0 && (
+        <TableCard
+          className="mt-5"
+          title="受け入れたあとの返品"
+          rows={receipt.returns}
+          rowKey={(row) => row.id}
+          empty=""
+          columns={[
+            {
+              label: "返品番号",
+              value: (row) => (
+                <RelatedLink href={`/goods-receipts/returns/${row.id}`} allowed>
+                  {row.number}
+                </RelatedLink>
+              ),
+            },
+            { label: "返品日", value: (row) => formatDate(row.returnDate) },
+            { label: "返品の理由", value: (row) => row.reason },
+            { label: "返品後の扱い", value: (row) => RETURN_HANDLING_LABELS[handlingOf(row)] },
+            showPrice && { label: "金額(税抜)", align: "right", value: (row) => formatYen(row.amount) },
+            {
+              label: "状態",
+              value: (row) =>
+                row.cancelledAt ? (
+                  <StatusBadge tone="danger">取消</StatusBadge>
+                ) : (
+                  <StatusBadge tone="success">返品済</StatusBadge>
+                ),
+            },
+          ]}
+        />
+      )}
+      <DocumentHistory
+        targets={[
+          { entityType: "goodsReceipt", ids: [receipt.id] },
+          { entityType: "purchaseReturn", ids: receipt.returns.map((row) => row.id) },
+        ]}
       />
     </>
   );

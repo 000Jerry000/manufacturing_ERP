@@ -38,9 +38,11 @@ test("受注を生産計画にし、不足した材料を発注して入荷す�
   // 購買: 不足から発注を作り、承認を申請する
   await loginAs(page, "purchasing", DEMO_PASSWORD);
   await page.goto("/production-plans/requirements");
+  // はじめは急ぐ材料だけが選ばれているため、いったんすべて選んでから外す
+  await page.getByLabel("すべての材料を選択").check();
   await page.getByLabel("すべての材料を選択").uncheck();
   await page.getByLabel(/^M00023 .*を選択$/).check();
-  await page.getByLabel("M00023の発注数").fill("60");
+  await page.getByLabel("M00023の手配する数").fill("60");
   await page.getByRole("button", { name: "選択した1件の発注を作成" }).click();
   await expect(page.getByRole("heading", { level: 1, name: /^PO/ })).toBeVisible();
   const purchaseNumber = await page.getByRole("heading", { level: 1 }).innerText();

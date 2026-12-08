@@ -21,7 +21,22 @@ import { formatDecimal } from "@/lib/format";
 import { toDecimal } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
-export type CountRow = { id: string; code: string; name: string; unit: string; book: string };
+export type CountRow = {
+  id: string;
+  code: string;
+  name: string;
+  unit: string;
+  book: string;
+  /** 製品だけ。帳簿にないロットは「新しいロット」 */
+  lot: string;
+  location: string;
+};
+
+/** 入力欄の呼び名。製品は、ロット番号まで示す */
+const labelOf = (row: CountRow) => [row.code, row.lot].filter(Boolean).join(" ");
+
+const searchTextOf = (row: CountRow) =>
+  `${row.code} ${row.name} ${row.lot} ${row.location}`.normalize("NFKC").toLowerCase();
 
 type CountFormProps = { values: StocktakeCountFormValues; rows: CountRow[] };
 
@@ -50,8 +65,8 @@ export function CountForm({ values, rows }: CountFormProps) {
           </CardTitle>
           <div className="flex flex-wrap items-center gap-2">
             <Input
-              aria-label="品目コード・品名で絞り込む"
-              placeholder="品目コード・品名で絞り込む"
+              aria-label="品目・ロット・棚番で絞り込む"
+              placeholder="品目・ロット・棚番で絞り込む"
               className="w-64"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
@@ -67,6 +82,7 @@ export function CountForm({ values, rows }: CountFormProps) {
         <Table>
           <TableHeader>
             <TableRow>
+              <TableHead>棚番</TableHead>
               <TableHead className="min-w-52">品目</TableHead>
               <TableHead className="text-right">帳簿数</TableHead>
               <TableHead className="w-36 min-w-32">実棚数</TableHead>
@@ -81,12 +97,14 @@ export function CountForm({ values, rows }: CountFormProps) {
                 className={cn(
                   "hover:bg-transparent",
                   // 入力した内容を失わないよう、絞り込みでは行を隠すだけにする
-                  text && !`${row.code} ${row.name}`.normalize("NFKC").toLowerCase().includes(text) && "hidden",
+                  text && !searchTextOf(row).includes(text) && "hidden",
                 )}
               >
+                <TableCell className="pt-3.5 align-top tabular-nums">{row.location || "–"}</TableCell>
                 <TableCell className="pt-3.5 align-top whitespace-normal">
                   <span className="mr-2 tabular-nums">{row.code}</span>
                   {row.name}
+                  {row.lot && <span className="block text-xs text-muted-foreground">ロット {row.lot}</span>}
                 </TableCell>
                 <TableCell className="pt-3.5 text-right align-top">
                   <Quantity value={row.book} unit={row.unit} />
@@ -95,7 +113,7 @@ export function CountForm({ values, rows }: CountFormProps) {
                   <CellInput
                     control={control}
                     name={`lines.${index}.countedQuantity`}
-                    label={`${row.code}の実棚数`}
+                    label={`${labelOf(row)}の実棚数`}
                     numeric
                   />
                 </TableCell>
@@ -103,7 +121,7 @@ export function CountForm({ values, rows }: CountFormProps) {
                   <Difference control={control} index={index} row={row} />
                 </TableCell>
                 <TableCell className="align-top">
-                  <CellInput control={control} name={`lines.${index}.reason`} label={`${row.code}の差異の理由`} />
+                  <CellInput control={control} name={`lines.${index}.reason`} label={`${labelOf(row)}の差異の理由`} />
                 </TableCell>
               </TableRow>
             ))}
@@ -128,7 +146,7 @@ function Difference({ control, index, row }: { control: Control<StocktakeCountFo
   );
 }
 
-/** 帳簿にない品目の現物が見つかったとき */
+/** 一覧にない品目の現物があるとき */
 function AddItem({ id, version, isDirty }: { id: string; version: number; isDirty: boolean }) {
   const [item, setItem] = useState<LookupOption | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -157,7 +175,7 @@ function AddItem({ id, version, isDirty }: { id: string; version: number; isDirt
         品目を追加
       </Button>
       <p className="text-xs text-muted-foreground">
-        {isDirty ? "先に、入力した実棚数を保存してください。" : "帳簿に在庫がない品目の現物が見つかったときに使います。"}
+        {isDirty ? "先に、入力した実棚数を保存してください。" : "帳簿にない品目や、始めたあとに入庫した製品のロットを加えます。"}
       </p>
     </div>
   );

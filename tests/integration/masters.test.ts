@@ -70,6 +70,7 @@ const newMaterial = (code = "") =>
       standardCost: "100",
       orderLot: "1",
       safetyStock: "0",
+      reorderPoint: "0",
       leadTimeDays: "1",
       defaultSupplierId: "",
       notes: "",

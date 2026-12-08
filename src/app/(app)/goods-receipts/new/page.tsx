@@ -30,6 +30,9 @@ export default async function NewGoodsReceiptPage({ searchParams }: PageProps<"/
       ordered: line.quantity.toString(),
       remaining: line.quantity.sub(line.receivedQuantity).toString(),
       dueDate: formatDate(line.dueDate),
+      locations: Object.fromEntries(
+        (line.item?.locations ?? []).map((row) => [row.warehouseId, row.location.code]),
+      ),
     }));
 
   return (
