@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { ActiveBadge } from "@/components/common/active-badge";
+import { TableCard } from "@/components/common/data-table";
 import { DetailCard, RelatedCard, RelatedLink } from "@/components/common/detail-card";
 import { MasterActions } from "@/components/common/master-actions";
 import { PageHeader } from "@/components/common/page-header";
@@ -8,6 +9,9 @@ import { canViewMaterialCost } from "@/features/items/access";
 import { removeMaterialAction, setMaterialActiveAction } from "@/features/materials/actions";
 import { getMaterial } from "@/features/materials/queries";
 import { listWhereUsed } from "@/features/products/queries";
+import { purchaseHistoryTableColumns } from "@/features/purchase-history/history-table";
+import { listRecentPurchases } from "@/features/purchase-history/queries";
+import { getRecommendedReorderPoint } from "@/features/replenishment/queries";
 import { formatDateTime, formatDecimal } from "@/lib/format";
 import { findByRouteId } from "@/lib/route-params";
 import { requirePermission } from "@/server/auth/session";
@@ -17,7 +21,12 @@ export const metadata: Metadata = { title: "材料の詳細" };
 export default async function MaterialDetailPage({ params }: PageProps<"/materials/[id]">) {
   const { permissions } = await requirePermission("materials.view");
   const { item, ...material } = await findByRouteId(params, getMaterial);
-  const usedIn = permissions.has("products.view") ? await listWhereUsed(item.id) : null;
+  const [usedIn, purchases, recommended] = await Promise.all([
+    permissions.has("products.view") ? listWhereUsed(item.id) : null,
+    permissions.has("purchaseOrders.view") ? listRecentPurchases(item.id) : null,
+    getRecommendedReorderPoint(item),
+  ]);
+  const quantity = (value: { toString(): string }) => `${formatDecimal(value)}${item.unit}`;
 
   return (
     <>
@@ -72,13 +81,21 @@ export default async function MaterialDetailPage({ params }: PageProps<"/materia
               ...(canViewMaterialCost(permissions)
                 ? [["標準仕入単価", `${formatDecimal(item.standardCost)}円/${item.unit}(税抜)`] as const]
                 : []),
-              ["発注単位", `${formatDecimal(material.orderLot)}${item.unit}`],
+              ["発注単位", quantity(material.orderLot)],
               ["調達日数", `${item.leadTimeDays}日`],
-              ["安全在庫", `${formatDecimal(item.safetyStock)}${item.unit}`],
+              ["安全在庫", quantity(item.safetyStock)],
+              [
+                "発注点",
+                `${quantity(material.reorderPoint)}\n直近${recommended.days}日に使った数(${quantity(recommended.used)})から計算した目安: ${quantity(recommended.value)}`,
+              ],
             ]}
           />
           {permissions.has("inventory.view") && (
-            <StockCard itemId={item.id} canOrder={item.isActive && permissions.has("purchaseOrders.edit")} />
+            <StockCard
+              itemId={item.id}
+              canOrder={item.isActive && permissions.has("purchaseOrders.edit")}
+              canRequest={item.isActive && permissions.has("purchaseRequests.edit")}
+            />
           )}
           {usedIn && (
             <RelatedCard
@@ -95,6 +112,21 @@ export default async function MaterialDetailPage({ params }: PageProps<"/materia
           )}
         </div>
       </div>
+      {purchases && (
+        <TableCard
+          className="mt-5"
+          title="最近の仕入"
+          aside={
+            <RelatedLink href={`/purchase-history?q=${encodeURIComponent(item.code)}`} allowed>
+              すべての履歴
+            </RelatedLink>
+          }
+          rows={purchases}
+          rowKey={(row) => row.id}
+          empty="この材料の仕入はありません。"
+          columns={purchaseHistoryTableColumns(permissions, { showItem: false })}
+        />
+      )}
     </>
   );
 }

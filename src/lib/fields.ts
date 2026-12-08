@@ -140,6 +140,12 @@ export const selectableId = z
   .union([z.literal(NOT_SELECTED), z.literal(""), z.uuid()])
   .transform((value) => (value === NOT_SELECTED ? null : value || null));
 
+/** 指定しなければシステムが決める参照先。選択欄では「自動」を NOT_SELECTED で表す */
+export const automaticId = z
+  .union([z.literal(NOT_SELECTED), z.uuid()])
+  .transform((value) => (value === NOT_SELECTED ? undefined : value))
+  .optional();
+
 /** 「未設定」を先頭に加えた選択肢 */
 export const selectableOptions = (rows: { id: string; name: string }[]) => [
   { value: NOT_SELECTED, label: "未設定" },
@@ -177,6 +183,12 @@ export const optionsOf = <K extends string>(labels: Record<K, string>) =>
 export const filterOptionsOf = <K extends string>(labels: Record<K, string>) => [
   { value: "ALL", label: "すべて" },
   ...optionsOf(labels),
+];
+
+/** 部署や仕入先など、登録してあるものから 1 件を選んで絞り込む */
+export const recordFilterOptions = (rows: { id: string; name: string }[]) => [
+  { value: "ALL", label: "すべて" },
+  ...rows.map(({ id, name }) => ({ value: id, label: name })),
 ];
 
 /** 状態の定義({ 値: { label } })から、絞り込みの選択肢を作る。extra は、状態を組み合わせた条件 */

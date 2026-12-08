@@ -299,12 +299,17 @@ export type DefectRow = Awaited<ReturnType<typeof defectsByType>>[number];
 
 // ---- 購買 --------------------------------------------------
 
+/** 仕入高は、入荷した金額から、仕入先へ返品した金額(返品日で集計)を引いた額 */
 export async function purchasesByMonth(range: MonthRange) {
   const { start, end } = boundsOf(range);
   const rows = await db.$queryRaw<{ month: string; count: number; amount: Numeric }[]>`
-    SELECT to_char(receipt_date, 'YYYY-MM') AS month, COUNT(*)::int AS count, SUM(amount) AS amount
-    FROM goods_receipts
-    WHERE cancelled_at IS NULL AND receipt_date BETWEEN ${start}::date AND ${end}::date GROUP BY 1`;
+    SELECT to_char(date, 'YYYY-MM') AS month, SUM(receipts)::int AS count, SUM(amount) AS amount
+    FROM (
+      SELECT receipt_date AS date, 1 AS receipts, amount FROM goods_receipts WHERE cancelled_at IS NULL
+      UNION ALL
+      SELECT return_date, 0, -amount FROM purchase_returns WHERE cancelled_at IS NULL
+    ) purchases
+    WHERE date BETWEEN ${start}::date AND ${end}::date GROUP BY 1`;
   return fillMonths(range, rows, (month, row) => ({ month, count: row?.count ?? 0, amount: of(row?.amount) }));
 }
 
@@ -315,15 +320,28 @@ export async function purchasesBySupplier(range: MonthRange) {
   const rows = await db.$queryRaw<
     { id: string; code: string; name: string; amount: Numeric; lines: number; on_time: number; rejected: number }[]
   >`
-    SELECT s.id, s.code, s.name, SUM(l.amount) AS amount, COUNT(*)::int AS lines,
-      COUNT(*) FILTER (WHERE r.receipt_date <= p.due_date)::int AS on_time,
-      COUNT(*) FILTER (WHERE l.rejected_quantity > 0)::int AS rejected
-    FROM goods_receipt_lines l
-    JOIN goods_receipts r ON r.id = l.goods_receipt_id
-    JOIN purchase_order_lines p ON p.id = l.purchase_order_line_id
-    JOIN suppliers s ON s.id = r.supplier_id
-    WHERE r.cancelled_at IS NULL AND r.receipt_date BETWEEN ${start}::date AND ${end}::date
-    GROUP BY s.id ORDER BY amount DESC, s.code`;
+    WITH received AS (
+      SELECT r.supplier_id, SUM(l.amount) AS amount, COUNT(*)::int AS lines,
+        COUNT(*) FILTER (WHERE r.receipt_date <= p.due_date)::int AS on_time,
+        COUNT(*) FILTER (WHERE l.rejected_quantity > 0)::int AS rejected
+      FROM goods_receipt_lines l
+      JOIN goods_receipts r ON r.id = l.goods_receipt_id
+      JOIN purchase_order_lines p ON p.id = l.purchase_order_line_id
+      WHERE r.cancelled_at IS NULL AND r.receipt_date BETWEEN ${start}::date AND ${end}::date
+      GROUP BY r.supplier_id
+    ),
+    returned AS (
+      SELECT supplier_id, SUM(amount) AS amount FROM purchase_returns
+      WHERE cancelled_at IS NULL AND return_date BETWEEN ${start}::date AND ${end}::date
+      GROUP BY supplier_id
+    )
+    SELECT s.id, s.code, s.name, COALESCE(v.amount, 0) - COALESCE(t.amount, 0) AS amount,
+      COALESCE(v.lines, 0) AS lines, COALESCE(v.on_time, 0) AS on_time, COALESCE(v.rejected, 0) AS rejected
+    FROM suppliers s
+    LEFT JOIN received v ON v.supplier_id = s.id
+    LEFT JOIN returned t ON t.supplier_id = s.id
+    WHERE v.supplier_id IS NOT NULL OR t.supplier_id IS NOT NULL
+    ORDER BY amount DESC, s.code`;
   const total = sum(rows.map((row) => of(row.amount)));
   return rows.map(({ on_time, ...row }) => ({
     ...row,

@@ -273,7 +273,7 @@ describe("生産", () => {
 });
 
 describe("購買", () => {
-  it("仕入高は入荷の合計と一致し、入荷が遅れた発注を数える", async () => {
+  it("仕入高は入荷から返品を引いた合計と一致し、入荷が遅れた発注を数える", async () => {
     const material = await itemByCode("M00033");
     const [created] = await purchasing.orderShortages(buyer, [{ itemId: material.id, quantity: "40" }]);
     await approve(created!.id);
@@ -287,14 +287,20 @@ describe("購買", () => {
     expect(await dashboard.latePurchaseCount(today)).toBe(lateCount + 1);
     expect(await countOf(listPurchaseOrders(purchaseOrderListSchema.parse({ status: "LATE" })))).toBe(lateCount + 1);
 
+    const from = fromIsoDate(monthRange(range.from).from);
     const receipts = await db.goodsReceipt.aggregate({
-      where: { cancelledAt: null, receiptDate: { gte: fromIsoDate(monthRange(range.from).from) } },
+      where: { cancelledAt: null, receiptDate: { gte: from } },
       _sum: { amount: true },
       _count: true,
     });
+    const returns = await db.purchaseReturn.aggregate({
+      where: { cancelledAt: null, returnDate: { gte: from } },
+      _sum: { amount: true },
+    });
+    const net = receipts._sum.amount!.sub(returns._sum.amount ?? 0).toString();
     const [months, suppliers] = await Promise.all([reports.purchasesByMonth(range), reports.purchasesBySupplier(range)]);
-    expect(total(months.map((row) => row.amount))).toBe(String(receipts._sum.amount));
-    expect(total(suppliers.map((row) => row.amount))).toBe(String(receipts._sum.amount));
+    expect(total(months.map((row) => row.amount))).toBe(net);
+    expect(total(suppliers.map((row) => row.amount))).toBe(net);
     expect(months.reduce((count, row) => count + row.count, 0)).toBe(receipts._count);
     const order = await db.purchaseOrder.findUniqueOrThrow({ where: { id: created!.id }, include: { lines: true } });
     const openBefore = await reports.openPurchaseAmount();

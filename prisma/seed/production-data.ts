@@ -7,6 +7,30 @@ export const WAREHOUSES: WarehouseFormValues[] = [
   { code: "W03", name: "第二倉庫", defaultItemType: "NONE" },
 ];
 
+/** 倉庫の棚番と、そこに置く品目 */
+export const LOCATIONS: { warehouse: string; code: string; name: string; items: string[] }[] = [
+  { warehouse: "W01", code: "A-01", name: "棒材ラック 鋼材(細径)", items: ["M00001", "M00002", "M00004", "M00006"] },
+  { warehouse: "W01", code: "A-02", name: "棒材ラック 鋼材(太径・平鋼)", items: ["M00003", "M00005", "M00007"] },
+  { warehouse: "W01", code: "A-03", name: "棒材ラック ステンレス", items: ["M00011", "M00012", "M00013", "M00014"] },
+  { warehouse: "W01", code: "A-04", name: "棒材ラック ステンレス(特殊鋼種)", items: ["M00015", "M00016"] },
+  { warehouse: "W01", code: "A-05", name: "棒材ラック アルミ・真鍮", items: ["M00018", "M00019", "M00020", "M00024", "M00025"] },
+  { warehouse: "W01", code: "A-06", name: "棒材ラック 樹脂", items: ["M00027", "M00029"] },
+  { warehouse: "W01", code: "B-01", name: "板材棚 鋼材", items: ["M00008", "M00009", "M00010"] },
+  { warehouse: "W01", code: "B-02", name: "板材棚 ステンレス・アルミ", items: ["M00017", "M00021", "M00022", "M00023"] },
+  { warehouse: "W01", code: "B-03", name: "板材棚 銅・樹脂", items: ["M00026", "M00028", "M00030"] },
+  { warehouse: "W01", code: "C-01", name: "部品棚 ねじ・ピン", items: ["M00031", "M00032", "M00033"] },
+  { warehouse: "W01", code: "C-02", name: "部品棚 軸受・Oリング・ばね", items: ["M00034", "M00035", "M00036", "M00037"] },
+  { warehouse: "W01", code: "D-01", name: "油脂保管庫", items: ["M00038", "M00039"] },
+  { warehouse: "W01", code: "D-02", name: "梱包資材", items: ["M00040"] },
+  { warehouse: "W02", code: "F-01", name: "部品棚 軸もの", items: ["P00001", "P00002", "P00003", "P00007", "P00010", "P00017"] },
+  { warehouse: "W02", code: "F-02", name: "部品棚 丸もの", items: ["P00004", "P00005", "P00006", "P00008", "P00009", "P00013"] },
+  { warehouse: "W02", code: "F-03", name: "部品棚 小物・板もの", items: ["P00011", "P00012", "P00014", "P00015", "P00016", "P00018"] },
+  { warehouse: "W02", code: "H-01", name: "半製品棚", items: ["P00019", "P00020", "P00021", "P00022", "P00023", "P00024"] },
+  { warehouse: "W02", code: "U-01", name: "治具・ユニット棚", items: ["P00025", "P00026", "P00027", "P00028", "P00029", "P00030"] },
+  { warehouse: "W03", code: "S-01", name: "梱包資材の予備", items: ["M00040"] },
+  { warehouse: "W03", code: "S-02", name: "出荷前の一時置き場", items: [] },
+];
+
 type ProcessSeed = Pick<ProcessFormValues, "code" | "name" | "laborRate" | "overheadRate" | "dailyCapacityMinutes"> & {
   supplier?: string;
   notes?: string;

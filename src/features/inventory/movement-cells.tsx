@@ -26,6 +26,16 @@ function MovementSource({ row, permissions }: { row: MovementRow; permissions: R
       </RelatedLink>
     );
   }
+  if (row.purchaseReturnLine) {
+    return (
+      <RelatedLink
+        href={`/goods-receipts/returns/${row.purchaseReturnLine.purchaseReturn.id}`}
+        allowed={permissions.has("goodsReceipts.view")}
+      >
+        {row.reason}
+      </RelatedLink>
+    );
+  }
   if (row.shipmentLine) {
     return (
       <RelatedLink href={`/shipments/${row.shipmentLine.shipment.id}`} allowed={permissions.has("shipments.view")}>
@@ -70,7 +80,7 @@ function MovementSource({ row, permissions }: { row: MovementRow; permissions: R
 /** 入出庫の一覧で共通の列。品目の画面では、品目の列を省く */
 export function movementTableColumns(
   permissions: ReadonlySet<Permission>,
-  options: { showItem: boolean },
+  options: { showItem?: boolean; showLot?: boolean },
 ): TableColumns<MovementRow> {
   const showCost = canViewStockCost(permissions, "MATERIAL") || canViewStockCost(permissions, "PRODUCT");
   const cost = (row: MovementRow, value: string) => (canViewStockCost(permissions, row.item.type) ? value : "–");
@@ -79,16 +89,39 @@ export function movementTableColumns(
     { label: "区分", value: (row) => MOVEMENT_TYPE_LABELS[row.type] + (row.reversesId ? "(取消)" : "") },
     options.showItem && {
       label: "品目",
+      sortKey: "code",
       value: (row) => (
-        <RelatedLink href={`/inventory/${row.item.id}`} allowed>
-          <span className="mr-2 tabular-nums">{row.item.code}</span>
-          {row.item.name}
-        </RelatedLink>
+        <>
+          <RelatedLink href={`/inventory/${row.item.id}`} allowed>
+            <span className="mr-2 tabular-nums">{row.item.code}</span>
+            {row.item.name}
+          </RelatedLink>
+          {options.showLot && row.lot && (
+            <span className="block text-xs">
+              ロット{" "}
+              <RelatedLink href={`/inventory/lots/${row.lot.id}`} allowed>
+                {row.lot.number}
+              </RelatedLink>
+            </span>
+          )}
+        </>
       ),
+    },
+    options.showLot && !options.showItem && {
+      label: "ロット番号",
+      value: (row) =>
+        row.lot ? (
+          <RelatedLink href={`/inventory/lots/${row.lot.id}`} allowed>
+            {row.lot.number}
+          </RelatedLink>
+        ) : (
+          "–"
+        ),
     },
     { label: "倉庫", value: (row) => row.warehouse.name },
     {
       label: "数量",
+      sortKey: "quantity",
       align: "right",
       value: (row) => <SignedQuantity value={row.quantity} unit={row.item.unit} />,
     },
@@ -97,7 +130,7 @@ export function movementTableColumns(
       align: "right",
       value: (row) => <Quantity value={row.balanceAfter} unit={row.item.unit} />,
     },
-    showCost && { label: "単価", align: "right", value: (row) => cost(row, formatDecimal(row.unitCost)) },
+    showCost && { label: "単価", align: "right", value: (row) => cost(row, formatDecimal(row.unitCost.toDecimalPlaces(2))) },
     showCost && {
       label: "金額",
       align: "right",
@@ -105,7 +138,7 @@ export function movementTableColumns(
     },
     {
       label: "内容",
-      className: "max-w-48 truncate",
+      className: "max-w-44 truncate",
       value: (row) => <MovementSource row={row} permissions={permissions} />,
     },
     { label: "登録者", value: (row) => row.createdBy?.name ?? "–" },

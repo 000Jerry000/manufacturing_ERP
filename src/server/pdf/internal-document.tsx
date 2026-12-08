@@ -56,11 +56,14 @@ export function InternalDocument({ title, number, companyName, meta, children }:
   );
 }
 
+/** 見出しと表の先頭だけがページの下に残らないように、続きの余白が足りないときは見出しから次のページへ送る */
 export function PdfSection({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <View>
-      <Text style={styles.sectionTitle}>{title}</Text>
+    <>
+      <Text style={styles.sectionTitle} minPresenceAhead={70}>
+        {title}
+      </Text>
       <View style={{ marginTop: -8 }}>{children}</View>
-    </View>
+    </>
   );
 }

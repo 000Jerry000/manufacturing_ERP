@@ -5,7 +5,8 @@ import { PageHeader } from "@/components/common/page-header";
 import { listActiveWarehouses } from "@/features/inventory/queries";
 import { getSalesOrder } from "@/features/sales-orders/queries";
 import { ShipmentForm } from "@/features/shipments/shipment-form";
-import { businessToday, formatDate } from "@/lib/format";
+import { NOT_SELECTED } from "@/lib/fields";
+import { businessToday, formatDate, formatDecimal } from "@/lib/format";
 import { Decimal } from "@/lib/money";
 import { requirePermission } from "@/server/auth/session";
 import { db } from "@/server/db";
@@ -20,10 +21,16 @@ export default async function NewShipmentPage({ searchParams }: PageProps<"/ship
   if (order?.status !== "CONFIRMED") redirect("/shipments/waiting");
 
   const open = order.lines.filter((line) => line.shippedQuantity.lt(line.quantity));
-  const [warehouses, warehouse, balances] = await Promise.all([
+  const itemIds = open.map((line) => line.itemId);
+  const [warehouses, warehouse, balances, lots] = await Promise.all([
     listActiveWarehouses(),
     defaultWarehouse(db, "PRODUCT"),
-    db.stockBalance.findMany({ where: { itemId: { in: open.map((line) => line.itemId) } } }),
+    db.stockBalance.findMany({ where: { itemId: { in: itemIds } } }),
+    db.lotBalance.findMany({
+      where: { quantity: { gt: 0 }, lot: { itemId: { in: itemIds } } },
+      include: { lot: true },
+      orderBy: [{ lot: { producedOn: "asc" } }, { lot: { number: "asc" } }],
+    }),
   ]);
   const lines = open.map((line) => ({
     id: line.id,
@@ -35,6 +42,17 @@ export default async function NewShipmentPage({ searchParams }: PageProps<"/ship
     remaining: line.quantity.sub(line.shippedQuantity).toString(),
     stocks: Object.fromEntries(
       balances.filter((row) => row.itemId === line.itemId).map((row) => [row.warehouseId, row.quantity.toString()]),
+    ),
+    lots: Object.fromEntries(
+      [...Map.groupBy(lots.filter((row) => row.lot.itemId === line.itemId), (row) => row.warehouseId)].map(
+        ([warehouseId, rows]) => [
+          warehouseId,
+          rows.map((row) => ({
+            value: row.lotId,
+            label: `${row.lot.number}(在庫 ${formatDecimal(row.quantity)}${line.unit})`,
+          })),
+        ],
+      ),
     ),
   }));
 
@@ -59,7 +77,11 @@ export default async function NewShipmentPage({ searchParams }: PageProps<"/ship
           // 在庫が足りない明細は、出荷できる数までを初期値にする
           lines: lines.map((line) => {
             const quantity = Decimal.min(line.remaining, line.stocks[warehouse.id] ?? 0);
-            return { salesOrderLineId: line.id, quantity: quantity.isZero() ? "" : quantity.toString() };
+            return {
+              salesOrderLineId: line.id,
+              lotId: NOT_SELECTED,
+              quantity: quantity.isZero() ? "" : quantity.toString(),
+            };
           }),
         }}
       />

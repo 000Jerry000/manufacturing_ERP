@@ -24,6 +24,7 @@ export const completionColumns = (showCost: boolean): readonly Column<Completion
   ["検査の状態", (row) => (row.inspection ? INSPECTION_STATUS[row.inspection.status].label : "未登録")],
   ["完成が必要な日", (row) => formatDate(row.dueDate)],
   ["完成", (row) => (row.completedAt ? formatDateTime(row.completedAt) : "")],
+  ["ロット番号", (row) => row.lot?.number ?? ""],
   ["入庫先", (row) => (row.completedAt ? (row.inspection?.warehouse?.name ?? "") : "")],
   ...(showCost ? COST_COLUMNS : []),
   ["状態", (row) => PRODUCTION_STATUS[row.status].label],

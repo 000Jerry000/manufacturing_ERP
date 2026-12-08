@@ -17,6 +17,7 @@ export function purchaseOrderFormProps(order: PurchaseOrderDetail) {
     lines: order.lines.map((line) => ({
       ...toLineValues(line),
       operationId: line.operationId ?? "",
+      requestLineId: line.requestLineId ?? "",
     })) as PurchaseOrderFormValues["lines"],
   };
   return {

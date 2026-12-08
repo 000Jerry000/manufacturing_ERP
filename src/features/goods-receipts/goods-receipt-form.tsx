@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { CellInput } from "@/components/common/cell-input";
 import { EntityForm, FormSection, SelectField, TextField, TextareaField } from "@/components/common/form-controls";
@@ -20,6 +20,8 @@ export type ReceivableLine = {
   ordered: string;
   remaining: string;
   dueDate: string;
+  /** 倉庫の ID ごとの棚番。材料ではない明細は空 */
+  locations: Record<string, string>;
 };
 
 type GoodsReceiptFormProps = {
@@ -36,6 +38,7 @@ export function GoodsReceiptForm({ defaultValues, lines, warehouses, isSubcontra
     defaultValues,
   });
   const { control, formState } = form;
+  const warehouseId = useWatch({ control, name: "warehouseId" });
   const listError = formState.errors.lines?.root?.message ?? formState.errors.lines?.message;
 
   const onSubmit = form.handleSubmit(async (values) => {
@@ -69,6 +72,7 @@ export function GoodsReceiptForm({ defaultValues, lines, warehouses, isSubcontra
           <TableHeader>
             <TableRow>
               <TableHead className="min-w-56">品名</TableHead>
+              {!isSubcontract && <TableHead>棚番</TableHead>}
               <TableHead>納期</TableHead>
               <TableHead className="text-right">発注数</TableHead>
               <TableHead className="text-right">発注残</TableHead>
@@ -86,6 +90,9 @@ export function GoodsReceiptForm({ defaultValues, lines, warehouses, isSubcontra
                     <span className="block text-xs text-muted-foreground">{line.specification}</span>
                   )}
                 </TableCell>
+                {!isSubcontract && (
+                  <TableCell className="pt-3.5 align-top">{line.locations[warehouseId] ?? "–"}</TableCell>
+                )}
                 <TableCell className="pt-3.5 align-top">{line.dueDate}</TableCell>
                 <TableCell className="pt-3.5 text-right align-top">
                   <Quantity value={line.ordered} unit={line.unit} />

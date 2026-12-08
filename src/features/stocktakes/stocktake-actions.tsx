@@ -20,7 +20,7 @@ export function StocktakeActions({ stocktake, user }: { stocktake: StocktakeDeta
 
   return (
     <>
-      <PdfLink href={`/stocktakes/${id}/pdf`}>棚卸表</PdfLink>
+      <PdfLink href={`/stocktakes/${id}/pdf`}>{status === "COUNTING" ? "棚卸表" : "棚卸報告書"}</PdfLink>
       {(status === "COUNTING" || status === "PENDING") && canEdit && (
         <ActionButton
           action={cancelStocktakeAction}

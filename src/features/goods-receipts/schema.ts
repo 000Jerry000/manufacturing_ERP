@@ -42,7 +42,9 @@ export type GoodsReceiptInput = z.output<typeof goodsReceiptSchema>;
 
 export const goodsReceiptListSchema = z.object({
   q: listParams.text,
-  status: listParams.choice(["ALL", "ACTIVE", "CANCELLED"], "ALL"),
+  supplier: listParams.id,
+  warehouse: listParams.id,
+  status: listParams.choice(["ALL", "ACTIVE", "RETURNED", "CANCELLED"], "ALL"),
   from: listParams.date,
   to: listParams.date,
   sort: listParams.choice(["number", "receiptDate", "amount"], "number"),
@@ -52,3 +54,22 @@ export const goodsReceiptListSchema = z.object({
 });
 
 export type GoodsReceiptListParams = z.output<typeof goodsReceiptListSchema>;
+
+export const EXPECTED_DUE_LABELS = {
+  LATE: "納期遅れ",
+  TODAY: "今日まで",
+  WEEK: "今日から7日以内",
+} as const;
+
+export const expectedReceiptListSchema = z.object({
+  q: listParams.text,
+  supplier: listParams.id,
+  type: listParams.choice(["ALL", "MATERIAL", "SUBCONTRACT"], "ALL"),
+  due: listParams.choice(["ALL", "LATE", "TODAY", "WEEK"], "ALL"),
+  sort: listParams.choice(["dueDate", "number", "supplier"], "dueDate"),
+  dir: listParams.direction("asc"),
+  page: listParams.page,
+  size: listParams.size,
+});
+
+export type ExpectedReceiptListParams = z.output<typeof expectedReceiptListSchema>;

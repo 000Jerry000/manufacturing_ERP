@@ -6,7 +6,9 @@ import { DetailCard, RelatedCard } from "@/components/common/detail-card";
 import { MasterActions } from "@/components/common/master-actions";
 import { PageHeader } from "@/components/common/page-header";
 import { Button } from "@/components/ui/button";
+import { canViewMaterialCost } from "@/features/items/access";
 import { PurchaseOrderStatusBadge } from "@/features/purchase-orders/purchase-order-status";
+import { PerformanceCard } from "@/features/supplier-performance/performance-card";
 import { removeSupplierAction, setSupplierActiveAction } from "@/features/suppliers/actions";
 import { getSupplier, listSupplierMaterials, listSupplierOrders } from "@/features/suppliers/queries";
 import { SUPPLIER_CATEGORY_LABELS } from "@/features/suppliers/schema";
@@ -72,6 +74,9 @@ export default async function SupplierDetailPage({ params }: PageProps<"/supplie
               ["インボイス登録番号", supplier.invoiceRegistrationNumber || "未登録(免税事業者など)"],
             ]}
           />
+          {user.permissions.has("purchaseOrders.view") && (
+            <PerformanceCard supplierId={supplier.id} showPrice={canViewMaterialCost(user.permissions)} />
+          )}
           {orders && (
             <RelatedCard
               title="最近の発注"
@@ -92,7 +97,7 @@ export default async function SupplierDetailPage({ params }: PageProps<"/supplie
                 href: `/purchase-orders/${order.id}`,
                 code: order.number,
                 name: formatDate(order.orderDate),
-                note: <PurchaseOrderStatusBadge status={order.status} />,
+                note: <PurchaseOrderStatusBadge order={order} />,
               }))}
             />
           )}

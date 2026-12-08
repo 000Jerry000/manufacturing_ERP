@@ -19,7 +19,7 @@ export async function saveDepartments(context: ServiceContext, { departments }: 
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('departments'))`;
     const before = await tx.department.findMany({
       orderBy: { sortOrder: "asc" },
-      include: { _count: { select: { employees: true, productionOrders: true } } },
+      include: { _count: { select: { employees: true, productionOrders: true, purchaseRequests: true } } },
     });
 
     const keptIds = new Set(departments.map((row) => row.departmentId).filter(Boolean));
@@ -36,6 +36,10 @@ export async function saveDepartments(context: ServiceContext, { departments }: 
     const assigned = removed.find((row) => row._count.productionOrders > 0);
     if (assigned) {
       throw new BusinessError(`「${assigned.name}」が担当した製造指示があるため、削除できません。名前を変えることはできます。`);
+    }
+    const requester = removed.find((row) => row._count.purchaseRequests > 0);
+    if (requester) {
+      throw new BusinessError(`「${requester.name}」が出した購買依頼があるため、削除できません。名前を変えることはできます。`);
     }
     await tx.department.deleteMany({ where: { id: { in: removed.map((row) => row.id) } } });
 

@@ -29,6 +29,7 @@ export default async function NewMaterialPage() {
           defaultSupplierId: "",
           leadTimeDays: "7",
           safetyStock: "0",
+          reorderPoint: "0",
           notes: "",
         }}
       />

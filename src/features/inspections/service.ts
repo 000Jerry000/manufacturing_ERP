@@ -8,6 +8,7 @@ import { notify } from "@/features/notifications/service";
 import type { MaterialConsumption } from "@/features/production/material-schema";
 import { applyProgress, loadProductionForUpdate } from "@/features/production/progress";
 import { productionLabel, transitionProduction } from "@/features/production/service";
+import { returnableInclude, returnedQuantityOf } from "@/features/purchase-returns/queries";
 import type { Prisma } from "@/generated/prisma/client";
 import type { InspectionStatus, InspectionType } from "@/generated/prisma/enums";
 import { describe, diffDescriptions } from "@/lib/audit";
@@ -35,7 +36,7 @@ import { postMovements, reverseMovements } from "@/server/stock";
  * - 工程内検査: 工程の良品のうち、不合格の分を不良に変える
  * - 最終検査: 残りの部材を消費し、合格の分を完成品として入庫して、製造指示を完成にする
  *
- * 製造指示 → 検査 → 在庫の順にロックする。
+ * 入荷 → 製造指示 → 検査 → 在庫の順にロックする。
  */
 
 type Target = { id: string; version: number };
@@ -64,9 +65,16 @@ async function resolveSubject(
   targetId: string,
 ): Promise<Subject> {
   if (type === "RECEIVING") {
+    const found = await tx.goodsReceiptLine.findUnique({ where: { id: targetId } });
+    // 入荷の取消や返品と同時に進まないようにする
+    if (found) await lockRow(tx, "goods_receipts", found.goodsReceiptId);
     const line = await tx.goodsReceiptLine.findUnique({
       where: { id: targetId },
-      include: { goodsReceipt: true, purchaseOrderLine: { include: { item: true } } },
+      include: {
+        goodsReceipt: true,
+        returnLines: returnableInclude.returnLines,
+        purchaseOrderLine: { include: { item: true } },
+      },
     });
     const item = line?.purchaseOrderLine.item;
     if (!line || !item) throw new BusinessError("在庫にする品目の入荷だけ、受入検査を登録できます。");
@@ -74,7 +82,7 @@ async function resolveSubject(
     return {
       itemId: item.id,
       unit: item.unit,
-      available: toDecimal(line.acceptedQuantity),
+      available: toDecimal(line.acceptedQuantity).sub(returnedQuantityOf(line)),
       data: { goodsReceiptLineId: line.id },
     };
   }
@@ -200,6 +208,10 @@ export async function createInspection(context: ServiceContext, input: Inspectio
 async function findForUpdate(tx: Prisma.TransactionClient, { id, version }: Target) {
   const found = await tx.inspection.findUnique({ where: { id } });
   if (!found) throw new BusinessError("対象の検査が見つかりません。削除された可能性があります。");
+  if (found.goodsReceiptLineId) {
+    const line = await tx.goodsReceiptLine.findUniqueOrThrow({ where: { id: found.goodsReceiptLineId } });
+    await lockRow(tx, "goods_receipts", line.goodsReceiptId);
+  }
   if (found.productionOrderId) await lockRow(tx, "production_orders", found.productionOrderId);
   await lockRow(tx, "inspections", id, version);
   return tx.inspection.findUniqueOrThrow({ where: { id }, include: inspectionInclude });
@@ -404,7 +416,7 @@ async function applyDefects(tx: Prisma.TransactionClient, context: ServiceContex
  * 製造指示を完成にする。次の処理を 1 つのトランザクションで行うため、途中で失敗したら、どれも反映しない。
  *
  * 1. 使った部材のうち、まだ出庫していない分を在庫から引き、入出庫の記録を残す
- * 2. 合格した分を、標準原価で入庫する。実際の原価との差は、製造原価の画面で確認する
+ * 2. 合格した分に製造指示のロットを付け、標準原価で入庫する。実際の原価との差は、製造原価の画面で確認する
  * 3. 製造指示の状態と完成数を更新する
  * 4. 実際原価を確定する
  * 5. 受注の進み具合を記録し、次に作業する人へ知らせる
@@ -462,6 +474,7 @@ async function completeProduction(
             warehouseId: row.warehouseId!,
             quantity: passed,
             unitCost: order.item.standardCost,
+            newLot: { productionOrderId: order.id },
             reason: `${productionLabel(order)} の完成`,
           },
         ]

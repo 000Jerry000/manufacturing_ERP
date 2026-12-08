@@ -44,14 +44,18 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     key: "purchasing",
     label: "購買管理",
     items: [
+      { label: "購買依頼", href: "/purchase-requests", permission: "purchaseRequests.view" },
       { label: "発注", href: "/purchase-orders", permission: "purchaseOrders.view" },
       { label: "入荷", href: "/goods-receipts", permission: "goodsReceipts.view" },
+      { label: "購買履歴", href: "/purchase-history", permission: "purchaseOrders.view" },
+      { label: "仕入先の評価", href: "/supplier-performance", permission: "purchaseOrders.view" },
     ],
   },
   {
     key: "stock",
     label: "在庫管理",
     items: [
+      { label: "在庫の概況", href: "/stock-overview", permission: "inventory.view" },
       { label: "在庫照会", href: "/inventory", permission: "inventory.view" },
       { label: "棚卸", href: "/stocktakes", permission: "stocktakes.view" },
     ],

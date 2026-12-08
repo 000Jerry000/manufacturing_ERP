@@ -126,6 +126,7 @@ describe("在庫の入出庫", () => {
         {
           itemId: material.id,
           operationId: null,
+          requestLineId: null,
           name: "",
           specification: "",
           quantity,
@@ -275,7 +276,7 @@ describe("過去の日時での処理", () => {
       },
     );
     const audit = await db.auditLog.findFirstOrThrow({
-      where: { entityType: "stock", entityId: material.id },
+      where: { entityType: "stock", entityId: material.id, actorId: warehouse.actor.id },
       orderBy: { occurredAt: "asc" },
     });
     expect(audit.occurredAt).toEqual(now);

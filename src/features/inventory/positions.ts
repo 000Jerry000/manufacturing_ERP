@@ -12,6 +12,7 @@ import { Decimal, toDecimal } from "@/lib/money";
  *   - 受注生産で完成し、出荷を待っている数
  * - 計画中の所要: まだ指示していない生産計画で使う数
  * - 発注残: 発注して(承認待ちを含む)、まだ入荷していない数
+ * - 依頼中: 購買依頼のうち、まだ発注していない数
  * - 製造中: 受注に結び付かない生産(半製品や在庫補充)で、完成を待っている数
  */
 type PositionRow = {
@@ -28,6 +29,8 @@ type PositionRow = {
   allocated: Prisma.Decimal;
   planned: Prisma.Decimal;
   on_order: Prisma.Decimal;
+  requested: Prisma.Decimal;
+  reorder_point: Prisma.Decimal;
   in_production: Prisma.Decimal;
   need_date: Date | null;
 };
@@ -40,12 +43,15 @@ export type ItemPosition = {
   unit: string;
   leadTimeDays: number;
   safetyStock: Decimal;
+  /** 発注点。製品では 0 */
+  reorderPoint: Decimal;
   onHand: Decimal;
   /** 評価単価。在庫を持ったことがなければ標準単価 */
   unitCost: Decimal;
   allocated: Decimal;
   planned: Decimal;
   onOrder: Decimal;
+  requested: Decimal;
   inProduction: Decimal;
   /** いま自由に使える数(手持ち - 引当) */
   available: Decimal;
@@ -53,6 +59,8 @@ export type ItemPosition = {
   projected: Decimal;
   /** 安全在庫を保つために、追加で手配が必要な数 */
   shortage: Decimal;
+  /** 見込みが発注点を下回り、手配を始める時期になっている */
+  needsReorder: boolean;
   /** 未出庫の部材を最初に使う日 */
   needDate: Date | null;
 };
@@ -95,6 +103,16 @@ export async function getPositions(
       WHERE l.item_id IS NOT NULL
       GROUP BY l.item_id
     ),
+    requests AS (
+      SELECT l.item_id, SUM(l.quantity) AS requested
+      FROM purchase_request_lines l
+      JOIN purchase_requests r ON r.id = l.purchase_request_id AND r.status IN ('DRAFT', 'PENDING', 'APPROVED')
+      WHERE l.item_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM purchase_order_lines p JOIN purchase_orders o ON o.id = p.purchase_order_id
+        WHERE p.request_line_id = l.id AND o.status <> 'CANCELLED'
+      )
+      GROUP BY l.item_id
+    ),
     production AS (
       SELECT item_id, SUM(quantity) AS in_production
       FROM production_orders
@@ -107,13 +125,17 @@ export async function getPositions(
       COALESCE(c.allocated, 0) + COALESCE(sales.allocated, 0) AS allocated,
       COALESCE(c.planned, 0) AS planned,
       COALESCE(p.on_order, 0) AS on_order,
+      COALESCE(r.requested, 0) AS requested,
+      COALESCE(mt.reorder_point, 0) AS reorder_point,
       COALESCE(m.in_production, 0) AS in_production,
       c.need_date
     FROM items i
     LEFT JOIN item_stocks s ON s.item_id = i.id
     LEFT JOIN components c ON c.item_id = i.id
     LEFT JOIN sales ON sales.item_id = i.id
+    LEFT JOIN materials mt ON mt.item_id = i.id
     LEFT JOIN purchases p ON p.item_id = i.id
+    LEFT JOIN requests r ON r.item_id = i.id
     LEFT JOIN production m ON m.item_id = i.id
     WHERE (${ids}::uuid[] IS NULL OR i.id = ANY(${ids}::uuid[]))
       AND (${type}::text IS NULL OR i.type::text = ${type}::text)
@@ -126,10 +148,12 @@ export async function getPositions(
     const allocated = toDecimal(row.allocated);
     const planned = toDecimal(row.planned);
     const onOrder = toDecimal(row.on_order);
+    const requested = toDecimal(row.requested);
+    const reorderPoint = toDecimal(row.reorder_point);
     const inProduction = toDecimal(row.in_production);
     const safetyStock = toDecimal(row.safety_stock);
     const available = onHand.sub(allocated);
-    const projected = available.sub(planned).add(onOrder).add(inProduction);
+    const projected = available.sub(planned).add(onOrder).add(requested).add(inProduction);
     return {
       itemId: row.id,
       type: row.type,
@@ -138,22 +162,19 @@ export async function getPositions(
       unit: row.unit,
       leadTimeDays: row.lead_time_days,
       safetyStock,
+      reorderPoint,
       onHand,
       unitCost: averageCost.isZero() ? toDecimal(row.standard_cost) : averageCost,
       allocated,
       planned,
       onOrder,
+      requested,
       inProduction,
       available,
       projected,
       shortage: Decimal.max(safetyStock.sub(projected), 0),
+      needsReorder: projected.lt(Decimal.max(reorderPoint, safetyStock)),
       needDate: row.need_date,
     };
   });
 }
-
-/** 発注単位に合わせて切り上げる */
-export const roundUpToLot = (quantity: Decimal, lot: { toString(): string }): Decimal => {
-  const unit = toDecimal(lot);
-  return unit.isZero() ? quantity : quantity.div(unit).ceil().mul(unit);
-};

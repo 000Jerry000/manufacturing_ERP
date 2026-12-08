@@ -21,7 +21,7 @@ export default async function WarehousesPage() {
     <>
       <PageHeader
         title="倉庫"
-        description="在庫を置く場所を管理します。"
+        description="在庫を置く倉庫と、その中の棚番を管理します。"
         trail={[{ label: "在庫管理" }, { label: "在庫照会", href: "/inventory" }]}
         actions={
           canEdit && (
@@ -44,18 +44,15 @@ export default async function WarehousesPage() {
           { label: "コード", value: (row) => row.code },
           {
             label: "倉庫名",
-            value: (row) =>
-              canEdit ? (
-                <PrimaryLink href={`/inventory/warehouses/${row.id}/edit`}>{row.name}</PrimaryLink>
-              ) : (
-                row.name
-              ),
+            value: (row) => <PrimaryLink href={`/inventory/warehouses/${row.id}`}>{row.name}</PrimaryLink>,
           },
           {
             label: "初期値にする品目",
             value: (row) =>
               row.defaultItemType ? ITEM_TYPE_LABELS[row.defaultItemType] : "–",
           },
+          { label: "棚番", align: "right", value: (row) => `${row._count.locations}件` },
+          { label: "在庫のある品目", align: "right", value: (row) => `${row._count.balances}件` },
           {
             label: "状態",
             value: (row) => <ActiveBadge isActive={row.isActive} activeLabel="使用中" inactiveLabel="使用停止" />,

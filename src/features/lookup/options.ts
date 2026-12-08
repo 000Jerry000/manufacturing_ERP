@@ -44,15 +44,20 @@ export function toLineItemOption(
 export const materialSpecification = (material: { grade: string; dimensions: string }) =>
   [material.grade, material.dimensions].filter(Boolean).join(" ").slice(0, 100);
 
-export function toPurchaseItemOption(
-  row: Prisma.MaterialGetPayload<{ include: { item: true } }>,
-): LineItemOption {
+type PurchaseItemRow = Prisma.MaterialGetPayload<{ include: { item: true } }> & {
+  defaultSupplier?: (LookupOption & { isActive: boolean }) | null;
+};
+
+/** showPrice を false にすると、標準仕入単価を渡さない */
+export function toPurchaseItemOption(row: PurchaseItemRow, showPrice = true): LineItemOption {
+  const { defaultSupplier: supplier } = row;
   return {
     id: row.item.id,
     code: row.item.code,
     name: row.item.name,
     unit: row.item.unit,
     specification: materialSpecification(row),
-    unitPrice: row.item.standardCost.isZero() ? "" : row.item.standardCost.toString(),
+    unitPrice: !showPrice || row.item.standardCost.isZero() ? "" : row.item.standardCost.toString(),
+    supplier: supplier?.isActive ? { id: supplier.id, code: supplier.code, name: supplier.name } : null,
   };
 }

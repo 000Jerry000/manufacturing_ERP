@@ -52,6 +52,11 @@ model User {
   purchaseOrdersApproved   PurchaseOrder[]     @relation("PurchaseOrderApprovedBy")
   goodsReceiptsCreated     GoodsReceipt[]      @relation("GoodsReceiptCreatedBy")
   goodsReceiptsCancelled   GoodsReceipt[]      @relation("GoodsReceiptCancelledBy")
+  purchaseRequestsCreated  PurchaseRequest[]   @relation("PurchaseRequestCreatedBy")
+  purchaseRequestsSent     PurchaseRequest[]   @relation("PurchaseRequestRequestedBy")
+  purchaseRequestsApproved PurchaseRequest[]   @relation("PurchaseRequestApprovedBy")
+  purchaseReturnsCreated   PurchaseReturn[]    @relation("PurchaseReturnCreatedBy")
+  purchaseReturnsCancelled PurchaseReturn[]    @relation("PurchaseReturnCancelledBy")
   workLogsCreated          WorkLog[]           @relation("WorkLogCreatedBy")
   workLogsCancelled        WorkLog[]           @relation("WorkLogCancelledBy")
   inspectionsCreated       Inspection[]        @relation("InspectionCreatedBy")
@@ -305,6 +310,9 @@ model CompanySetting {
   workStartTime             String   @default("08:30") @map("work_start_time") @db.VarChar(5)
   workEndTime               String   @default("17:30") @map("work_end_time") @db.VarChar(5)
   breakMinutes              Int      @default(60) @map("break_minutes")
+  /// 仕入先の評価に使う、納期遵守率の目標と不良率の上限(%)
+  supplierOnTimeTarget      Decimal  @default(95) @map("supplier_on_time_target") @db.Decimal(5, 2)
+  supplierDefectLimit       Decimal  @default(2) @map("supplier_defect_limit") @db.Decimal(5, 2)
   createdAt                 DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                 DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -338,6 +346,7 @@ model Department {
 
   employees        Employee[]
   productionOrders ProductionOrder[]
+  purchaseRequests PurchaseRequest[]
 
   @@map("departments")
 }
@@ -481,8 +490,10 @@ model Supplier {
   materials            Material[]
   processes            Process[]
   productionOperations ProductionOrderOperation[]
+  purchaseRequestLines PurchaseRequestLine[]
   purchaseOrders       PurchaseOrder[]
   goodsReceipts        GoodsReceipt[]
+  purchaseReturns      PurchaseReturn[]
 
   @@index([nameKana])
   @@map("suppliers")
@@ -521,9 +532,12 @@ model Item {
   salesOrderLines          SalesOrderLine[]
   productionOrders         ProductionOrder[]
   productionOrderMaterials ProductionOrderMaterial[]
+  purchaseRequestLines     PurchaseRequestLine[]
   purchaseOrderLines       PurchaseOrderLine[]
   stock                    ItemStock?
   stockBalances            StockBalance[]
+  lots                     Lot[]
+  locations                ItemLocation[]
   stockMovements           StockMovement[]
   inspections              Inspection[]
   saleLines                SaleLine[]
@@ -606,6 +620,8 @@ model Material {
   defaultSupplierId String?  @map("default_supplier_id") @db.Uuid
   /// 発注数量の最小単位
   orderLot          Decimal  @default(1) @map("order_lot") @db.Decimal(14, 3)
+  /// 発注点。予定を反映した在庫の見込みがこの数を下回ったら、手配を提案する
+  reorderPoint      Decimal  @default(0) @map("reorder_point") @db.Decimal(14, 3)
 
   category        MaterialCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   item            Item             @relation(fields: [itemId, itemType], references: [id, type], onDelete: Cascade, onUpdate: Restrict)
@@ -1033,6 +1049,7 @@ model ProductionOrder {
   operations     ProductionOrderOperation[]
   inspections    Inspection[]
   stockMovements StockMovement[]
+  lot            Lot?
   costs          ProductionCost[]
 
   @@index([status, plannedStart])
@@ -1147,6 +1164,92 @@ model ProductionCost {
 // 購買
 // ============================================================
 
+enum PurchaseRequestStatus {
+  DRAFT
+  PENDING
+  /// 承認済。発注したかどうかは、明細に結び付く発注から求める
+  APPROVED
+  /// 残りの明細を発注せずに終わらせた
+  CLOSED
+  CANCELLED
+}
+
+enum PurchaseRequestSource {
+  /// 画面で入力した
+  MANUAL
+  /// 在庫と所要量から計算した提案をもとに作った
+  REORDER
+}
+
+/// 購買依頼。必要な部署が依頼し、承認されたものを購買が仕入先ごとの発注にまとめる
+model PurchaseRequest {
+  id              String                @id @default(uuid(7)) @db.Uuid
+  number          String                @unique @db.VarChar(20)
+  source          PurchaseRequestSource @default(MANUAL)
+  requestDate     DateTime              @map("request_date") @db.Date
+  /// 依頼した部署
+  departmentId    String?               @map("department_id") @db.Uuid
+  /// 使い道や理由
+  purpose         String                @db.VarChar(200)
+  notes           String                @default("") @db.VarChar(1000)
+  /// 見込みの金額(税抜)
+  totalAmount     Decimal               @map("total_amount") @db.Decimal(14, 0)
+  status          PurchaseRequestStatus @default(DRAFT)
+  requestedById   String?               @map("requested_by_id") @db.Uuid
+  approvedById    String?               @map("approved_by_id") @db.Uuid
+  approvedAt      DateTime?             @map("approved_at") @db.Timestamptz(3)
+  rejectionReason String                @default("") @map("rejection_reason") @db.VarChar(500)
+  /// 取消、または残りを打ち切った理由
+  closeReason     String                @default("") @map("close_reason") @db.VarChar(500)
+  createdById     String?               @map("created_by_id") @db.Uuid
+  version         Int                   @default(1)
+  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  department  Department?           @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  createdBy   User?                 @relation("PurchaseRequestCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  requestedBy User?                 @relation("PurchaseRequestRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
+  approvedBy  User?                 @relation("PurchaseRequestApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
+  lines       PurchaseRequestLine[]
+
+  @@index([status, requestDate(sort: Desc)])
+  @@index([departmentId])
+  @@map("purchase_requests")
+}
+
+model PurchaseRequestLine {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  purchaseRequestId String   @map("purchase_request_id") @db.Uuid
+  lineNumber        Int      @map("line_number")
+  /// 工具などの経費品では NULL
+  itemId            String?  @map("item_id") @db.Uuid
+  name              String   @db.VarChar(100)
+  specification     String   @default("") @db.VarChar(100)
+  quantity          Decimal  @db.Decimal(14, 3)
+  unit              String   @db.VarChar(10)
+  /// 見込みの単価(税抜)。実際の単価は発注で決める
+  unitPrice         Decimal  @map("unit_price") @db.Decimal(14, 2)
+  amount            Decimal  @db.Decimal(14, 0)
+  /// 届いてほしい日
+  desiredDate       DateTime @map("desired_date") @db.Date
+  /// 希望する仕入先。発注するときに変更できる
+  supplierId        String?  @map("supplier_id") @db.Uuid
+  notes             String   @default("") @db.VarChar(200)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  purchaseRequest PurchaseRequest     @relation(fields: [purchaseRequestId], references: [id], onDelete: Restrict)
+  item            Item?               @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  supplier        Supplier?           @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  /// 取り消した発注を除くと、1 行までになる(サービスで確認)
+  orderLines      PurchaseOrderLine[]
+
+  @@unique([purchaseRequestId, lineNumber])
+  @@index([itemId])
+  @@index([supplierId])
+  @@map("purchase_request_lines")
+}
+
 enum PurchaseOrderType {
   /// 材料・部品
   MATERIAL
@@ -1209,6 +1312,8 @@ model PurchaseOrderLine {
   itemId           String?  @map("item_id") @db.Uuid
   /// 外注加工の場合の、対象の工程
   operationId      String?  @map("operation_id") @db.Uuid
+  /// 購買依頼から作った場合の、元の明細
+  requestLineId    String?  @map("request_line_id") @db.Uuid
   name             String   @db.VarChar(100)
   specification    String   @default("") @db.VarChar(100)
   quantity         Decimal  @db.Decimal(14, 3)
@@ -1217,7 +1322,7 @@ model PurchaseOrderLine {
   amount           Decimal  @db.Decimal(14, 0)
   taxRate          Int      @map("tax_rate")
   dueDate          DateTime @map("due_date") @db.Date
-  /// 検収して受け入れた数。入荷の登録・取消と同じトランザクションで更新する
+  /// 検収して受け入れた数。入荷、代替品を待つ返品、それらの取消と同じトランザクションで更新する
   receivedQuantity Decimal  @default(0) @map("received_quantity") @db.Decimal(14, 3)
   notes            String   @default("") @db.VarChar(200)
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -1226,11 +1331,13 @@ model PurchaseOrderLine {
   purchaseOrder PurchaseOrder             @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
   item          Item?                     @relation(fields: [itemId], references: [id], onDelete: Restrict)
   operation     ProductionOrderOperation? @relation(fields: [operationId], references: [id], onDelete: Restrict)
+  requestLine   PurchaseRequestLine?      @relation(fields: [requestLineId], references: [id], onDelete: Restrict)
   receiptLines  GoodsReceiptLine[]
 
   @@unique([purchaseOrderId, lineNumber])
   @@index([itemId])
   @@index([operationId])
+  @@index([requestLineId])
   @@map("purchase_order_lines")
 }
 
@@ -1260,6 +1367,7 @@ model GoodsReceipt {
   createdBy     User?              @relation("GoodsReceiptCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   cancelledBy   User?              @relation("GoodsReceiptCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict)
   lines         GoodsReceiptLine[]
+  returns       PurchaseReturn[]
 
   @@index([purchaseOrderId])
   @@index([supplierId, receiptDate(sort: Desc)])
@@ -1285,14 +1393,73 @@ model GoodsReceiptLine {
   createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  goodsReceipt      GoodsReceipt      @relation(fields: [goodsReceiptId], references: [id], onDelete: Restrict)
-  purchaseOrderLine PurchaseOrderLine @relation(fields: [purchaseOrderLineId], references: [id], onDelete: Restrict)
+  goodsReceipt      GoodsReceipt         @relation(fields: [goodsReceiptId], references: [id], onDelete: Restrict)
+  purchaseOrderLine PurchaseOrderLine    @relation(fields: [purchaseOrderLineId], references: [id], onDelete: Restrict)
   stockMovements    StockMovement[]
   inspections       Inspection[]
+  returnLines       PurchaseReturnLine[]
 
   @@unique([goodsReceiptId, lineNumber])
   @@index([purchaseOrderLineId])
   @@map("goods_receipt_lines")
+}
+
+/// 受け入れたあとに不良などが見つかり、仕入先へ返した記録。登録と同時に在庫を減らす
+model PurchaseReturn {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  number         String    @unique @db.VarChar(20)
+  goodsReceiptId String    @map("goods_receipt_id") @db.Uuid
+  supplierId     String    @map("supplier_id") @db.Uuid
+  /// 返品する品物を出した倉庫
+  warehouseId    String    @map("warehouse_id") @db.Uuid
+  returnDate     DateTime  @map("return_date") @db.Date
+  reason         String    @db.VarChar(200)
+  /// true = 代替品を受け取る(発注残に戻す)、false = 返金などで処理し、もう届かない
+  isReplacement  Boolean   @map("is_replacement")
+  /// 返品した分の金額(税抜、正の数)
+  amount         Decimal   @db.Decimal(14, 0)
+  notes          String    @default("") @db.VarChar(1000)
+  cancelledAt    DateTime? @map("cancelled_at") @db.Timestamptz(3)
+  cancelledById  String?   @map("cancelled_by_id") @db.Uuid
+  cancelReason   String    @default("") @map("cancel_reason") @db.VarChar(500)
+  createdById    String?   @map("created_by_id") @db.Uuid
+  version        Int       @default(1)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  goodsReceipt GoodsReceipt         @relation(fields: [goodsReceiptId], references: [id], onDelete: Restrict)
+  supplier     Supplier             @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  warehouse    Warehouse            @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  createdBy    User?                @relation("PurchaseReturnCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  cancelledBy  User?                @relation("PurchaseReturnCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict)
+  lines        PurchaseReturnLine[]
+
+  @@index([goodsReceiptId])
+  @@index([supplierId, returnDate(sort: Desc)])
+  @@index([returnDate(sort: Desc)])
+  @@index([warehouseId])
+  @@map("purchase_returns")
+}
+
+model PurchaseReturnLine {
+  id                 String   @id @default(uuid(7)) @db.Uuid
+  purchaseReturnId   String   @map("purchase_return_id") @db.Uuid
+  lineNumber         Int      @map("line_number")
+  goodsReceiptLineId String   @map("goods_receipt_line_id") @db.Uuid
+  quantity           Decimal  @db.Decimal(14, 3)
+  /// 入荷したときの単価
+  unitPrice          Decimal  @map("unit_price") @db.Decimal(14, 2)
+  amount             Decimal  @db.Decimal(14, 0)
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  purchaseReturn   PurchaseReturn   @relation(fields: [purchaseReturnId], references: [id], onDelete: Restrict)
+  goodsReceiptLine GoodsReceiptLine @relation(fields: [goodsReceiptLineId], references: [id], onDelete: Restrict)
+  stockMovements   StockMovement[]
+
+  @@unique([purchaseReturnId, lineNumber])
+  @@index([goodsReceiptLineId])
+  @@map("purchase_return_lines")
 }
 
 // ============================================================
@@ -1310,14 +1477,54 @@ model Warehouse {
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  balances      StockBalance[]
-  movements     StockMovement[]
-  goodsReceipts GoodsReceipt[]
-  inspections   Inspection[]
-  shipments     Shipment[]
-  stocktakes    Stocktake[]
+  balances        StockBalance[]
+  lotBalances     LotBalance[]
+  locations       StorageLocation[]
+  movements       StockMovement[]
+  goodsReceipts   GoodsReceipt[]
+  purchaseReturns PurchaseReturn[]
+  inspections     Inspection[]
+  shipments       Shipment[]
+  stocktakes      Stocktake[]
 
   @@map("warehouses")
+}
+
+/// 倉庫の中の置き場(棚番)
+model StorageLocation {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  warehouseId String   @map("warehouse_id") @db.Uuid
+  code        String   @db.VarChar(20)
+  /// 置くものの説明
+  name        String   @default("") @db.VarChar(50)
+  isActive    Boolean  @default(true) @map("is_active")
+  version     Int      @default(1)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  warehouse Warehouse      @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  items     ItemLocation[]
+
+  @@unique([warehouseId, code])
+  /// ItemLocation で、倉庫の一致を保証する複合外部キーの参照先
+  @@unique([id, warehouseId])
+  @@map("storage_locations")
+}
+
+/// 品目を置く場所。倉庫ごとに 1 か所を決める
+model ItemLocation {
+  itemId      String   @map("item_id") @db.Uuid
+  warehouseId String   @map("warehouse_id") @db.Uuid
+  locationId  String   @map("location_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  item     Item            @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  location StorageLocation @relation(fields: [locationId, warehouseId], references: [id, warehouseId], onDelete: Restrict)
+
+  @@id([itemId, warehouseId])
+  @@index([locationId])
+  @@map("item_locations")
 }
 
 /// 品目ごとの在庫の合計と評価単価。入出庫では、この行をロックして同時更新を防ぐ
@@ -1350,11 +1557,55 @@ model StockBalance {
   @@map("stock_balances")
 }
 
+/// 製品と半製品のロット。完成した製造指示ごとに 1 つ作り、出荷や返品まで同じ番号で追える。材料では使わない
+model Lot {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  number            String   @unique @db.VarChar(20)
+  itemId            String   @map("item_id") @db.Uuid
+  /// 製造日。製造指示のないロットでは、在庫に加えた日
+  producedOn        DateTime @map("produced_on") @db.Date
+  /// 繰越や在庫調整で加えたロットでは NULL
+  productionOrderId String?  @unique @map("production_order_id") @db.Uuid
+  notes             String   @default("") @db.VarChar(200)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  item            Item             @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  productionOrder ProductionOrder? @relation(fields: [productionOrderId], references: [id], onDelete: Restrict)
+  balances        LotBalance[]
+  movements       StockMovement[]
+  stocktakeLines  StocktakeLine[]
+
+  /// 入出庫などで、品目の一致を保証する複合外部キーの参照先
+  @@unique([id, itemId])
+  @@index([itemId, producedOn])
+  @@index([producedOn])
+  @@map("lots")
+}
+
+/// ロットの、倉庫ごとの在庫数
+model LotBalance {
+  lotId       String   @map("lot_id") @db.Uuid
+  warehouseId String   @map("warehouse_id") @db.Uuid
+  quantity    Decimal  @default(0) @db.Decimal(14, 3)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  lot       Lot       @relation(fields: [lotId], references: [id], onDelete: Restrict)
+  warehouse Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+
+  @@id([lotId, warehouseId])
+  @@index([warehouseId])
+  @@map("lot_balances")
+}
+
 enum StockMovementType {
   /// 運用開始時の在庫
   OPENING
   /// 仕入
   RECEIPT
+  /// 仕入先への返品
+  PURCHASE_RETURN
   /// 製造への出庫
   ISSUE
   /// 製造からの戻し
@@ -1375,47 +1626,54 @@ enum StockMovementType {
 
 /// 入出庫の台帳。登録後の変更と削除は DB のトリガーで拒否し、誤りは反対の行で取り消す
 model StockMovement {
-  id                 String            @id @default(uuid(7)) @db.Uuid
-  type               StockMovementType
-  itemId             String            @map("item_id") @db.Uuid
-  warehouseId        String            @map("warehouse_id") @db.Uuid
+  id                   String            @id @default(uuid(7)) @db.Uuid
+  type                 StockMovementType
+  itemId               String            @map("item_id") @db.Uuid
+  /// 製品では必須、材料では NULL(トリガーで確認)
+  lotId                String?           @map("lot_id") @db.Uuid
+  warehouseId          String            @map("warehouse_id") @db.Uuid
   /// 業務上の日付
-  movedOn            DateTime          @map("moved_on") @db.Date
+  movedOn              DateTime          @map("moved_on") @db.Date
   /// 入庫は正、出庫は負
-  quantity           Decimal           @db.Decimal(14, 3)
-  unitCost           Decimal           @map("unit_cost") @db.Decimal(14, 4)
-  amount             Decimal           @db.Decimal(16, 2)
+  quantity             Decimal           @db.Decimal(14, 3)
+  unitCost             Decimal           @map("unit_cost") @db.Decimal(14, 4)
+  amount               Decimal           @db.Decimal(16, 2)
   /// この行を記録したあとの、倉庫の在庫数
-  balanceAfter       Decimal           @map("balance_after") @db.Decimal(14, 3)
-  reason             String            @default("") @db.VarChar(200)
-  goodsReceiptLineId String?           @map("goods_receipt_line_id") @db.Uuid
-  productionOrderId  String?           @map("production_order_id") @db.Uuid
-  inspectionId       String?           @map("inspection_id") @db.Uuid
-  shipmentLineId     String?           @map("shipment_line_id") @db.Uuid
+  balanceAfter         Decimal           @map("balance_after") @db.Decimal(14, 3)
+  reason               String            @default("") @db.VarChar(200)
+  goodsReceiptLineId   String?           @map("goods_receipt_line_id") @db.Uuid
+  purchaseReturnLineId String?           @map("purchase_return_line_id") @db.Uuid
+  productionOrderId    String?           @map("production_order_id") @db.Uuid
+  inspectionId         String?           @map("inspection_id") @db.Uuid
+  shipmentLineId       String?           @map("shipment_line_id") @db.Uuid
   /// 返品を在庫に戻した場合
-  saleLineId         String?           @map("sale_line_id") @db.Uuid
-  stocktakeLineId    String?           @unique @map("stocktake_line_id") @db.Uuid
+  saleLineId           String?           @map("sale_line_id") @db.Uuid
+  stocktakeLineId      String?           @unique @map("stocktake_line_id") @db.Uuid
   /// 取り消す対象の行。1 つの行は 1 回だけ取り消せる
-  reversesId         String?           @unique @map("reverses_id") @db.Uuid
-  createdById        String?           @map("created_by_id") @db.Uuid
-  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  reversesId           String?           @unique @map("reverses_id") @db.Uuid
+  createdById          String?           @map("created_by_id") @db.Uuid
+  createdAt            DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  item             Item              @relation(fields: [itemId], references: [id], onDelete: Restrict)
-  warehouse        Warehouse         @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
-  goodsReceiptLine GoodsReceiptLine? @relation(fields: [goodsReceiptLineId], references: [id], onDelete: Restrict)
-  productionOrder  ProductionOrder?  @relation(fields: [productionOrderId], references: [id], onDelete: Restrict)
-  inspection       Inspection?       @relation(fields: [inspectionId], references: [id], onDelete: Restrict)
-  shipmentLine     ShipmentLine?     @relation(fields: [shipmentLineId], references: [id], onDelete: Restrict)
-  saleLine         SaleLine?         @relation(fields: [saleLineId], references: [id], onDelete: Restrict)
-  stocktakeLine    StocktakeLine?    @relation(fields: [stocktakeLineId], references: [id], onDelete: Restrict)
-  reverses         StockMovement?    @relation("StockMovementReversal", fields: [reversesId], references: [id], onDelete: Restrict)
-  reversedBy       StockMovement?    @relation("StockMovementReversal")
-  createdBy        User?             @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  item               Item                @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  lot                Lot?                @relation(fields: [lotId, itemId], references: [id, itemId], onDelete: Restrict, map: "stock_movements_lot_id_fkey")
+  warehouse          Warehouse           @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  goodsReceiptLine   GoodsReceiptLine?   @relation(fields: [goodsReceiptLineId], references: [id], onDelete: Restrict)
+  purchaseReturnLine PurchaseReturnLine? @relation(fields: [purchaseReturnLineId], references: [id], onDelete: Restrict)
+  productionOrder    ProductionOrder?    @relation(fields: [productionOrderId], references: [id], onDelete: Restrict)
+  inspection         Inspection?         @relation(fields: [inspectionId], references: [id], onDelete: Restrict)
+  shipmentLine       ShipmentLine?       @relation(fields: [shipmentLineId], references: [id], onDelete: Restrict)
+  saleLine           SaleLine?           @relation(fields: [saleLineId], references: [id], onDelete: Restrict)
+  stocktakeLine      StocktakeLine?      @relation(fields: [stocktakeLineId], references: [id], onDelete: Restrict)
+  reverses           StockMovement?      @relation("StockMovementReversal", fields: [reversesId], references: [id], onDelete: Restrict)
+  reversedBy         StockMovement?      @relation("StockMovementReversal")
+  createdBy          User?               @relation(fields: [createdById], references: [id], onDelete: Restrict)
 
   @@index([itemId, movedOn(sort: Desc), id(sort: Desc)])
   @@index([movedOn(sort: Desc), id(sort: Desc)])
   @@index([productionOrderId])
   @@index([goodsReceiptLineId])
+  @@index([purchaseReturnLineId])
+  @@index([lotId])
   @@index([inspectionId])
   @@index([shipmentLineId])
   @@index([saleLineId])
@@ -2004,10 +2262,14 @@ model StocktakeLine {
   id              String    @id @default(uuid(7)) @db.Uuid
   stocktakeId     String    @map("stocktake_id") @db.Uuid
   itemId          String    @map("item_id") @db.Uuid
+  /// 製品はロットごとに数える。材料と、帳簿にないロットの製品では NULL
+  lotId           String?   @map("lot_id") @db.Uuid
   /// 実棚数を入力した時点の、帳簿の在庫数。未入力の間は、一覧に加えた時点の数
   bookQuantity    Decimal   @map("book_quantity") @db.Decimal(14, 3)
   /// 未入力は NULL
   countedQuantity Decimal?  @map("counted_quantity") @db.Decimal(14, 3)
+  /// 確定したときの評価単価。確定する前は NULL で、現在の評価単価による見込みを表示する
+  unitCost        Decimal?  @map("unit_cost") @db.Decimal(14, 4)
   /// 差異の理由
   reason          String    @default("") @db.VarChar(200)
   countedById     String?   @map("counted_by_id") @db.Uuid
@@ -2017,11 +2279,14 @@ model StocktakeLine {
 
   stocktake Stocktake      @relation(fields: [stocktakeId], references: [id], onDelete: Restrict)
   item      Item           @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  lot       Lot?           @relation(fields: [lotId, itemId], references: [id, itemId], onDelete: Restrict, map: "stocktake_lines_lot_id_fkey")
   countedBy User?          @relation(fields: [countedById], references: [id], onDelete: Restrict)
   movement  StockMovement?
 
-  @@unique([stocktakeId, itemId])
+  /// ロットのない行は、品目ごとに 1 つ(部分的な一意索引をマイグレーションで作る)
+  @@unique([stocktakeId, itemId, lotId])
   @@index([itemId])
+  @@index([lotId])
   @@map("stocktake_lines")
 }
 

@@ -13,7 +13,7 @@ export default async function SettingsPage() {
     <>
       <PageHeader
         title="自社情報"
-        description="帳票に印字する自社の情報と、勤怠の計算に使う所定の勤務時間です。"
+        description="帳票に印字する自社の情報と、勤怠の計算や仕入先の評価に使う基準です。"
         trail={[{ label: "システム管理" }]}
       />
       <CompanySettingForm setting={setting} canEdit={user.permissions.has("settings.edit")} />

@@ -21,7 +21,7 @@ export default async function PurchasingReportPage({ searchParams }: PageProps<"
   const onTime = percentOf(count("onTime"), count("lines"));
 
   return (
-    <ReportPage report="purchasing" context={context} description="入荷した材料と外注の金額、仕入先の納期の状況を確認します。金額は税抜です。">
+    <ReportPage report="purchasing" context={context} description="入荷した材料と外注の金額、仕入先の納期の状況を確認します。金額は税抜で、返品した分を引いています。">
       <StatTiles
         stats={[
           {
@@ -38,7 +38,7 @@ export default async function PurchasingReportPage({ searchParams }: PageProps<"
         ]}
       />
       <div className="mb-5">
-        <SectionCard title="月別の仕入高" description="入荷日の月で集計">
+        <SectionCard title="月別の仕入高" description="入荷した月で集計し、仕入先への返品は返品した月から引く">
           <ColumnChart
             title="月別の仕入高"
             unit="円"

@@ -55,15 +55,23 @@ erDiagram
   production_order_operations ||--o{ purchase_order_lines : "外注"
   production_order_operations ||--o{ inspections : "工程内検査"
   production_orders ||--o{ inspections : "最終検査"
+  purchase_requests ||--|{ purchase_request_lines : "明細"
+  purchase_request_lines ||--o{ purchase_order_lines : "発注した分"
   purchase_orders ||--|{ purchase_order_lines : "明細"
   purchase_orders ||--o{ goods_receipts : "入荷"
   goods_receipts ||--|{ goods_receipt_lines : "明細"
   purchase_order_lines ||--o{ goods_receipt_lines : "入荷した分"
+  goods_receipts ||--o{ purchase_returns : "受入後の返品"
+  purchase_returns ||--|{ purchase_return_lines : "明細"
+  goods_receipt_lines ||--o{ purchase_return_lines : "返した分"
+  purchase_return_lines ||--o{ stock_movements : "出庫"
   goods_receipt_lines ||--o{ inspections : "受入検査"
   goods_receipt_lines ||--o{ stock_movements : "入庫"
   production_orders ||--o{ stock_movements : "部材の出庫と完成品の入庫"
   inspections ||--o{ stock_movements : "合格・不合格の反映"
   shipment_lines ||--o{ stock_movements : "出庫"
+  production_orders ||--o| lots : "完成したロット"
+  lots ||--o{ stock_movements : "ロットの入出庫"
 ```
 
 ## テーブル(共通基盤)
@@ -100,7 +108,7 @@ users ─┬─< sessions
 | `items` | 品目。製品と材料に共通するコード、品名、単位、標準原価、安全在庫、日数 |
 | `product_categories`、`material_categories` | 製品と材料の区分。最初の区分は、マイグレーションで登録する |
 | `products` | 製品だけの項目。区分、図番、改訂、得意先、標準販売単価 |
-| `materials` | 材料だけの項目。区分、材質、寸法、標準仕入先、発注単位 |
+| `materials` | 材料だけの項目。区分、材質、寸法、標準仕入先、発注単位、発注点 |
 | `boms` | 部品構成の版。変更するたびに新しい版を作る。使用中の版は、適用開始日(`effective_from`)から決まる |
 | `bom_lines` | 版ごとの部材。製品 1 単位あたりの数量とロス率 |
 | `departments` | 部署 |
@@ -173,23 +181,30 @@ receivable_entries ── invoices または payments
 
 | テーブル | 内容 |
 |---|---|
-| `purchase_orders`、`purchase_order_lines` | 発注と明細。材料の発注では品目、外注では工程を参照する |
+| `purchase_requests`、`purchase_request_lines` | 購買依頼と明細。見込みの単価、希望納期、希望の仕入先。発注したかどうかは、明細を参照する発注から求める |
+| `purchase_orders`、`purchase_order_lines` | 発注と明細。材料の発注では品目、外注では工程、購買依頼から作った発注では元の明細を参照する |
 | `goods_receipts`、`goods_receipt_lines` | 入荷と明細。納品数、返品数、受け入れた数 |
+| `purchase_returns`、`purchase_return_lines` | 受け入れたあとの、仕入先への返品。代替品を受け取るかどうかと、入荷したときの単価 |
 | `warehouses` | 倉庫 |
-| `stock_movements` | 入出庫の台帳 |
+| `storage_locations`、`item_locations` | 倉庫の中の棚番と、倉庫ごとに決めた品目の置き場 |
+| `lots` | 製品と半製品のロット。製造日と、完成した製造指示 |
+| `stock_movements` | 入出庫の台帳。製品の行はロットを参照する |
 | `stock_balances` | 品目と倉庫ごとの在庫数 |
+| `lot_balances` | ロットと倉庫ごとの在庫数 |
 | `item_stocks` | 品目ごとの在庫の合計と移動平均単価。入出庫のときにこの行をロックする |
-| `stocktakes`、`stocktake_lines` | 棚卸と品目ごとの実棚数。実棚数を入力した時点の帳簿の数も残す。差異は `stock_movements` から参照する |
+| `stocktakes`、`stocktake_lines` | 棚卸と、品目(製品はロット)ごとの実棚数。実棚数を入力した時点の帳簿の数と、確定したときの評価単価も残す。差異は `stock_movements` から参照する |
 
 ```
 sales_order_lines ──< production_orders ─┬─< production_order_materials >── items
                                          └─< production_order_operations >── processes
                                                      └──< purchase_order_lines(外注)
+purchase_requests ──< purchase_request_lines ──< purchase_order_lines
 suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_receipt_lines >── goods_receipts
-                                                                  └──< stock_movements >── warehouses
+                                                                  ├──< purchase_return_lines >── purchase_returns
+                                                                  └──< stock_movements >── warehouses ──< storage_locations
 ```
 
-`stock_balances` と `item_stocks` は、台帳の合計と常に一致します。トランザクションを確定するときに DB のトリガーが確認し、入出庫を記録せずに在庫数だけを変えた場合は、すべてを取り消します。
+`stock_balances`、`lot_balances`、`item_stocks` は、台帳の合計と常に一致します。トランザクションを確定するときに DB のトリガーが確認し、入出庫を記録せずに在庫数だけを変えた場合は、すべてを取り消します。
 
 ## テーブル(勤怠)
 
@@ -232,6 +247,19 @@ suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_rec
 | Notifications、AuditLogs | `notifications`、`audit_logs` |
 | SystemSettings | `company_settings` |
 
+購買と在庫の要件で加わった項目は、次のテーブルと計算で実現しています。
+
+| 要件 | 実現の方法 |
+|---|---|
+| Purchase Requests | `purchase_requests`、`purchase_request_lines` |
+| Purchase History | `goods_receipt_lines` と `purchase_return_lines` から毎回集計する |
+| Supplier Performance | 入荷、検査、返品から毎回計算する。目標は `company_settings` |
+| Rejected quantities | `goods_receipt_lines.rejected_quantity`、受入検査の不合格、`purchase_return_lines` |
+| Storage location | `storage_locations`、`item_locations` |
+| Reserved stock、Available stock | 製造指示と受注から毎回計算する |
+| Average purchase price | `item_stocks` の移動平均単価 |
+| Production date、Lot number | `lots` |
+
 論理削除は、状態を表す列で行います。マスタは `is_active`、社員は `retirement_date`、伝票は状態か `cancelled_at` です。
 
 ## Prisma スキーマ外の制約
@@ -241,7 +269,7 @@ suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_rec
 | 対象 | 内容 |
 |---|---|
 | `users.email` | 小文字のみ。大文字・小文字違いの重複登録を防ぐ |
-| `company_settings` | 1 行のみ。期首月は 1〜12、登録番号は「T + 13 桁」、終業時刻は始業時刻より後 |
+| `company_settings` | 1 行のみ。期首月は 1〜12、登録番号は「T + 13 桁」、終業時刻は始業時刻より後、仕入先の評価の目標は 0〜100 |
 | `audit_logs` | 更新と削除をトリガーで拒否する |
 | `customers`、`suppliers` | 締日と支払日は 1〜28 か 31、登録番号は「T + 13 桁」、与信限度額は 0 以上 |
 | `items`、`products`、`materials` | 単価、原価、在庫数、日数は 0 以上、発注単位は 0 より大きい。`products` は製品、`materials` は材料の品目だけ |
@@ -258,6 +286,8 @@ suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_rec
 | `inspections` | 種類と対象の組み合わせが正しい。取消以外の最終検査は製造指示ごとに 1 件まで(部分一意索引) |
 | `purchase_order_lines` | 数量は 0 より大きい、入荷済数は 0 以上で発注数を超えない |
 | `goods_receipt_lines` | 受け入れた数は、納品数から返品数を引いた数と等しい |
+| `purchase_request_lines`、`purchase_return_lines` | 数量は 0 より大きい、単価は 0 以上 |
+| `item_locations` | 棚番の倉庫と、置き場を決めた倉庫が一致する(複合外部キー) |
 | `shipments`、`shipment_lines` | 検収日は検収基準の出荷だけ。数量は 0 より大きい |
 | `sales`、`sale_lines` | 売上は 0 以上、返品と値引は 0 以下(取消は反対)。返品と値引には元の売上が必要。更新と削除をトリガーで拒否する |
 | `invoices` | 入金済の金額は 0 以上で、請求額を超えない。取消以外の締めの請求は、得意先と締日ごとに 1 件まで(部分一意索引)。都度請求は、請求日と締日が同じで、前回までの未入金を持たない。入金済の金額と取消の情報のほかは変更できず、削除もできない(トリガー) |
@@ -267,8 +297,9 @@ suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_rec
 | `payments`、`payment_allocations` | 入金額と消込額は 0 より大きい。消込の合計は、入金額と振込手数料の合計を超えない |
 | `receivable_entries` | 種類に応じて請求か入金を参照する。更新と削除をトリガーで拒否する |
 | `stock_balances`、`item_stocks` | 在庫数は 0 以上。確定するときに、`stock_movements` の合計と一致することを確認する(遅延制約トリガー) |
-| `stock_movements` | 数量は 0 以外。更新と削除をトリガーで拒否する |
-| `stocktakes`、`stocktake_lines` | 進行中の棚卸は倉庫ごとに 1 件まで(部分一意索引)。帳簿の数と実棚数は 0 以上 |
+| `lot_balances` | 在庫数は 0 以上。確定するときに、ロットごとの `stock_movements` の合計と一致することを確認する(遅延制約トリガー) |
+| `stock_movements` | 数量は 0 以外。製品にはロットが必要で、材料には付けられない(トリガー)。更新と削除をトリガーで拒否する |
+| `stocktakes`、`stocktake_lines` | 進行中の棚卸は倉庫ごとに 1 件まで、ロットのない行は品目ごとに 1 行まで(部分一意索引)。帳簿の数と実棚数は 0 以上 |
 | `attendance_records` | 休暇と欠勤には時刻がなく、出勤には出勤時刻が必要。退勤は出勤以降で 24 時間以内。休憩は 0〜480 分 |
 | `attendance_months` | 月は、その月の初日で保存する |
 | `leave_requests` | 終了日は開始日以降、日数は 0 より大きい。半日の休暇は 1 日だけで 0.5 日 |

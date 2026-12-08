@@ -46,6 +46,6 @@ describe("権限の解決", () => {
 
   it("権限のないグループはメニューに表示しない", () => {
     const groups = visibleNavigation(new Set(["inventory.view"]));
-    expect(groups.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([["在庫管理", ["在庫照会"]]]);
+    expect(groups.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([["在庫管理", ["在庫の概況", "在庫照会"]]]);
   });
 });

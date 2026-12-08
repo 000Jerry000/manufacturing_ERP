@@ -16,6 +16,7 @@ type DocumentPdfOptions<Row> = {
   render: (
     row: Row,
     request: Request,
+    permissions: ReadonlySet<Permission>,
   ) => Promise<{ title: string; document: Parameters<typeof pdfResponse>[1] }>;
 };
 
@@ -30,7 +31,7 @@ export function documentPdfRoute<Row extends { id: string; number: string }>(
     const id = z.uuid().safeParse(params.id);
     const row = id.success ? await options.find(id.data) : null;
     if (!row) return new Response("伝票が見つかりません", { status: 404 });
-    const { title, document } = await options.render(row, request);
+    const { title, document } = await options.render(row, request, context.actor.permissions);
     const response = await pdfResponse(`${title}_${row.number}`, document);
     await writeAudit(db, context, {
       action: "EXPORT",

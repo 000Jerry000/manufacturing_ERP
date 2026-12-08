@@ -34,7 +34,15 @@ export const shipmentInclude = {
   cancelledBy: { select: { name: true } },
   lines: {
     orderBy: { lineNumber: "asc" },
-    include: { salesOrderLine: { include: { item: { select: { id: true, code: true } } } } },
+    include: {
+      salesOrderLine: { include: { item: { select: { id: true, code: true } } } },
+      // 出荷したロット。取り消しの行は含めない
+      stockMovements: {
+        where: { reversesId: null },
+        select: { quantity: true, lot: { select: { id: true, number: true } } },
+        orderBy: { id: "asc" },
+      },
+    },
   },
   sales: { orderBy: { id: "asc" }, include: { reversedBy: { select: { id: true } } } },
 } satisfies Prisma.ShipmentInclude;

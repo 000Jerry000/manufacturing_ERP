@@ -5,11 +5,13 @@ import { TableCard } from "@/components/common/data-table";
 import { PageHeader } from "@/components/common/page-header";
 import { Quantity } from "@/components/common/quantity";
 import { Button } from "@/components/ui/button";
-import { loadCalendar } from "@/features/calendar/service";
-import { getPositions, roundUpToLot } from "@/features/inventory/positions";
+import { getPositions } from "@/features/inventory/positions";
+import { canViewMaterialCost } from "@/features/items/access";
 import { PlanNav } from "@/features/production/plan-nav";
-import { ShortageForm } from "@/features/purchase-orders/shortage-form";
-import { businessToday, formatDate, toIsoDate } from "@/lib/format";
+import { getSuggestions } from "@/features/replenishment/queries";
+import { SuggestionForm } from "@/features/replenishment/suggestion-form";
+import { toSuggestionRow } from "@/features/replenishment/suggestion-rows";
+import { businessToday, formatDate } from "@/lib/format";
 import { requirePermission } from "@/server/auth/session";
 import { db } from "@/server/db";
 
@@ -17,44 +19,26 @@ export const metadata: Metadata = { title: "材料と半製品の所要" };
 
 export default async function RequirementsPage() {
   const { permissions } = await requirePermission("productionPlans.view");
-  const short = (await getPositions(db)).filter((row) => row.shortage.gt(0));
-  const products = short.filter((row) => row.type === "PRODUCT");
-  const shortMaterials = short.filter((row) => row.type === "MATERIAL");
-  const materials = await db.material.findMany({
-    where: { itemId: { in: shortMaterials.map((row) => row.itemId) } },
-    include: { defaultSupplier: true },
-  });
-  const calendar = await loadCalendar(db);
-  const today = businessToday();
-
-  const rows = shortMaterials.map((row) => {
-    const material = materials.find((item) => item.itemId === row.itemId)!;
-    return {
-      itemId: row.itemId,
-      code: row.code,
-      name: row.name,
-      unit: row.unit,
-      supplier: material.defaultSupplier?.isActive ? material.defaultSupplier.name : null,
-      onHand: row.onHand.toString(),
-      demand: row.allocated.add(row.planned).toString(),
-      onOrder: row.onOrder.toString(),
-      safetyStock: row.safetyStock.toString(),
-      shortage: row.shortage.toString(),
-      suggested: roundUpToLot(row.shortage, material.orderLot).toString(),
-      needDate: row.needDate ? formatDate(row.needDate) : "",
-      isLate: !!row.needDate && calendar.shift(today, row.leadTimeDays) > toIsoDate(row.needDate),
-    };
-  });
+  const showPrice = canViewMaterialCost(permissions);
+  const products = (await getPositions(db, { type: "PRODUCT" })).filter((row) => row.shortage.gt(0));
+  // 発注点を下回っただけのものは、購買の「手配の提案」で扱う
+  const materials = (await getSuggestions(db, { today: businessToday() })).filter((row) => row.position.shortage.gt(0));
 
   return (
     <>
       <PageHeader
         title="生産計画"
-        description="生産計画と製造指示に必要な材料と半製品のうち、在庫と発注残では足りないものです。"
+        description="生産計画と製造指示に必要な材料と半製品のうち、在庫と入荷の予定では足りないものです。"
         trail={[{ label: "生産管理" }]}
       />
       <PlanNav current="/production-plans/requirements" />
-      <ShortageForm rows={rows} canOrder={permissions.has("purchaseOrders.edit")} />
+      <SuggestionForm
+        title="不足する材料"
+        rows={materials.map((row) => toSuggestionRow(row, showPrice))}
+        empty="不足する材料はありません。"
+        canRequest={permissions.has("purchaseRequests.edit")}
+        canOrder={permissions.has("purchaseOrders.edit")}
+      />
       <TableCard
         className="mt-5"
         title={`不足する製品と半製品(${products.length}件)`}

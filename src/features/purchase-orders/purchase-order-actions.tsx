@@ -13,7 +13,7 @@ import {
   requestPurchaseOrderApprovalAction,
   withdrawPurchaseOrderAction,
 } from "@/features/purchase-orders/actions";
-import type { PurchaseOrderDetail } from "@/features/purchase-orders/queries";
+import { type PurchaseOrderDetail, hasReceived } from "@/features/purchase-orders/queries";
 import type { CurrentUser } from "@/server/auth/session";
 
 export function PurchaseOrderActions({ order, user }: { order: PurchaseOrderDetail; user: CurrentUser }) {
@@ -22,7 +22,7 @@ export function PurchaseOrderActions({ order, user }: { order: PurchaseOrderDeta
   const canEdit = user.permissions.has("purchaseOrders.edit");
   const canApprove =
     user.permissions.has("purchaseOrders.approve") && (user.isAdmin || order.requestedById !== user.id);
-  const hasReceived = order.lines.some((line) => !line.receivedQuantity.isZero());
+  const isReceived = hasReceived(order);
 
   return (
     <>
@@ -61,7 +61,7 @@ export function PurchaseOrderActions({ order, user }: { order: PurchaseOrderDeta
           </ActionButton>
         </>
       )}
-      {["PENDING", "ORDERED"].includes(status) && canEdit && !hasReceived && (
+      {["PENDING", "ORDERED"].includes(status) && canEdit && !isReceived && (
         <ActionButton
           action={cancelPurchaseOrderAction}
           input={target}
@@ -114,7 +114,7 @@ export function PurchaseOrderActions({ order, user }: { order: PurchaseOrderDeta
           </ActionButton>
         </>
       )}
-      {status === "ORDERED" && canEdit && hasReceived && (
+      {status === "ORDERED" && canEdit && isReceived && (
         <ActionButton
           action={closePurchaseOrderAction}
           input={target}

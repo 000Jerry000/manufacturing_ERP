@@ -21,12 +21,17 @@ export function WarehouseForm({ editing, defaultValues }: WarehouseFormProps) {
   const { control } = form;
 
   const onSubmit = form.handleSubmit(async (values) => {
-    const result = editing
-      ? await updateWarehouseAction({ ...editing, values })
-      : await createWarehouseAction(values);
+    if (editing) {
+      const result = await updateWarehouseAction({ ...editing, values });
+      if (!result.ok) return applyActionErrors(form, result);
+      toast.success("倉庫の登録内容を変更しました");
+      router.push(`/inventory/warehouses/${editing.id}`);
+      return;
+    }
+    const result = await createWarehouseAction(values);
     if (!result.ok) return applyActionErrors(form, result);
-    toast.success(editing ? "倉庫の登録内容を変更しました" : "倉庫を登録しました");
-    router.push("/inventory/warehouses");
+    toast.success("倉庫を登録しました。続けて、棚番を登録できます。");
+    router.push(`/inventory/warehouses/${result.data.id}`);
   });
 
   return (
@@ -34,7 +39,7 @@ export function WarehouseForm({ editing, defaultValues }: WarehouseFormProps) {
       onSubmit={onSubmit}
       isSubmitting={form.formState.isSubmitting}
       submitLabel={editing ? "変更を保存" : "登録する"}
-      cancelHref="/inventory/warehouses"
+      cancelHref={editing ? `/inventory/warehouses/${editing.id}` : "/inventory/warehouses"}
     >
       <FormSection title="倉庫の内容">
         <TextField

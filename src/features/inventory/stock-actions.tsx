@@ -1,6 +1,7 @@
 import { ArrowLeftRight, SlidersHorizontal } from "lucide-react";
-import { ActionButton } from "@/components/common/action-button";
+import { ActionButton, type ActionField } from "@/components/common/action-button";
 import { adjustStockAction, transferStockAction } from "@/features/inventory/actions";
+import { NOT_SELECTED } from "@/lib/fields";
 
 type StockActionsProps = {
   itemId: string;
@@ -8,10 +9,25 @@ type StockActionsProps = {
   /** 在庫のある倉庫。先頭を初期値にする */
   stocked: { value: string; label: string }[];
   warehouses: { value: string; label: string }[];
+  /** 在庫のあるロット。ロットで管理しない材料では null */
+  lots: { value: string; label: string }[] | null;
   today: string;
 };
 
-export function StockActions({ itemId, unit, stocked, warehouses, today }: StockActionsProps) {
+const lotField = (lots: StockActionsProps["lots"], automatic: string): ActionField[] =>
+  lots
+    ? [
+        {
+          name: "lotId",
+          label: "ロット",
+          type: "select",
+          defaultValue: NOT_SELECTED,
+          options: [{ value: NOT_SELECTED, label: automatic }, ...lots],
+        },
+      ]
+    : [];
+
+export function StockActions({ itemId, unit, stocked, warehouses, lots, today }: StockActionsProps) {
   const from = stocked[0]?.value;
   const other = warehouses.find((row) => row.value !== from)?.value;
   return (
@@ -41,6 +57,7 @@ export function StockActions({ itemId, unit, stocked, warehouses, today }: Stock
                 options: warehouses,
                 defaultValue: other,
               },
+              ...lotField(lots, "自動(製造日の古い順)"),
               { name: "quantity", label: "数量", type: "decimal", required: true, suffix: unit },
               { name: "movedOn", label: "日付", type: "date", required: true, defaultValue: today },
               { name: "reason", label: "理由", required: true },
@@ -79,6 +96,7 @@ export function StockActions({ itemId, unit, stocked, warehouses, today }: Stock
               options: warehouses,
               defaultValue: from ?? warehouses[0]?.value,
             },
+            ...lotField(lots, "自動(減らすときは古い順、増やすときは新しいロット)"),
             { name: "quantity", label: "数量", type: "decimal", required: true, suffix: unit },
             { name: "movedOn", label: "日付", type: "date", required: true, defaultValue: today },
             { name: "reason", label: "理由", required: true },

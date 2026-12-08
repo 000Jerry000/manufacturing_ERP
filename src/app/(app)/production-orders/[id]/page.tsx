@@ -143,6 +143,14 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
             ["製造数", `${formatDecimal(order.quantity)}${item.unit}`],
             ["完成数", `${formatDecimal(order.completedQuantity)}${item.unit}`],
             [
+              "完成品のロット",
+              order.lot && (
+                <RelatedLink href={`/inventory/lots/${order.lot.id}`} allowed={permissions.has("inventory.view")}>
+                  {order.lot.number}
+                </RelatedLink>
+              ),
+            ],
+            [
               "受注",
               salesOrderLine ? (
                 <RelatedLink

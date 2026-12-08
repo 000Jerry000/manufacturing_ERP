@@ -6,7 +6,6 @@ import {
   enumOf,
   optionalId,
   optionalText,
-  positiveDecimal,
   requiredDate,
   requiredId,
   versionedInput,
@@ -20,6 +19,16 @@ export const PURCHASE_ORDER_STATUS: Record<PurchaseOrderStatus, { label: string;
   COMPLETED: { label: "入荷完了", tone: "success" },
   CANCELLED: { label: "取消", tone: "danger" },
 };
+
+/** 発注済のうち、一部だけ届いたもの。保存する状態は変えず、入荷済の数から判断する */
+export const PARTIALLY_RECEIVED = { label: "一部入荷", tone: "info" } as const;
+
+type OrderProgress = { status: PurchaseOrderStatus; lines: { receivedQuantity: { isZero(): boolean } }[] };
+
+export const purchaseOrderProgress = ({ status, lines }: OrderProgress): { label: string; tone: StatusTone } =>
+  status === "ORDERED" && lines.some((line) => !line.receivedQuantity.isZero())
+    ? PARTIALLY_RECEIVED
+    : PURCHASE_ORDER_STATUS[status];
 
 export const PURCHASE_ORDER_TYPE_LABELS: Record<PurchaseOrderType, string> = {
   MATERIAL: "材料・部品",
@@ -35,6 +44,8 @@ const line = z
     itemId: optionalId,
     /** 外注加工の場合の、対象の工程 */
     operationId: optionalId.default(null),
+    /** 購買依頼から作った場合の、元の明細 */
+    requestLineId: optionalId.default(null),
     dueDate: requiredDate("納期"),
   })
   .superRefine((value, context) => {
@@ -67,19 +78,6 @@ export const purchaseOrderSchema = z
 
 export const updatePurchaseOrderSchema = versionedInput(purchaseOrderSchema);
 
-/** 所要量の画面から、不足している材料をまとめて発注する */
-export const orderShortagesSchema = z.object({
-  lines: z
-    .array(
-      z.object({
-        itemId: z.uuid(),
-        quantity: positiveDecimal({ label: "発注数", integerDigits: 11, scale: 3 }),
-      }),
-    )
-    .min(1, "発注する材料を選択してください")
-    .max(200),
-});
-
 export const orderOperationSchema = z.object({ operationId: z.uuid() });
 
 export type PurchaseOrderFormValues = z.input<typeof purchaseOrderSchema>;
@@ -89,7 +87,11 @@ const statuses = Object.keys(PURCHASE_ORDER_STATUS) as PurchaseOrderStatus[];
 
 export const purchaseOrderListSchema = z.object({
   q: listParams.text,
-  status: listParams.choice(["ALL", "LATE", ...statuses] as ["ALL", "LATE", ...PurchaseOrderStatus[]], "ALL"),
+  supplier: listParams.id,
+  status: listParams.choice(
+    ["ALL", "LATE", "PARTIAL", ...statuses] as ["ALL", "LATE", "PARTIAL", ...PurchaseOrderStatus[]],
+    "ALL",
+  ),
   type: listParams.choice(["ALL", "MATERIAL", "SUBCONTRACT"], "ALL"),
   dueFrom: listParams.date,
   dueTo: listParams.date,

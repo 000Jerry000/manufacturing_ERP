@@ -135,6 +135,17 @@ export default async function ProductionCompletionsPage({ searchParams }: PagePr
           sortKey: "completedAt",
           value: (row) => row.completedAt && formatDateTime(row.completedAt),
         },
+        !isWaiting && {
+          label: "ロット番号",
+          value: (row) =>
+            row.lot ? (
+              <RelatedLink href={`/inventory/lots/${row.lot.id}`} allowed={permissions.has("inventory.view")}>
+                {row.lot.number}
+              </RelatedLink>
+            ) : (
+              "–"
+            ),
+        },
         !isWaiting && { label: "入庫先", value: (row) => row.inspection?.warehouse?.name ?? "–" },
         !isWaiting &&
           canViewProductCost(permissions) && {

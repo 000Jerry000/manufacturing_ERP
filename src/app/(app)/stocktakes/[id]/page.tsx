@@ -5,14 +5,22 @@ import { ExportButtons } from "@/components/common/export-buttons";
 import { Notice } from "@/components/common/notice";
 import { PageHeader } from "@/components/common/page-header";
 import { Quantity } from "@/components/common/quantity";
+import { DocumentHistory } from "@/features/audit-logs/document-history";
 import { SignedQuantity } from "@/features/inventory/movement-cells";
-import { canViewStockCost } from "@/features/items/access";
+import { canViewAllStockCost } from "@/features/items/access";
+import { locationCodeOf } from "@/features/locations/queries";
 import { CountForm } from "@/features/stocktakes/count-form";
-import { differenceAmount, differenceOf, getStocktake, progressOf } from "@/features/stocktakes/queries";
+import {
+  differenceAmount,
+  differenceOf,
+  getStocktake,
+  inLocationOrder,
+  summarizeStocktake,
+} from "@/features/stocktakes/queries";
 import { StocktakeActions } from "@/features/stocktakes/stocktake-actions";
 import { StocktakeStatusBadge } from "@/features/stocktakes/stocktake-status";
 import { formatDate, formatDateTime, formatYen } from "@/lib/format";
-import { sum } from "@/lib/money";
+import { formatPercent } from "@/lib/money";
 import { findByRouteId } from "@/lib/route-params";
 import { requirePermission } from "@/server/auth/session";
 
@@ -22,8 +30,9 @@ export default async function StocktakeDetailPage({ params }: PageProps<"/stockt
   const user = await requirePermission("stocktakes.view");
   const stocktake = await findByRouteId(params, getStocktake);
   const { status } = stocktake;
-  const progress = progressOf(stocktake.lines);
-  const showCost = canViewStockCost(user.permissions, "MATERIAL") && canViewStockCost(user.permissions, "PRODUCT");
+  const summary = summarizeStocktake(stocktake.lines);
+  const lines = inLocationOrder(stocktake);
+  const showCost = canViewAllStockCost(user.permissions);
   const isCounting = status === "COUNTING" && user.permissions.has("stocktakes.edit");
 
   return (
@@ -57,10 +66,18 @@ export default async function StocktakeDetailPage({ params }: PageProps<"/stockt
         <DetailCard
           title="結果"
           items={[
-            ["入力済", `${progress.counted}件 / ${progress.total}件`],
-            ["差異のある品目", `${progress.different}件`],
+            ["入力済", `${summary.counted}件 / ${summary.total}件`],
+            ["差異のある行", `${summary.different}件`],
+            ["一致率", formatPercent(summary.accuracy)],
             ...(showCost
-              ? ([["差異の金額", formatYen(sum(stocktake.lines.map(differenceAmount)))]] as const)
+              ? ([
+                  ["帳簿の金額", formatYen(summary.book)],
+                  ["実棚の金額", formatYen(summary.actual)],
+                  [
+                    "差異の金額",
+                    `${formatYen(summary.difference)}(増 ${formatYen(summary.surplus)} / 減 ${formatYen(summary.loss)})`,
+                  ],
+                ] as const)
               : []),
             ["申請者", stocktake.requestedBy?.name],
             [
@@ -73,17 +90,19 @@ export default async function StocktakeDetailPage({ params }: PageProps<"/stockt
       </div>
       {isCounting ? (
         <CountForm
-          rows={stocktake.lines.map((line) => ({
+          rows={lines.map((line) => ({
             id: line.id,
             code: line.item.code,
             name: line.item.name,
             unit: line.item.unit,
             book: line.bookQuantity.toString(),
+            lot: line.lot?.number ?? (line.item.type === "PRODUCT" ? "新しいロット" : ""),
+            location: locationCodeOf(line.item, stocktake.warehouseId),
           }))}
           values={{
             id: stocktake.id,
             version: stocktake.version,
-            lines: stocktake.lines.map((line) => ({
+            lines: lines.map((line) => ({
               id: line.id,
               countedQuantity: line.countedQuantity?.toString() ?? "",
               reason: line.reason,
@@ -93,14 +112,15 @@ export default async function StocktakeDetailPage({ params }: PageProps<"/stockt
       ) : (
         <TableCard
           className="mt-5"
-          title={`品目(${progress.total}件)`}
+          title={`品目(${summary.total}件)`}
           // 差異のある品目を先に並べ、承認する人が確認しやすいようにする
-          rows={stocktake.lines.toSorted(
+          rows={lines.toSorted(
             (a, b) => Number(!!differenceOf(a)?.isZero()) - Number(!!differenceOf(b)?.isZero()),
           )}
           rowKey={(line) => line.id}
           empty="品目はありません。"
           columns={[
+            { label: "棚番", value: (line) => locationCodeOf(line.item, stocktake.warehouseId) || "–" },
             {
               label: "品目",
               value: (line) => (
@@ -109,6 +129,17 @@ export default async function StocktakeDetailPage({ params }: PageProps<"/stockt
                   {line.item.name}
                 </RelatedLink>
               ),
+            },
+            {
+              label: "ロット",
+              value: (line) =>
+                line.lot ? (
+                  <RelatedLink href={`/inventory/lots/${line.lot.id}`} allowed={user.permissions.has("inventory.view")}>
+                    {line.lot.number}
+                  </RelatedLink>
+                ) : (
+                  "–"
+                ),
             },
             {
               label: "帳簿数",
@@ -145,6 +176,7 @@ export default async function StocktakeDetailPage({ params }: PageProps<"/stockt
           ]}
         />
       )}
+      <DocumentHistory targets={[{ entityType: "stocktake", ids: [stocktake.id] }]} showChanges />
     </>
   );
 }

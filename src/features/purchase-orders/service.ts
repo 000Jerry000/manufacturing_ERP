@@ -1,10 +1,9 @@
 import "server-only";
 import { loadCalendar } from "@/features/calendar/service";
-import { getPositions } from "@/features/inventory/positions";
 import { materialSpecification } from "@/features/lookup/options";
 import { applyProgress, inputQuantityOf, loadProductionForUpdate } from "@/features/production/progress";
 import { PURCHASE_ORDER_AUDIT_COLUMNS } from "@/features/purchase-orders/columns";
-import { type PurchaseOrderDetail, purchaseOrderInclude } from "@/features/purchase-orders/queries";
+import { type PurchaseOrderDetail, hasReceived, purchaseOrderInclude } from "@/features/purchase-orders/queries";
 import {
   PURCHASE_ORDER_STATUS,
   PURCHASE_TAX_ROUNDING,
@@ -12,10 +11,13 @@ import {
   type PurchaseOrderInput,
   purchaseOrderSchema,
 } from "@/features/purchase-orders/schema";
+import type { OrderRequestLinesInput } from "@/features/purchase-requests/schema";
+import { getSuggestions } from "@/features/replenishment/queries";
+import type { ReorderLine } from "@/features/replenishment/schema";
 import type { Prisma } from "@/generated/prisma/client";
 import type { PurchaseOrderStatus } from "@/generated/prisma/enums";
 import { describe, diffDescriptions } from "@/lib/audit";
-import { EMPTY_LINE } from "@/lib/document-lines";
+import { EMPTY_LINE, type LineValues } from "@/lib/document-lines";
 import { businessToday, formatDecimal, formatYen, fromIsoDate, toIsoDate } from "@/lib/format";
 import { lineAmount, summarizeTax, toDecimal } from "@/lib/money";
 import {
@@ -49,6 +51,7 @@ async function buildData(tx: Prisma.TransactionClient, input: PurchaseOrderInput
   }
   const itemIds = input.lines.flatMap((line) => line.itemId ?? []);
   const materials = await tx.material.findMany({ where: { itemId: { in: itemIds } }, include: { item: true } });
+  const requestLineOf = await resolveRequestLines(tx, input.lines, current);
   const lines = [];
   for (const [index, line] of input.lines.entries()) {
     const fail = (message: string) => {
@@ -69,6 +72,7 @@ async function buildData(tx: Prisma.TransactionClient, input: PurchaseOrderInput
     lines.push({
       ...line,
       lineNumber: index + 1,
+      requestLineId: requestLineOf(line),
       name: material?.item.name ?? line.name,
       amount: lineAmount(line.quantity, line.unitPrice).toString(),
       dueDate: fromIsoDate(line.dueDate),
@@ -88,6 +92,46 @@ async function buildData(tx: Prisma.TransactionClient, input: PurchaseOrderInput
       totalAmount: tax.totalAmount.toString(),
     },
     lines,
+  };
+}
+
+/**
+ * 購買依頼との結び付きを確かめる。同じ依頼を二重に発注しないよう、依頼の行をロックする。
+ * 依頼と違う材料に変えた行では、結び付きを外す。依頼した材料は、発注待ちに戻る。
+ */
+async function resolveRequestLines(
+  tx: Prisma.TransactionClient,
+  lines: PurchaseOrderInput["lines"],
+  current?: PurchaseOrderDetail,
+) {
+  const where = { id: { in: lines.flatMap((line) => line.requestLineId ?? []) } };
+  const found = await tx.purchaseRequestLine.findMany({ where, select: { purchaseRequestId: true } });
+  for (const id of [...new Set(found.map((row) => row.purchaseRequestId))].toSorted()) {
+    await lockRow(tx, "purchase_requests", id);
+  }
+  const requested = await tx.purchaseRequestLine.findMany({
+    where,
+    include: {
+      purchaseRequest: true,
+      orderLines: {
+        where: { purchaseOrderId: { not: current?.id }, purchaseOrder: { status: { not: "CANCELLED" } } },
+        include: { purchaseOrder: true },
+      },
+    },
+  });
+  const used = new Set<string>();
+  return (line: PurchaseOrderInput["lines"][number]) => {
+    const row = requested.find((item) => item.id === line.requestLineId);
+    if (!row || row.itemId !== line.itemId || used.has(row.id)) return null;
+    used.add(row.id);
+    const label = `購買依頼「${row.purchaseRequest.number}」の${row.lineNumber}行目(${row.name})`;
+    const [other] = row.orderLines;
+    if (other) throw new BusinessError(`${label}は、発注「${other.purchaseOrder.number}」で手配しています。`);
+    const isLinked = current?.lines.some((item) => item.requestLineId === row.id);
+    if (!isLinked && row.purchaseRequest.status !== "APPROVED") {
+      throw new BusinessError(`${label}は、発注を待っている状態ではありません。画面を再読み込みしてください。`);
+    }
+    return row.id;
   };
 }
 
@@ -146,20 +190,41 @@ export async function createPurchaseOrder(context: ServiceContext, input: Purcha
   return db.$transaction((tx) => createIn(tx, context, input));
 }
 
-/** 不足している材料を、標準仕入先ごとにまとめて発注書にする */
-export async function orderShortages(
+/** 仕入先ごとに、1 件ずつ発注書を作る */
+async function createPerSupplier(
+  tx: Prisma.TransactionClient,
   context: ServiceContext,
-  requested: { itemId: string; quantity: string }[],
+  groups: Map<string, LineValues[]>,
+  internalNotes: (lines: LineValues[]) => string,
 ) {
+  const company = await tx.companySetting.findUniqueOrThrow({ where: { id: 1 } });
+  const created = [];
+  for (const [supplierId, lines] of groups) {
+    const values = {
+      type: "MATERIAL",
+      supplierId,
+      orderDate: businessToday(nowOf(context)),
+      deliveryPlace: company.address,
+      notes: "",
+      internalNotes: internalNotes(lines),
+      lines,
+    } as PurchaseOrderFormValues;
+    created.push(await createIn(tx, context, purchaseOrderSchema.parse(values)));
+  }
+  return created;
+}
+
+/** 手配の提案で選んだ材料を、標準仕入先ごとにまとめて発注書にする */
+export async function orderShortages(context: ServiceContext, requested: ReorderLine[]) {
   return db.$transaction(async (tx) => {
     const itemIds = requested.map((line) => line.itemId);
     const materials = await tx.material.findMany({
       where: { itemId: { in: itemIds } },
       include: { item: true, defaultSupplier: true },
     });
-    const positions = await getPositions(tx, { itemIds });
-    const calendar = await loadCalendar(tx);
     const today = businessToday(nowOf(context));
+    const suggestions = await getSuggestions(tx, { today, itemIds });
+    const calendar = await loadCalendar(tx);
 
     const missing = materials.find((row) => !row.defaultSupplier?.isActive);
     if (missing) {
@@ -167,43 +232,68 @@ export async function orderShortages(
         `材料「${missing.item.name}」に取引中の標準仕入先がありません。材料の登録内容を確認してください。`,
       );
     }
-    const groups = Map.groupBy(requested, (line) => {
-      const material = materials.find((row) => row.itemId === line.itemId);
+    const groups = new Map<string, LineValues[]>();
+    for (const { itemId, quantity } of requested) {
+      const material = materials.find((row) => row.itemId === itemId);
       if (!material) throw new BusinessError("選択した材料が見つかりません。画面を再読み込みしてください。");
-      return material.defaultSupplierId!;
-    });
-    const company = await tx.companySetting.findUniqueOrThrow({ where: { id: 1 } });
-
-    const created = [];
-    for (const [supplierId, group] of groups) {
-      const lines = group.map(({ itemId, quantity }) => {
-        const material = materials.find((row) => row.itemId === itemId)!;
-        const needDate = positions.find((row) => row.itemId === itemId)?.needDate;
-        // 調達日数より早くは届かないため、使う日に間に合わない場合も届く見込みの日を納期にする
-        const earliest = calendar.shift(today, material.item.leadTimeDays);
-        const wanted = needDate ? calendar.shift(toIsoDate(needDate), -1) : earliest;
-        return {
-          ...EMPTY_LINE,
-          itemId,
-          specification: materialSpecification(material),
-          quantity,
-          unit: material.item.unit,
-          unitPrice: material.item.standardCost.toString(),
-          dueDate: wanted > earliest ? wanted : earliest,
-        };
+      const suggestion = suggestions.find((row) => row.position.itemId === itemId);
+      const lines = groups.get(material.defaultSupplierId!) ?? [];
+      groups.set(material.defaultSupplierId!, lines);
+      lines.push({
+        ...EMPTY_LINE,
+        itemId,
+        specification: materialSpecification(material),
+        quantity,
+        unit: material.item.unit,
+        unitPrice: material.item.standardCost.toString(),
+        dueDate: suggestion?.dueDate ?? calendar.shift(today, material.item.leadTimeDays),
       });
-      const values = {
-        type: "MATERIAL",
-        supplierId,
-        orderDate: today,
-        deliveryPlace: company.address,
-        notes: "",
-        internalNotes: "所要量の不足から作成",
-        lines,
-      } as PurchaseOrderFormValues;
-      created.push(await createIn(tx, context, purchaseOrderSchema.parse(values)));
     }
-    return created;
+    return createPerSupplier(tx, context, groups, () => "手配の提案から作成");
+  });
+}
+
+/** 承認された購買依頼の明細を、選んだ仕入先ごとにまとめて発注書にする */
+export async function orderRequestLines(context: ServiceContext, input: OrderRequestLinesInput["lines"]) {
+  return db.$transaction(async (tx) => {
+    const requested = await tx.purchaseRequestLine.findMany({
+      where: { id: { in: input.map((line) => line.id) } },
+      include: { item: true, purchaseRequest: true },
+      orderBy: [{ purchaseRequest: { number: "asc" } }, { lineNumber: "asc" }],
+    });
+    if (requested.length !== input.length) {
+      throw new BusinessError("選択した購買依頼が見つかりません。画面を再読み込みしてください。");
+    }
+    const waiting = requested.find((row) => row.purchaseRequest.status !== "APPROVED");
+    if (waiting) throw new BusinessError(`購買依頼「${waiting.purchaseRequest.number}」は、承認済ではありません。`);
+    const today = businessToday(nowOf(context));
+    const calendar = await loadCalendar(tx);
+    const groups = new Map<string, LineValues[]>();
+    const numbers = new Map<string, string>();
+    for (const row of requested) {
+      const { supplierId } = input.find((line) => line.id === row.id)!;
+      const earliest = calendar.shift(today, row.item?.leadTimeDays ?? 0);
+      const desired = toIsoDate(row.desiredDate);
+      const lines = groups.get(supplierId) ?? [];
+      groups.set(supplierId, lines);
+      numbers.set(row.id, row.purchaseRequest.number);
+      lines.push({
+        ...EMPTY_LINE,
+        itemId: row.itemId ?? "",
+        requestLineId: row.id,
+        name: row.name,
+        specification: row.specification,
+        quantity: row.quantity.toString(),
+        unit: row.unit,
+        unitPrice: row.unitPrice.toString(),
+        dueDate: desired > earliest ? desired : earliest,
+        notes: row.notes,
+      });
+    }
+    return createPerSupplier(tx, context, groups, (lines) => {
+      const sources = [...new Set(lines.map((line) => numbers.get(line.requestLineId!)))];
+      return `購買依頼 ${sources.join("、")} から作成`;
+    });
   });
 }
 
@@ -398,8 +488,6 @@ export const rejectPurchaseOrder = (context: ServiceContext, target: Target, rea
         href: hrefOf(row.id),
       }),
   });
-
-const hasReceived = (row: PurchaseOrderDetail) => row.lines.some((line) => !line.receivedQuantity.isZero());
 
 export const cancelPurchaseOrder = (context: ServiceContext, target: Target, reason: string) =>
   transition(context, target, {

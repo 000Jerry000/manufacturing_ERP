@@ -1,10 +1,12 @@
 import { z } from "zod";
 import type { StatusTone } from "@/components/common/status-badge";
-import { optionalDecimal, optionalText, requiredDate, requiredId } from "@/lib/fields";
+import { automaticId, optionalDecimal, optionalText, requiredDate, requiredId } from "@/lib/fields";
 import { listParams } from "@/lib/list-params";
 
 const line = z.object({
   salesOrderLineId: z.uuid(),
+  /** 出荷するロット。指定しないと、この受注のために製造したもの、製造日の古いものの順に使う */
+  lotId: automaticId,
   /** 空欄は、今回は出荷しないことを表す */
   quantity: optionalDecimal({ label: "出荷数", integerDigits: 11, scale: 3 }).transform((value) => value ?? "0"),
 });

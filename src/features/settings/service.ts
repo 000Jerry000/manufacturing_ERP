@@ -12,7 +12,11 @@ import { db } from "@/server/db";
 
 export const getCompanySetting = cache(async (): Promise<CompanySettingInput> => {
   const row = await db.companySetting.findUniqueOrThrow({ where: { id: 1 } });
-  return companySettingSchema.parse(row);
+  return companySettingSchema.parse({
+    ...row,
+    supplierOnTimeTarget: row.supplierOnTimeTarget.toString(),
+    supplierDefectLimit: row.supplierDefectLimit.toString(),
+  });
 });
 
 export async function updateCompanySetting(context: ServiceContext, input: CompanySettingInput) {

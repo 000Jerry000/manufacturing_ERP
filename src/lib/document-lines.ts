@@ -18,6 +18,10 @@ export type LineValues = {
   notes: string;
   /** 外注加工の発注だけで使う、対象の工程 */
   operationId?: string;
+  /** 購買依頼から作った発注だけで使う、元の明細 */
+  requestLineId?: string;
+  /** 購買依頼だけで使う、希望の仕入先 */
+  supplierId?: string;
 };
 
 export const EMPTY_LINE: LineValues = {

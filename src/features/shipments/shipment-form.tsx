@@ -4,12 +4,13 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
 import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
-import { CellInput } from "@/components/common/cell-input";
+import { CellInput, CellSelect } from "@/components/common/cell-input";
 import { EntityForm, FormSection, SelectField, TextField, TextareaField } from "@/components/common/form-controls";
 import { Quantity } from "@/components/common/quantity";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { createShipmentAction } from "@/features/shipments/actions";
 import { type ShipmentFormValues, shipmentSchema } from "@/features/shipments/schema";
+import { NOT_SELECTED } from "@/lib/fields";
 import { applyActionErrors } from "@/lib/form-errors";
 import { toDecimal } from "@/lib/money";
 
@@ -23,6 +24,8 @@ export type ShippableLine = {
   remaining: string;
   /** 倉庫 ID ごとの在庫数 */
   stocks: Record<string, string>;
+  /** 倉庫 ID ごとの、出荷できるロット */
+  lots: Record<string, { value: string; label: string }[]>;
 };
 
 type ShipmentFormProps = {
@@ -38,8 +41,22 @@ export function ShipmentForm({ defaultValues, lines, warehouses }: ShipmentFormP
   const warehouseId = useWatch({ control, name: "warehouseId" });
   const listError = formState.errors.lines?.root?.message ?? formState.errors.lines?.message;
 
+  const lotOptionsOf = (line: ShippableLine, warehouse: string) => [
+    { value: NOT_SELECTED, label: "自動(古い順)" },
+    ...(line.lots[warehouse] ?? []),
+  ];
+
   const onSubmit = form.handleSubmit(async (values) => {
-    const result = await createShipmentAction(values);
+    const result = await createShipmentAction({
+      ...values,
+      // 倉庫を変えたあとは、前の倉庫のロットを選んだままになることがある
+      lines: values.lines.map((row, index) => ({
+        ...row,
+        lotId: lotOptionsOf(lines[index]!, values.warehouseId).some((lot) => lot.value === row.lotId)
+          ? row.lotId
+          : NOT_SELECTED,
+      })),
+    });
     if (!result.ok) return applyActionErrors(form, result);
     toast.success(`出荷を登録しました(${result.data.number})`);
     router.push(`/shipments/${result.data.id}`);
@@ -68,6 +85,7 @@ export function ShipmentForm({ defaultValues, lines, warehouses }: ShipmentFormP
               <TableHead>納期</TableHead>
               <TableHead className="text-right">受注残</TableHead>
               <TableHead className="text-right">倉庫の在庫</TableHead>
+              <TableHead className="w-64 min-w-56">ロット</TableHead>
               <TableHead className="w-36 min-w-36">出荷数</TableHead>
             </TableRow>
           </TableHeader>
@@ -92,6 +110,14 @@ export function ShipmentForm({ defaultValues, lines, warehouses }: ShipmentFormP
                     <Quantity value={stock} unit={line.unit} className={isShort ? "text-destructive" : undefined} />
                   </TableCell>
                   <TableCell className="align-top">
+                    <CellSelect
+                      control={control}
+                      name={`lines.${index}.lotId`}
+                      label={`${line.name}のロット`}
+                      options={lotOptionsOf(line, warehouseId)}
+                    />
+                  </TableCell>
+                  <TableCell className="align-top">
                     <CellInput control={control} name={`lines.${index}.quantity`} label={`${line.name}の出荷数`} numeric />
                   </TableCell>
                 </TableRow>
@@ -101,6 +127,7 @@ export function ShipmentForm({ defaultValues, lines, warehouses }: ShipmentFormP
         </Table>
         <div className="border-t px-6 py-3 text-sm text-muted-foreground">
           今回出荷しない明細は、出荷数を空欄か0にしてください。残りは、あとから別の出荷として登録できます。
+          ロットを「自動」にすると、この受注のために製造したもの、製造日の古いものの順に出荷します。
           {listError && (
             <p role="alert" className="mt-1 text-xs text-destructive">
               {listError}

@@ -47,6 +47,12 @@ export async function pendingApprovals(user: Pick<CurrentUser, "id" | "isAdmin" 
       count: () => db.salesOrder.count({ where }),
     },
     {
+      permission: "purchaseRequests.approve",
+      label: "購買依頼",
+      href: "/purchase-requests?status=PENDING",
+      count: () => db.purchaseRequest.count({ where }),
+    },
+    {
       permission: "purchaseOrders.approve",
       label: "発注",
       href: "/purchase-orders?status=PENDING",

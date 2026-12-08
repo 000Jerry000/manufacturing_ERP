@@ -19,7 +19,7 @@ type Target = { id: string; version: number };
 
 const labelOf = (row: Pick<StocktakeDetail, "number" | "warehouse">) => `${row.number} ${row.warehouse.name}`;
 
-/** 棚卸を始める。その倉庫に在庫がある品目を、すべて一覧に加える */
+/** 棚卸を始める。その倉庫に在庫がある品目を、すべて一覧に加える。製品は、ロットごとに数える */
 export async function createStocktake(context: ServiceContext, input: StocktakeInput) {
   return db.$transaction(async (tx) => {
     if (input.countDate > businessToday(nowOf(context))) {
@@ -36,10 +36,18 @@ export async function createStocktake(context: ServiceContext, input: StocktakeI
       : open && `${warehouse.name}では、棚卸「${open.number}」を進めています。`;
     if (problem) throw new BusinessError(problem, { warehouseId: problem });
 
-    const balances = await tx.stockBalance.findMany({
-      where: { warehouseId: warehouse.id, quantity: { gt: 0 } },
-      orderBy: { itemId: "asc" },
-    });
+    const stocked = { warehouseId: warehouse.id, quantity: { gt: 0 } };
+    const balances = [
+      ...(await tx.stockBalance.findMany({ where: { ...stocked, item: { type: "MATERIAL" } } })).map((row) => ({
+        itemId: row.itemId,
+        bookQuantity: row.quantity.toString(),
+      })),
+      ...(await tx.lotBalance.findMany({ where: stocked, include: { lot: true } })).map((row) => ({
+        itemId: row.lot.itemId,
+        lotId: row.lotId,
+        bookQuantity: row.quantity.toString(),
+      })),
+    ];
     const row = await tx.stocktake.create({
       data: {
         number: await nextDocumentNumber(tx, "ST", input.countDate),
@@ -48,9 +56,7 @@ export async function createStocktake(context: ServiceContext, input: StocktakeI
         notes: input.notes,
         createdById: context.actor?.id ?? null,
         createdAt: context.now,
-        lines: {
-          create: balances.map((balance) => ({ itemId: balance.itemId, bookQuantity: balance.quantity.toString() })),
-        },
+        lines: { create: balances },
       },
       include: stocktakeInclude,
     });
@@ -62,7 +68,7 @@ export async function createStocktake(context: ServiceContext, input: StocktakeI
       summary: `棚卸「${labelOf(row)}」を始めました`,
       changes: {
         棚卸日: { before: "", after: formatDate(row.countDate) },
-        品目の数: { before: "", after: `${row.lines.length}件` },
+        数える行: { before: "", after: `${row.lines.length}件` },
       },
     });
     return { id: row.id, number: row.number };
@@ -74,8 +80,19 @@ async function loadForUpdate(tx: Prisma.TransactionClient, target: Target) {
   return tx.stocktake.findUniqueOrThrow({ where: { id: target.id }, include: stocktakeInclude });
 }
 
-const balanceOf = async (tx: Prisma.TransactionClient, warehouseId: string, itemId: string) =>
-  (await tx.stockBalance.findUnique({ where: { itemId_warehouseId: { itemId, warehouseId } } }))?.quantity.toString() ?? "0";
+/** 帳簿の在庫数。ロットのない製品の行は、帳簿にないロットなので 0 */
+async function balanceOf(tx: Prisma.TransactionClient, warehouseId: string, line: StocktakeDetail["lines"][number]) {
+  const { itemId, lotId } = line;
+  const balance = lotId
+    ? await tx.lotBalance.findUnique({ where: { lotId_warehouseId: { lotId, warehouseId } } })
+    : line.item.type === "MATERIAL" &&
+      (await tx.stockBalance.findUnique({ where: { itemId_warehouseId: { itemId, warehouseId } } }));
+  return balance ? balance.quantity.toString() : "0";
+}
+
+/** 品目の行の呼び名。製品は、どのロットかも示す */
+const lineLabel = ({ item, lot }: StocktakeDetail["lines"][number]) =>
+  [item.code, item.name, lot?.number].filter(Boolean).join(" ");
 
 /**
  * 実棚数を保存する。
@@ -90,11 +107,11 @@ export async function saveStocktakeCounts(context: ServiceContext, { lines, ...t
       for (const [index, input] of lines.entries()) {
         const line = row.lines.find((item) => item.id === input.id);
         if (!line) throw new BusinessError("棚卸の品目が見つかりません。画面を再読み込みしてください。");
-        const { code, name, unit } = line.item;
+        const { unit } = line.item;
         const counted = input.countedQuantity;
         if (counted !== null && !fitsUnit(counted, unit)) {
           const message = `${unit}単位の整数で入力してください`;
-          throw new BusinessError(`${code} ${name}: ${message}。`, { [`lines.${index}.countedQuantity`]: message });
+          throw new BusinessError(`${lineLabel(line)}: ${message}。`, { [`lines.${index}.countedQuantity`]: message });
         }
         const before = line.countedQuantity;
         const isSame = before === null || counted === null ? before === counted : toDecimal(before).eq(toDecimal(counted));
@@ -105,7 +122,7 @@ export async function saveStocktakeCounts(context: ServiceContext, { lines, ...t
             reason: input.reason,
             ...(!isSame && {
               countedQuantity: counted,
-              bookQuantity: await balanceOf(tx, row.warehouseId, line.itemId),
+              bookQuantity: await balanceOf(tx, row.warehouseId, line),
               countedById: counted === null ? null : (context.actor?.id ?? null),
               countedAt: counted === null ? null : nowOf(context),
             }),
@@ -113,7 +130,7 @@ export async function saveStocktakeCounts(context: ServiceContext, { lines, ...t
         });
         if (!isSame) {
           const display = (value: { toString(): string } | null) => (value === null ? "" : `${formatDecimal(value)}${unit}`);
-          changes[`${code} ${name}`] = { before: display(before), after: display(counted) };
+          changes[lineLabel(line)] = { before: display(before), after: display(counted) };
         }
       }
       await tx.stocktake.update({ where: { id: row.id }, data: { version: { increment: 1 } } });
@@ -131,18 +148,44 @@ export async function saveStocktakeCounts(context: ServiceContext, { lines, ...t
   );
 }
 
-/** 帳簿には在庫がないが、現物が見つかった品目を加える */
+/**
+ * 一覧にない品目を加える。
+ * 製品は、この倉庫に在庫のあるロットのうち一覧にないもの(棚卸を始めたあとに入庫したもの)を加える。
+ * それもなければ、帳簿にない現物が見つかったものとして、ロットのない行を加える。承認すると、新しいロットになる。
+ */
 export async function addStocktakeItem(context: ServiceContext, { itemId, ...target }: Target & { itemId: string }) {
   await db.$transaction(async (tx) => {
     const row = await loadForUpdate(tx, target);
     assertStatus(row.status, ["COUNTING"], "実施中の棚卸だけ、品目を追加できます。");
     const item = await tx.item.findUnique({ where: { id: itemId } });
     if (!item) throw new BusinessError("対象の品目が見つかりません。");
-    if (row.lines.some((line) => line.itemId === itemId)) {
+    const listed = row.lines.filter((line) => line.itemId === itemId);
+    const lots =
+      item.type === "PRODUCT"
+        ? await tx.lotBalance.findMany({
+            where: {
+              warehouseId: row.warehouseId,
+              quantity: { gt: 0 },
+              lot: { itemId },
+              lotId: { notIn: listed.flatMap((line) => line.lotId ?? []) },
+            },
+          })
+        : [];
+    if (lots.length === 0 && listed.some((line) => !line.lotId)) {
       throw new BusinessError(`「${item.code} ${item.name}」は、既に一覧にあります。`);
     }
-    await tx.stocktakeLine.create({
-      data: { stocktakeId: row.id, itemId, bookQuantity: await balanceOf(tx, row.warehouseId, itemId) },
+    const key = { itemId_warehouseId: { itemId, warehouseId: row.warehouseId } };
+    const balance = item.type === "MATERIAL" ? await tx.stockBalance.findUnique({ where: key }) : null;
+    await tx.stocktakeLine.createMany({
+      data:
+        lots.length > 0
+          ? lots.map((lot) => ({
+              stocktakeId: row.id,
+              itemId,
+              lotId: lot.lotId,
+              bookQuantity: lot.quantity.toString(),
+            }))
+          : [{ stocktakeId: row.id, itemId, bookQuantity: balance?.quantity.toString() ?? "0" }],
     });
     await tx.stocktake.update({ where: { id: row.id }, data: { version: { increment: 1 } } });
     await writeAudit(tx, context, {
@@ -194,7 +237,7 @@ const differencesOf = (row: StocktakeDetail) =>
   });
 
 const listItems = (lines: StocktakeDetail["lines"]) => {
-  const names = lines.slice(0, 3).map((line) => `${line.item.code} ${line.item.name}`);
+  const names = lines.slice(0, 3).map(lineLabel);
   return names.join("、") + (lines.length > 3 ? ` ほか${lines.length - 3}件` : "");
 };
 
@@ -270,12 +313,14 @@ export async function approveStocktake(context: ServiceContext, target: Target) 
       assertStatus(row.status, ["PENDING"], "承認待ちの棚卸だけ承認できます。");
       assertNotSelfApproval(context, row.requestedById);
       const differences = differencesOf(row);
-      await postMovements(
+      const movements = await postMovements(
         tx,
         context,
         differences.map(({ line, difference }) => ({
           type: "STOCKTAKE" as const,
           itemId: line.itemId,
+          lotId: line.lotId ?? undefined,
+          newLot: { notes: `${row.number} で見つかった在庫` },
           warehouseId: row.warehouseId,
           movedOn: toIsoDate(row.countDate),
           quantity: difference,
@@ -283,6 +328,15 @@ export async function approveStocktake(context: ServiceContext, target: Target) 
           stocktakeLineId: line.id,
         })),
       );
+      for (const { line } of differences) {
+        const lotId = movements.find((movement) => movement.stocktakeLineId === line.id)?.lotId;
+        if (lotId && !line.lotId) await tx.stocktakeLine.update({ where: { id: line.id }, data: { lotId } });
+      }
+      // あとで単価が変わっても、棚卸報告書の金額が変わらないようにする
+      await tx.$executeRaw`
+        UPDATE stocktake_lines l SET unit_cost = COALESCE(NULLIF(s.average_cost, 0), i.standard_cost)
+        FROM items i LEFT JOIN item_stocks s ON s.item_id = i.id
+        WHERE i.id = l.item_id AND l.stocktake_id = ${row.id}::uuid`;
       await transition(tx, context, row, {
         from: ["PENDING"],
         to: "APPROVED",

@@ -12,6 +12,7 @@ import { pageOf } from "@/server/list-query";
 const include = {
   item: { select: { id: true, code: true, name: true, unit: true } },
   department: { select: { name: true } },
+  lot: { select: { id: true, number: true } },
   salesOrderLine: {
     select: { quantity: true, salesOrder: { select: { id: true, number: true, customer: { select: { name: true } } } } },
   },

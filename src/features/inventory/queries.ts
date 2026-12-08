@@ -1,12 +1,16 @@
 import "server-only";
 import { type ItemPosition, getPositions } from "@/features/inventory/positions";
 import type { InventoryListParams, MovementListParams } from "@/features/inventory/schema";
+import { matchesStockStatus } from "@/features/inventory/stock-queries";
 import { canViewStockCost } from "@/features/items/access";
+import { itemLocations } from "@/features/locations/queries";
+import { NOT_ORDERED } from "@/features/replenishment/queries";
 import type { Prisma } from "@/generated/prisma/client";
 import { type Decimal, sum } from "@/lib/money";
 import type { Permission } from "@/lib/permissions";
+import { matchesText } from "@/lib/search-text";
 import { db } from "@/server/db";
-import { dateRange } from "@/server/list-query";
+import { dateRange, pageOf } from "@/server/list-query";
 
 /** 呼び出し側で inventory.view を確認してから使うこと。単価と金額は canViewStockCost で出し分ける */
 
@@ -19,11 +23,9 @@ export async function listInventory(
   permissions: ReadonlySet<Permission>,
 ): Promise<InventoryRow[]> {
   const { q, type, status, sort, dir } = params;
-  const code = q.normalize("NFKC").toLowerCase();
-  const name = q.toLowerCase();
   const rows = (await getPositions(db, type === "ALL" ? {} : { type }))
-    .filter((row) => !q || row.code.toLowerCase().includes(code) || row.name.toLowerCase().includes(name))
-    .filter((row) => (status === "STOCKED" ? row.onHand.gt(0) : status === "SHORT" ? row.shortage.gt(0) : true))
+    .filter((row) => matchesText(q, row.code, row.name))
+    .filter((row) => matchesStockStatus(row, status))
     .map(({ unitCost, ...row }) => {
       const visible = canViewStockCost(permissions, row.type);
       return {
@@ -42,11 +44,13 @@ export async function listInventory(
 
 export const stockValueOf = (rows: InventoryRow[]) => sum(rows.flatMap((row) => row.value ?? []));
 
-const movementInclude = {
+export const movementInclude = {
   item: { select: { id: true, code: true, name: true, unit: true, type: true } },
+  lot: { select: { id: true, number: true } },
   warehouse: { select: { name: true } },
   createdBy: { select: { name: true } },
   goodsReceiptLine: { select: { goodsReceipt: { select: { id: true, number: true } } } },
+  purchaseReturnLine: { select: { purchaseReturn: { select: { id: true } } } },
   productionOrder: { select: { id: true, number: true } },
   inspection: { select: { id: true } },
   shipmentLine: { select: { shipment: { select: { id: true } } } },
@@ -56,25 +60,29 @@ const movementInclude = {
 
 export type MovementRow = Prisma.StockMovementGetPayload<{ include: typeof movementInclude }>;
 
-function movementWhere({ q, type, warehouse, from, to }: MovementListParams): Prisma.StockMovementWhereInput {
+function movementWhere(params: MovementListParams): Prisma.StockMovementWhereInput {
+  const { q, type, itemType, direction, warehouse, from, to } = params;
   return {
     ...(q && {
       OR: [
         { item: { code: { contains: q.normalize("NFKC"), mode: "insensitive" } } },
         { item: { name: { contains: q, mode: "insensitive" } } },
+        { lot: { number: { contains: q.normalize("NFKC"), mode: "insensitive" } } },
         { reason: { contains: q, mode: "insensitive" } },
       ],
     }),
     ...(type !== "ALL" && { type }),
+    ...(itemType !== "ALL" && { item: { type: itemType } }),
+    ...(direction !== "ALL" && { quantity: direction === "IN" ? { gt: 0 } : { lt: 0 } }),
     ...(warehouse !== "ALL" && { warehouseId: warehouse }),
     movedOn: dateRange(from, to),
   };
 }
 
-const movementOrder = (dir: "asc" | "desc"): Prisma.StockMovementOrderByWithRelationInput[] => [
-  { movedOn: dir },
-  { id: dir },
-];
+const movementOrder = ({ sort, dir }: MovementListParams): Prisma.StockMovementOrderByWithRelationInput[] =>
+  sort === "movedOn"
+    ? [{ movedOn: dir }, { id: dir }]
+    : [sort === "code" ? { item: { code: dir } } : { quantity: dir }, { movedOn: "desc" }, { id: "desc" }];
 
 export async function listMovements(params: MovementListParams) {
   const where = movementWhere(params);
@@ -83,9 +91,8 @@ export async function listMovements(params: MovementListParams) {
     db.stockMovement.findMany({
       where,
       include: movementInclude,
-      orderBy: movementOrder(params.dir),
-      skip: (params.page - 1) * params.size,
-      take: params.size,
+      orderBy: movementOrder(params),
+      ...pageOf(params),
     }),
   ]);
   return { total, rows };
@@ -95,7 +102,7 @@ export async function listMovementsForExport(params: MovementListParams) {
   return db.stockMovement.findMany({
     where: movementWhere(params),
     include: movementInclude,
-    orderBy: movementOrder(params.dir),
+    orderBy: movementOrder(params),
   });
 }
 
@@ -105,6 +112,9 @@ export async function getInventoryItem(itemId: string) {
   return db.item.findUnique({
     where: { id: itemId },
     include: {
+      locations: itemLocations,
+      material: { include: { category: { select: { name: true } } } },
+      product: { include: { category: { select: { name: true } } } },
       stockBalances: { include: { warehouse: true }, orderBy: { warehouse: { code: "asc" } } },
       stockMovements: { include: movementInclude, orderBy: { id: "desc" }, take: ITEM_MOVEMENT_LIMIT },
     },
@@ -113,13 +123,17 @@ export async function getInventoryItem(itemId: string) {
 
 /** これから入出庫する予定。日付の順 */
 export async function listUpcoming(itemId: string) {
-  const [purchases, materials, sales, production] = await Promise.all([
+  const [purchases, requests, materials, sales, production] = await Promise.all([
     db.purchaseOrderLine.findMany({
       where: { itemId, purchaseOrder: { status: { in: ["DRAFT", "PENDING", "ORDERED"] } } },
       include: { purchaseOrder: { select: { id: true, number: true, supplier: { select: { name: true } } } } },
     }),
+    db.purchaseRequestLine.findMany({
+      where: { itemId, purchaseRequest: { status: { in: ["DRAFT", "PENDING", "APPROVED"] } }, ...NOT_ORDERED },
+      include: { purchaseRequest: { select: { id: true, number: true, purpose: true } } },
+    }),
     db.productionOrderMaterial.findMany({
-      where: { itemId, productionOrder: { status: { in: ["PLANNED", "RELEASED", "IN_PROGRESS"] } } },
+      where: { itemId, productionOrder: { status: { in: ["PLANNED", "RELEASED", "IN_PROGRESS", "INSPECTION"] } } },
       include: { productionOrder: { select: { id: true, number: true, plannedStart: true, item: true } } },
     }),
     db.salesOrderLine.findMany({
@@ -139,6 +153,15 @@ export async function listUpcoming(itemId: string) {
       href: `/purchase-orders/${line.purchaseOrder.id}`,
       permission: "purchaseOrders.view" as Permission,
       document: `${line.purchaseOrder.number} ${line.purchaseOrder.supplier.name}`,
+    })),
+    ...requests.map((line) => ({
+      id: line.id,
+      date: line.desiredDate,
+      label: "購買を依頼中",
+      quantity: line.quantity,
+      href: `/purchase-requests/${line.purchaseRequest.id}`,
+      permission: "purchaseRequests.view" as Permission,
+      document: `${line.purchaseRequest.number} ${line.purchaseRequest.purpose}`,
     })),
     ...production.map((order) => ({
       id: order.id,
@@ -173,7 +196,10 @@ export async function listUpcoming(itemId: string) {
 }
 
 export async function listWarehouses() {
-  return db.warehouse.findMany({ orderBy: { code: "asc" } });
+  return db.warehouse.findMany({
+    orderBy: { code: "asc" },
+    include: { _count: { select: { locations: true, balances: { where: { quantity: { gt: 0 } } } } } },
+  });
 }
 
 export async function listActiveWarehouses() {

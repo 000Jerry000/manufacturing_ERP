@@ -108,6 +108,7 @@ type MaterialSeed = Pick<
   "code" | "name" | "grade" | "dimensions" | "unit" | "standardCost" | "orderLot" | "safetyStock" | "leadTimeDays"
 > & { category: string; supplier: string; isActive?: false };
 
+/** 発注点は、安全在庫の 1.2 倍にする。運用を始めたら、材料の画面に出る目安に合わせて見直す */
 export const MATERIALS: MaterialSeed[] = [
   { code: "M00001", name: "丸鋼 S45C φ20", category: "STEEL", grade: "S45C", dimensions: "φ20×4000", unit: "m", standardCost: "620", orderLot: "4", safetyStock: "20", leadTimeDays: "3", supplier: "S0001" },
   { code: "M00002", name: "丸鋼 S45C φ30", category: "STEEL", grade: "S45C", dimensions: "φ30×4000", unit: "m", standardCost: "1180", orderLot: "4", safetyStock: "40", leadTimeDays: "3", supplier: "S0001" },

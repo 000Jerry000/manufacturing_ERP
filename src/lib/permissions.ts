@@ -37,6 +37,7 @@ export const MODULES = {
   workLogs: { label: "作業実績", actions: ["view", "edit"] },
   inspections: { label: "品質検査", actions: ["view", "edit", "approve"] },
   costs: { label: "製造原価", actions: ["view"] },
+  purchaseRequests: { label: "購買依頼", actions: ["view", "edit", "approve"] },
   purchaseOrders: { label: "発注", actions: ["view", "edit", "approve"] },
   goodsReceipts: { label: "入荷", actions: ["view", "edit"] },
   inventory: { label: "在庫", actions: ["view", "edit"] },
@@ -128,6 +129,7 @@ export const ROLE_DEFAULTS: Record<RoleCode, RoleDefault> = {
     permissions: [
       ...full("products", "materials", "productionPlans", "productionOrders", "processes"),
       ...full("workLogs", "inspections"),
+      ...withoutApprove("purchaseRequests"),
       ...view("costs", "salesOrders", "shipments", "purchaseOrders", "goodsReceipts"),
       ...view("inventory", "employees"),
     ],
@@ -142,9 +144,9 @@ export const ROLE_DEFAULTS: Record<RoleCode, RoleDefault> = {
   },
   PURCHASING: {
     name: "購買",
-    description: "仕入先管理、材料の発注と入荷",
+    description: "仕入先管理、購買依頼の承認、材料の発注と入荷",
     permissions: [
-      ...full("suppliers", "materials", "goodsReceipts"),
+      ...full("suppliers", "materials", "purchaseRequests", "goodsReceipts"),
       ...withoutApprove("purchaseOrders"),
       ...view("products", "productionPlans", "productionOrders", "inventory"),
     ],
@@ -154,7 +156,7 @@ export const ROLE_DEFAULTS: Record<RoleCode, RoleDefault> = {
     description: "売上の確定、請求、入金消込、原価の確認",
     permissions: [
       ...full("sales", "invoices", "payments"),
-      ...view("customers", "suppliers", "salesOrders", "shipments", "purchaseOrders"),
+      ...view("customers", "suppliers", "salesOrders", "shipments", "purchaseRequests", "purchaseOrders"),
       ...view("goodsReceipts", "costs", "reports", "settings"),
     ],
   },
@@ -163,7 +165,7 @@ export const ROLE_DEFAULTS: Record<RoleCode, RoleDefault> = {
     description: "入荷、在庫、棚卸、出荷",
     permissions: [
       ...full("goodsReceipts", "inventory", "shipments"),
-      ...withoutApprove("stocktakes"),
+      ...withoutApprove("stocktakes", "purchaseRequests"),
       ...view("products", "materials", "salesOrders", "purchaseOrders", "productionOrders"),
     ],
   },

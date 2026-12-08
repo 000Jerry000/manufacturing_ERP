@@ -5,7 +5,8 @@ import { INSPECTION_STATUS, INSPECTION_TYPE_LABELS } from "@/features/inspection
 import { invoiceStatusOf } from "@/features/invoices/queries";
 import { INVOICE_STATUS, billingLabel } from "@/features/invoices/schema";
 import { PRODUCTION_STATUS } from "@/features/production/schema";
-import { PURCHASE_ORDER_STATUS } from "@/features/purchase-orders/schema";
+import { purchaseOrderProgress } from "@/features/purchase-orders/schema";
+import { PURCHASE_REQUEST_STATUS_LABELS } from "@/features/purchase-requests/schema";
 import { saleTypeLabel } from "@/features/sales/columns";
 import { SHIPMENT_STATUS, shipmentStatusOf } from "@/features/shipments/schema";
 import { STOCKTAKE_STATUS } from "@/features/stocktakes/schema";
@@ -135,6 +136,30 @@ const SOURCES: SearchSource[] = [
     },
   },
   {
+    label: "購買依頼",
+    permission: "purchaseRequests.view",
+    find: async (query) => {
+      const rows = await db.purchaseRequest.findMany({
+        where: {
+          OR: [
+            { number: { contains: query.normalize("NFKC"), mode: "insensitive" } },
+            { purpose: { contains: query, mode: "insensitive" } },
+            { lines: { some: { name: { contains: query, mode: "insensitive" } } } },
+          ],
+        },
+        orderBy: { number: "desc" },
+        take,
+        include: { department: true },
+      });
+      return rows.map((row) => ({
+        id: row.id,
+        title: [row.number, row.purpose].filter(Boolean).join(" "),
+        description: [row.department?.name, PURCHASE_REQUEST_STATUS_LABELS[row.status]].filter(Boolean).join(" / "),
+        href: `/purchase-requests/${row.id}`,
+      }));
+    },
+  },
+  {
     label: "発注",
     permission: "purchaseOrders.view",
     find: async (query) => {
@@ -147,12 +172,12 @@ const SOURCES: SearchSource[] = [
         },
         orderBy: { number: "desc" },
         take,
-        include: { supplier: true },
+        include: { supplier: true, lines: { select: { receivedQuantity: true } } },
       });
       return rows.map((row) => ({
         id: row.id,
         title: `${row.number} ${row.supplier.name}`,
-        description: PURCHASE_ORDER_STATUS[row.status].label,
+        description: purchaseOrderProgress(row).label,
         href: `/purchase-orders/${row.id}`,
       }));
     },
@@ -254,6 +279,24 @@ const SOURCES: SearchSource[] = [
         title: `${row.number} ${row.customer.name}`,
         description: `${formatDate(row.receivedOn)} / ${formatYen(row.amount)}`,
         href: `/payments/${row.id}`,
+      }));
+    },
+  },
+  {
+    label: "製品のロット",
+    permission: "inventory.view",
+    find: async (query) => {
+      const rows = await db.lot.findMany({
+        where: { number: { contains: query.normalize("NFKC"), mode: "insensitive" } },
+        orderBy: { number: "desc" },
+        take,
+        include: { item: true },
+      });
+      return rows.map((row) => ({
+        id: row.id,
+        title: `${row.number} ${row.item.name}`,
+        description: `製造日 ${formatDate(row.producedOn)}`,
+        href: `/inventory/lots/${row.id}`,
       }));
     },
   },

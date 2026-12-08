@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   REGISTRATION_NUMBER_MESSAGE,
+  decimal,
   optionalEmail,
   optionalPhone,
   optionalText,
@@ -9,6 +10,10 @@ import {
   requiredPhone,
   requiredText,
 } from "@/lib/fields";
+import { toDecimal } from "@/lib/money";
+
+const percent = (label: string) =>
+  decimal({ label, integerDigits: 3, scale: 2 }).refine((value) => toDecimal(value).lte(100), "100以下で入力してください");
 
 const workTime = (label: string) => z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, `${label}を入力してください`);
 
@@ -42,6 +47,8 @@ export const companySettingSchema = z
       .int("整数で入力してください")
       .min(0, "0以上で入力してください")
       .max(240, "240以下で入力してください"),
+    supplierOnTimeTarget: percent("納期遵守率の目標"),
+    supplierDefectLimit: percent("不良率の上限"),
   })
   .refine((value) => value.workStartTime < value.workEndTime, {
     path: ["workEndTime"],
@@ -69,4 +76,6 @@ export const COMPANY_SETTING_LABELS: Record<keyof CompanySettingInput, string> =
   workStartTime: "始業時刻",
   workEndTime: "終業時刻",
   breakMinutes: "休憩時間(分)",
+  supplierOnTimeTarget: "納期遵守率の目標(%)",
+  supplierDefectLimit: "不良率の上限(%)",
 };
