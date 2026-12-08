@@ -1,5 +1,7 @@
 import { z } from "zod";
-import { optionalDecimal, requiredDate, requiredId, versionedId } from "@/lib/fields";
+import { decimal, optionalDecimal, requiredDate, requiredId, versionedId } from "@/lib/fields";
+
+const quantity = { integerDigits: 11, scale: 3 };
 
 /** 部材ごとの、動かす数と倉庫 */
 const lines = z
@@ -7,8 +9,10 @@ const lines = z
     z.object({
       materialId: z.uuid(),
       warehouseId: requiredId("倉庫"),
+      /** 画面に表示した出庫済の数。表示したあとに、ほかの人が出し入れしていないかを確かめる */
+      issued: decimal({ label: "出庫済の数", ...quantity }),
       /** 空欄は、今回は動かさないことを表す */
-      quantity: optionalDecimal({ label: "数量", integerDigits: 11, scale: 3 }).transform((value) => value ?? "0"),
+      quantity: optionalDecimal({ label: "数量", ...quantity }).transform((value) => value ?? "0"),
     }),
   )
   .max(100);

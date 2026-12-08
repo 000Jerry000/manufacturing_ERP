@@ -32,6 +32,19 @@ export const requestReorderAction = authorizedMutation({
   handler: (context, { lines }) => service.requestReorder(context, lines),
 });
 
+/** 足りない材料があるかどうかと数は、サーバーで計算する */
+export const requestShortagesAction = authorizedMutation({
+  permission,
+  schema: versionedId,
+  handler: async (context, target) => {
+    const { id, number } = await service.requestShortages(context, target);
+    return {
+      href: `/purchase-requests/${id}`,
+      message: `購買依頼を作成しました(${number})。内容を確認して承認を申請してください。`,
+    };
+  },
+});
+
 export const removePurchaseRequestAction = authorizedMutation({
   permission,
   schema: versionedId,

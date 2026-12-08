@@ -21,6 +21,7 @@ import {
   purchaseOrderSchema,
 } from "@/features/purchase-orders/schema";
 import { applyActionErrors } from "@/lib/form-errors";
+import { useSend } from "@/lib/use-send";
 
 type PurchaseOrderFormProps = {
   /** 省略時は新規登録 */
@@ -32,6 +33,7 @@ type PurchaseOrderFormProps = {
 
 export function PurchaseOrderForm({ editing, defaultValues, supplier, items }: PurchaseOrderFormProps) {
   const router = useRouter();
+  const send = useSend();
   const form = useForm({
     resolver: zodResolver(purchaseOrderSchema, undefined, { raw: true }),
     defaultValues,
@@ -42,13 +44,13 @@ export function PurchaseOrderForm({ editing, defaultValues, supplier, items }: P
 
   const onSubmit = form.handleSubmit(async (values) => {
     if (editing) {
-      const result = await updatePurchaseOrderAction({ ...editing, values });
+      const result = await send(updatePurchaseOrderAction, { ...editing, values });
       if (!result.ok) return applyActionErrors(form, result);
       toast.success("発注を変更しました");
       router.push(`/purchase-orders/${editing.id}`);
       return;
     }
-    const result = await createPurchaseOrderAction(values);
+    const result = await send(createPurchaseOrderAction, values);
     if (!result.ok) return applyActionErrors(form, result);
     toast.success(`発注を登録しました(${result.data.number})`);
     router.push(`/purchase-orders/${result.data.id}`);

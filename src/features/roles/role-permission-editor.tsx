@@ -26,6 +26,7 @@ import {
   type PermissionAction,
   moduleDefinition,
 } from "@/lib/permissions";
+import { useSend } from "@/lib/use-send";
 import { cn } from "@/lib/utils";
 
 type RoleRow = {
@@ -151,6 +152,7 @@ export function RolePermissionEditor({ roles, canEdit, initialCode }: RolePermis
 }
 
 function PermissionMatrix({ role, canEdit, canManage }: { role: RoleRow; canEdit: boolean; canManage: boolean }) {
+  const send = useSend();
   const isAdmin = role.code === "ADMIN";
   const initial = new Set<Permission>(isAdmin ? ALL_PERMISSIONS : role.permissions);
   const [granted, setGranted] = useState<ReadonlySet<Permission>>(initial);
@@ -173,7 +175,7 @@ function PermissionMatrix({ role, canEdit, canManage }: { role: RoleRow; canEdit
 
   const save = () =>
     startTransition(async () => {
-      const result = await updateRolePermissionsAction({ code: role.code, permissions: [...granted] });
+      const result = await send(updateRolePermissionsAction, { code: role.code, permissions: [...granted] });
       if (!result.ok) toast.error(result.error);
       else toast.success(`「${role.name}」の権限を変更しました`);
     });

@@ -14,6 +14,7 @@ import { TableHead } from "@/components/ui/table";
 import { moveMaterialsAction } from "@/features/production/actions";
 import { type MaterialMovementFormValues, materialMovementSchema } from "@/features/production/material-schema";
 import { applyActionErrors } from "@/lib/form-errors";
+import { useSend } from "@/lib/use-send";
 
 export type MovableMaterial = {
   id: string;
@@ -34,6 +35,7 @@ type MaterialFormProps = {
 /** 出庫と戻しは、画面を分けて同じ入力欄を使う */
 export function MaterialForm({ defaultValues, materials }: MaterialFormProps) {
   const router = useRouter();
+  const send = useSend();
   const form = useForm({ resolver: zodResolver(materialMovementSchema, undefined, { raw: true }), defaultValues });
   const { control, formState } = form;
   const direction = useWatch({ control, name: "direction" });
@@ -42,7 +44,7 @@ export function MaterialForm({ defaultValues, materials }: MaterialFormProps) {
   const back = `/production-orders/${defaultValues.productionOrderId}`;
 
   const onSubmit = form.handleSubmit(async (values) => {
-    const result = await moveMaterialsAction(values);
+    const result = await send(moveMaterialsAction, values);
     if (!result.ok) return applyActionErrors(form, result);
     toast.success(isIssue ? "部材を出庫しました" : "部材を倉庫に戻しました");
     router.push(back);

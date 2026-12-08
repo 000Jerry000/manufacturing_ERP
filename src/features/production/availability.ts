@@ -5,13 +5,21 @@ import type { Prisma } from "@/generated/prisma/client";
 import { toIsoDate } from "@/lib/format";
 import { Decimal, type DecimalInput, toDecimal } from "@/lib/money";
 
-/** 発注残と、半製品の製造の、予定日と数量。予定日の早い順 */
+/** 発注残、まだ発注していない購買依頼、半製品の製造の、予定日と数量。予定日の早い順 */
 async function listIncoming(tx: Prisma.TransactionClient, itemIds: string[]) {
   return tx.$queryRaw<{ item_id: string; due: Date; quantity: Prisma.Decimal }[]>`
     SELECT l.item_id, l.due_date AS due, l.quantity - l.received_quantity AS quantity
     FROM purchase_order_lines l
     JOIN purchase_orders o ON o.id = l.purchase_order_id AND o.status IN ('DRAFT', 'PENDING', 'ORDERED')
     WHERE l.item_id = ANY(${itemIds}::uuid[]) AND l.quantity > l.received_quantity
+    UNION ALL
+    SELECT l.item_id, l.desired_date, l.quantity
+    FROM purchase_request_lines l
+    JOIN purchase_requests r ON r.id = l.purchase_request_id AND r.status IN ('DRAFT', 'PENDING', 'APPROVED')
+    WHERE l.item_id = ANY(${itemIds}::uuid[]) AND NOT EXISTS (
+      SELECT 1 FROM purchase_order_lines p JOIN purchase_orders o ON o.id = p.purchase_order_id
+      WHERE p.request_line_id = l.id AND o.status <> 'CANCELLED'
+    )
     UNION ALL
     SELECT item_id, due_date, quantity FROM production_orders
     WHERE item_id = ANY(${itemIds}::uuid[]) AND sales_order_line_id IS NULL
@@ -20,6 +28,15 @@ async function listIncoming(tx: Prisma.TransactionClient, itemIds: string[]) {
 }
 
 type Requirement = { itemId: string; requiredQuantity: DecimalInput };
+
+/** 製造指示の部材のうち、これから出庫する数 */
+export const remainingMaterials = (
+  materials: { itemId: string; requiredQuantity: DecimalInput; issuedQuantity: DecimalInput }[],
+): Requirement[] =>
+  materials.map((line) => ({
+    itemId: line.itemId,
+    requiredQuantity: Decimal.max(toDecimal(line.requiredQuantity).sub(toDecimal(line.issuedQuantity)), 0),
+  }));
 
 /**
  * 部材がそろうかどうかを確かめる。ほかの計画と製造指示で使う分は、先に引いておく。
@@ -62,7 +79,7 @@ export async function checkMaterials(
       required: required.toString(),
       onHand: position.onHand.toString(),
       reserved: reserved.toString(),
-      incoming: position.onOrder.add(position.inProduction).toString(),
+      incoming: position.onOrder.add(position.requested).add(position.inProduction).toString(),
       shortage: shortage.toString(),
       /** 足りるようになる入荷の予定日。在庫で足りるときと、足りないときは null */
       arrival: shortage.gt(0) ? null : arrival,

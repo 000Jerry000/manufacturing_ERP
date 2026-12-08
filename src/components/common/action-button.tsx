@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import type { ActionResult } from "@/lib/action-result";
+import { useSend } from "@/lib/use-send";
 
 export type ActionField = {
   name: string;
@@ -74,13 +75,14 @@ export function ActionButton({
   redirectTo,
 }: ActionButtonProps) {
   const router = useRouter();
+  const send = useSend();
   const [open, setOpen] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isPending, startTransition] = useTransition();
 
   const run = (values: Record<string, unknown>) =>
     startTransition(async () => {
-      const result = await action({ ...input, ...values } as never);
+      const result = await send(action, { ...input, ...values } as never);
       if (!result.ok) {
         setErrors(result.fieldErrors ?? {});
         toast.error(result.error);

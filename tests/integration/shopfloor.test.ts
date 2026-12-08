@@ -21,11 +21,12 @@ import {
   employeeIdOf,
   management,
   materialWarehouse,
+  orderMaterial,
   planInput,
-  planTarget,
   planner,
-  productWarehouse,
+  planTarget,
   positionOf,
+  productWarehouse,
   receiptTarget,
   receive,
   releasedPlan,
@@ -240,7 +241,7 @@ describe("製造から完成まで", () => {
     const [turning] = (await orderOf(orderId)).operations;
     await record(turning!.id, { good: "5" });
     await expect(production.cancelProductionOrder(planner, await planTarget(orderId), "中止")).rejects.toThrow(
-      "作業を始めているため",
+      "製造を始める前だけ",
     );
     const { id: startedId } = await work.startWork(worker, { operationId: turning!.id, workType: "RUN" });
     await expect(production.abortProductionOrder(planner, await planTarget(orderId), "中止")).rejects.toThrow("作業中です");
@@ -351,9 +352,9 @@ describe("品質検査", () => {
 
   it("受入検査の不合格は在庫から除き、検査がある入荷は取り消せない", async () => {
     const material = await itemByCode("M00015");
-    const [created] = await purchasing.orderShortages(buyer, [{ itemId: material.id, quantity: "20" }]);
-    await approve(created!.id);
-    const receipt = await receive(created!.id, "20");
+    const created = await orderMaterial(material.id, "20");
+    await approve(created.id);
+    const receipt = await receive(created.id, "20");
     const line = await db.goodsReceiptLine.findFirstOrThrow({ where: { goodsReceiptId: receipt.id } });
     const before = await positionOf(material.id);
     const target = { type: "RECEIVING", targetId: line.id, warehouseId: materialWarehouse.id } as const;

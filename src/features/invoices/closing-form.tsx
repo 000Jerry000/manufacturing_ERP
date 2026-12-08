@@ -16,6 +16,7 @@ import { TableCell, TableFooter, TableHead, TableRow } from "@/components/ui/tab
 import { createInvoicesAction } from "@/features/invoices/actions";
 import { formatYen } from "@/lib/format";
 import { sum } from "@/lib/money";
+import { useSend } from "@/lib/use-send";
 
 export type ClosingRow = {
   customerId: string;
@@ -37,6 +38,7 @@ const slashed = (isoDate: string) => isoDate.replaceAll("-", "/");
 /** 締日が来た得意先を選び、請求をまとめて作る */
 export function ClosingForm({ rows, canCreate, today }: { rows: ClosingRow[]; canCreate: boolean; today: string }) {
   const router = useRouter();
+  const send = useSend();
   const [isPending, startTransition] = useTransition();
   const billable = rows.filter((row) => !row.isNegative);
   const [excluded, setExcluded] = useState<ReadonlySet<string>>(new Set());
@@ -54,7 +56,7 @@ export function ClosingForm({ rows, canCreate, today }: { rows: ClosingRow[]; ca
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     startTransition(async () => {
-      const result = await createInvoicesAction({
+      const result = await send(createInvoicesAction, {
         issueDate,
         notes,
         targets: targets.map(({ customerId, closingDate }) => ({ customerId, closingDate })),

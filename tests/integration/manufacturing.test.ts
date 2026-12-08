@@ -27,9 +27,10 @@ import {
   confirmedOrder,
   employeeIdOf,
   materialWarehouse,
+  orderMaterial,
   planInput,
-  planTarget,
   planner,
+  planTarget,
   positionOf,
   productWarehouse,
   purchaseTarget,
@@ -196,12 +197,12 @@ describe("計画の確認", () => {
     const short = await check("2000", later);
     expect(short.status).toBe("SHORT");
     expect(Number(short.shortage)).toBeGreaterThan(0);
-    const [order] = await purchasing.orderShortages(buyer, [{ itemId: short.itemId, quantity: String(Math.ceil(Number(short.shortage))) }]);
-    const line = await db.purchaseOrderLine.findFirstOrThrow({ where: { purchaseOrderId: order!.id } });
+    const order = await orderMaterial(short.itemId, String(Math.ceil(Number(short.shortage))));
+    const line = await db.purchaseOrderLine.findFirstOrThrow({ where: { purchaseOrderId: order.id } });
     // 同じ入荷でも、製造を始める日によって、間に合うかどうかが変わる
     expect(await check("2000", later)).toMatchObject({ status: "INCOMING", arrival: toIsoDate(line.dueDate), shortage: "0" });
     expect(await check("2000", soon)).toMatchObject({ status: "LATE", arrival: toIsoDate(line.dueDate) });
-    await purchasing.removePurchaseOrder(buyer, await purchaseTarget(order!.id));
+    await purchasing.removePurchaseOrder(buyer, await purchaseTarget(order.id));
   });
 
   it("登録済みの計画を編集するときは、自分の分を二重に数えない", async () => {
@@ -394,7 +395,7 @@ describe("完成の登録", () => {
     expect(materialBefore.allocated.gte(material.requiredQuantity.toString())).toBe(true);
     const complete = async (quantity: string) =>
       inspections.approveInspection(planner, await inspectionTarget(inspectionId), [
-        { materialId: material.id, warehouseId: materialWarehouse.id, quantity },
+        { materialId: material.id, warehouseId: materialWarehouse.id, issued: "0", quantity },
       ]);
     const waiting = async () =>
       (await listCompletions(completionListSchema.parse({ q: number }))).rows.map((row) => String(row.producedQuantity));
@@ -452,9 +453,13 @@ describe("完成の登録", () => {
   it("先に出庫した部材は、追加で使った分だけを消費する", async () => {
     const { id, inspectionId, material } = await inspected("P00006", "C0013", "20");
     await moveAll(id, "ISSUE");
-    await inspections.approveInspection(planner, await inspectionTarget(inspectionId), [
-      { materialId: material.id, warehouseId: materialWarehouse.id, quantity: "0.5" },
-    ]);
+    const complete = async (shown: string) =>
+      inspections.approveInspection(planner, await inspectionTarget(inspectionId), [
+        { materialId: material.id, warehouseId: materialWarehouse.id, issued: shown, quantity: "0.5" },
+      ]);
+    // 完成の画面を開いたあとに出庫された部材を、もう一度消費しない
+    await expect(complete("0")).rejects.toThrow("画面を開いたあとに、");
+    await complete(String(material.requiredQuantity));
     const issued = material.requiredQuantity.add("0.5");
     expect(String((await orderOf(id)).materials[0]!.issuedQuantity)).toBe(String(issued));
     await inspections.cancelInspection(planner, await inspectionTarget(inspectionId), "再検査");
@@ -465,7 +470,7 @@ describe("完成の登録", () => {
     const [first, second] = [await inspected("P00006", "C0013", "5"), await inspected("P00006", "C0013", "5")];
     await expect(
       inspections.approveInspection(planner, await inspectionTarget(first.inspectionId), [
-        { materialId: second.material.id, warehouseId: materialWarehouse.id, quantity: "0.1" },
+        { materialId: second.material.id, warehouseId: materialWarehouse.id, issued: "0", quantity: "0.1" },
       ]),
     ).rejects.toThrow("部材が変更されています");
   });

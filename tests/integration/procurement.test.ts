@@ -22,6 +22,7 @@ import {
   approve,
   buyer,
   materialWarehouse,
+  orderMaterial,
   planner,
   positionOf,
   purchaseTarget,
@@ -89,14 +90,14 @@ async function approvedRequest(lines: { code?: string; quantity: string }[]) {
 /** 発注して受け入れた材料。返品の準備 */
 async function receivedOrder(code: string, quantity: string, rejected = "0") {
   const item = await itemByCode(code);
-  const [order] = await purchasing.orderShortages(buyer, [{ itemId: item.id, quantity }]);
-  await approve(order!.id);
-  const receipt = await receive(order!.id, quantity, rejected);
+  const order = await orderMaterial(item.id, quantity);
+  await approve(order.id);
+  const receipt = await receive(order.id, quantity, rejected);
   const [line] = await db.goodsReceiptLine.findMany({ where: { goodsReceiptId: receipt.id } });
-  return { item, orderId: order!.id, receiptId: receipt.id, lineId: line!.id };
+  return { item, orderId: order.id, receiptId: receipt.id, lineId: line!.id };
 }
 
-const giveBack = (
+const giveBack = async (
   received: { receiptId: string; lineId: string },
   quantity: string,
   handling: "REPLACE" | "REFUND",
@@ -106,6 +107,7 @@ const giveBack = (
     warehouse,
     purchaseReturnSchema.parse({
       goodsReceiptId: received.receiptId,
+      receiptVersion: (await db.goodsReceipt.findUniqueOrThrow({ where: { id: received.receiptId } })).version,
       warehouseId,
       returnDate: today,
       reason: "材質の違い",

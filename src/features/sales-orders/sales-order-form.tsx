@@ -22,6 +22,7 @@ import type { LineItemOption, LookupOption, SalesCustomerOption } from "@/featur
 import { createSalesOrderAction, updateSalesOrderAction } from "@/features/sales-orders/actions";
 import { type SalesOrderFormValues, salesOrderSchema } from "@/features/sales-orders/schema";
 import { applyActionErrors } from "@/lib/form-errors";
+import { useSend } from "@/lib/use-send";
 
 type SalesOrderFormProps = {
   /** 省略時は新規登録 */
@@ -42,6 +43,7 @@ export function SalesOrderForm({
   ...initial
 }: SalesOrderFormProps) {
   const router = useRouter();
+  const send = useSend();
   const [customer, setCustomer] = useState(initial.customer);
   const [salesRep, setSalesRep] = useState(initial.salesRep);
   const form = useForm({
@@ -62,13 +64,13 @@ export function SalesOrderForm({
 
   const onSubmit = form.handleSubmit(async (values) => {
     if (editing) {
-      const result = await updateSalesOrderAction({ ...editing, values });
+      const result = await send(updateSalesOrderAction, { ...editing, values });
       if (!result.ok) return applyActionErrors(form, result);
       toast.success("受注を変更しました");
       router.push(`/sales-orders/${editing.id}`);
       return;
     }
-    const result = await createSalesOrderAction(values);
+    const result = await send(createSalesOrderAction, values);
     if (!result.ok) return applyActionErrors(form, result);
     toast.success(`受注を登録しました(${result.data.number})`);
     router.push(`/sales-orders/${result.data.id}`);

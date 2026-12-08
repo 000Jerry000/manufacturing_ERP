@@ -31,6 +31,7 @@ const listInclude = {
 } satisfies Prisma.PurchaseRequestInclude;
 
 export const purchaseRequestInclude = {
+  productionOrder: { select: { id: true, number: true, item: { select: { name: true } } } },
   department: { select: { name: true } },
   createdBy: { select: { name: true } },
   requestedBy: { select: { name: true } },
@@ -44,6 +45,10 @@ export const purchaseRequestInclude = {
     },
   },
 } satisfies Prisma.PurchaseRequestInclude;
+
+/** 製造指示の不足から作った購買依頼 */
+export const listRequestsOf = (productionOrderId: string) =>
+  db.purchaseRequest.findMany({ where: { productionOrderId }, include: listInclude, orderBy: { number: "asc" } });
 
 export type PurchaseRequestRow = Prisma.PurchaseRequestGetPayload<{ include: typeof listInclude }>;
 export type PurchaseRequestDetail = Prisma.PurchaseRequestGetPayload<{ include: typeof purchaseRequestInclude }>;

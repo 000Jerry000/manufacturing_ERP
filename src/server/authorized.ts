@@ -1,12 +1,13 @@
 import "server-only";
 import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
-import type { z } from "zod";
+import { z } from "zod";
 import type { ActionResult } from "@/lib/action-result";
 import type { Permission } from "@/lib/permissions";
 import { type CurrentUser, getCurrentUser, getRequestOrigin } from "@/server/auth/session";
 import { BusinessError, type ServiceContext } from "@/server/context";
 import { isForeignKeyViolation } from "@/server/db";
+import { UnsettledRequestError, runOnce } from "@/server/run-once";
 
 type ActionOptions<Schema extends z.ZodType, Result> = {
   /**
@@ -23,6 +24,9 @@ type ActionOptions<Schema extends z.ZodType, Result> = {
   ) => Promise<Result>;
 };
 
+/** 画面が送信ごとに決める番号(lib/use-send.ts) */
+const requestKey = z.uuid().optional();
+
 function hasAny(user: CurrentUser, required: Permission | readonly Permission[]): boolean {
   return [required].flat().some((permission) => user.permissions.has(permission));
 }
@@ -30,11 +34,12 @@ function hasAny(user: CurrentUser, required: Permission | readonly Permission[])
 /**
  * 更新系サーバーアクションの共通入口。
  * ログイン → 権限 → 入力検証 → 業務処理 の順に必ず通し、エラーを画面用の形に変換する。
+ * 画面が番号を付けて送ったときは、同じ番号の処理を 1 回だけ行う。
  */
 export function authorizedAction<Schema extends z.ZodType, Result>(
   options: ActionOptions<Schema, Result>,
 ) {
-  return async (input: z.input<Schema>): Promise<ActionResult<Result>> => {
+  return async (input: z.input<Schema>, key?: string): Promise<ActionResult<Result>> => {
     try {
       const user = await getCurrentUser();
       if (!user) {
@@ -57,9 +62,12 @@ export function authorizedAction<Schema extends z.ZodType, Result>(
       }
 
       const origin = await getRequestOrigin();
-      return { ok: true, data: await options.handler({ actor: user, ...origin }, parsed.data) };
+      const run = () => options.handler({ actor: user, ...origin }, parsed.data);
+      const once = requestKey.parse(key);
+      return { ok: true, data: once ? await runOnce({ key: once, userId: user.id, content: input }, run) : await run() };
     } catch (error) {
       unstable_rethrow(error);
+      if (error instanceof UnsettledRequestError) return { ok: false, error: error.message, isUnsettled: true };
       if (error instanceof BusinessError) {
         return { ok: false, error: error.message, fieldErrors: error.fieldErrors };
       }

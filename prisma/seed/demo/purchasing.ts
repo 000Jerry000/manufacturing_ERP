@@ -202,6 +202,7 @@ export class Purchasing {
       day.as("warehouse"),
       purchaseReturnSchema.parse({
         goodsReceiptId: target.goodsReceiptId,
+        receiptVersion: target.goodsReceipt.version,
         warehouseId,
         returnDate: day.date,
         reason: seed.reason,
@@ -311,6 +312,7 @@ export class Purchasing {
         day.as("warehouse"),
         goodsReceiptSchema.parse({
           purchaseOrderId: order.id,
+          orderVersion: order.version,
           warehouseId: day.world.warehouseId("MATERIAL"),
           receiptDate: day.date,
           deliveryNoteNumber: `D${random.int(10_000, 99_999)}`,

@@ -14,6 +14,7 @@ import { createUserAction, updateUserAction } from "@/features/users/actions";
 import { type UserFormValues, userInputSchema } from "@/features/users/schema";
 import { TemporaryPasswordDialog } from "@/features/users/temporary-password-dialog";
 import { applyActionErrors } from "@/lib/form-errors";
+import { useSend } from "@/lib/use-send";
 
 type UserFormProps = {
   /** 省略時は新規登録 */
@@ -25,6 +26,7 @@ type UserFormProps = {
 
 export function UserForm({ userId, defaultValues, employee, roles }: UserFormProps) {
   const router = useRouter();
+  const send = useSend();
   const [issued, setIssued] = useState<{ id: string; password: string } | null>(null);
   const form = useForm({
     resolver: zodResolver(userInputSchema, undefined, { raw: true }),
@@ -34,13 +36,13 @@ export function UserForm({ userId, defaultValues, employee, roles }: UserFormPro
 
   const onSubmit = form.handleSubmit(async (values) => {
     if (userId) {
-      const result = await updateUserAction({ userId, values });
+      const result = await send(updateUserAction, { userId, values });
       if (!result.ok) return applyActionErrors(form, result);
       toast.success("利用者の登録内容を変更しました");
       router.push(`/users/${userId}`);
       return;
     }
-    const result = await createUserAction(values);
+    const result = await send(createUserAction, values);
     if (!result.ok) return applyActionErrors(form, result);
     if (result.data.temporaryPassword) {
       setIssued({ id: result.data.id, password: result.data.temporaryPassword });

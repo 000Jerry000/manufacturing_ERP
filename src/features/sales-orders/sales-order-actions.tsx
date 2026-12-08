@@ -35,7 +35,8 @@ export function SalesOrderActions({ order, user }: { order: SalesOrderDetail; us
           success="受注を取り消しました"
           dialog={{
             title: "受注を取り消す",
-            description: "取り消した受注は元に戻せません。見積から登録した場合、見積は提出済に戻ります。",
+            description:
+              "取り消した受注は元に戻せません。見積から登録した場合、見積は提出済に戻ります。完成した製品は、ほかの受注に使える在庫として残ります。",
             confirmLabel: "取り消す",
             destructive: true,
             fields: [{ name: "reason", label: "取消の理由", type: "textarea", required: true }],

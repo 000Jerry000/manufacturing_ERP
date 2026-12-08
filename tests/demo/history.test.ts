@@ -22,112 +22,14 @@ import { ALL_PERMISSIONS } from "@/lib/permissions";
 import { addMonths } from "@/lib/work-calendar";
 import { db } from "@/server/db";
 import { contextFor } from "../../prisma/seed/actors";
+import { MISMATCHES } from "../support/consistency";
 
 afterAll(() => db.$disconnect());
 
 const today = fromIsoDate(businessToday());
 
-/** 食い違っている行を返す問い合わせ。1 行も返らなければ、つじつまが合っている */
-const MISMATCHES: Record<string, Prisma.Sql> = {
-  "倉庫ごとの在庫数は、入出庫の合計と同じ": Prisma.sql`
-    SELECT item_id, warehouse_id FROM stock_balances b
-    FULL JOIN (SELECT item_id, warehouse_id, SUM(quantity) AS total FROM stock_movements GROUP BY 1, 2) m
-      USING (item_id, warehouse_id)
-    WHERE COALESCE(b.quantity, 0) <> COALESCE(m.total, 0)`,
-  "品目の在庫数は、倉庫ごとの在庫数の合計と同じ": Prisma.sql`
-    SELECT s.item_id FROM item_stocks s
-    LEFT JOIN (SELECT item_id, SUM(quantity) AS total FROM stock_balances GROUP BY 1) b USING (item_id)
-    WHERE s.quantity <> COALESCE(b.total, 0)`,
-  "受注の出荷済数は、出荷の合計と同じ": Prisma.sql`
-    SELECT l.id FROM sales_order_lines l
-    LEFT JOIN shipment_lines sl ON sl.sales_order_line_id = l.id
-      AND EXISTS (SELECT 1 FROM shipments s WHERE s.id = sl.shipment_id AND s.cancelled_at IS NULL)
-    GROUP BY l.id HAVING l.shipped_quantity <> COALESCE(SUM(sl.quantity), 0)`,
-  "ロットごとの在庫数は、入出庫の合計と同じ": Prisma.sql`
-    SELECT lot_id, warehouse_id FROM lot_balances b
-    FULL JOIN (
-      SELECT lot_id, warehouse_id, SUM(quantity) AS total FROM stock_movements WHERE lot_id IS NOT NULL GROUP BY 1, 2
-    ) m USING (lot_id, warehouse_id)
-    WHERE COALESCE(b.quantity, 0) <> COALESCE(m.total, 0)`,
-  "製品の在庫数は、ロットごとの在庫数の合計と同じ": Prisma.sql`
-    SELECT b.item_id, b.warehouse_id FROM stock_balances b
-    JOIN items i ON i.id = b.item_id AND i.type = 'PRODUCT'
-    WHERE b.quantity <> COALESCE((
-      SELECT SUM(lb.quantity) FROM lot_balances lb JOIN lots l ON l.id = lb.lot_id
-      WHERE l.item_id = b.item_id AND lb.warehouse_id = b.warehouse_id
-    ), 0)`,
-  "発注の入荷済数は、入荷の合計から、代替品を待つ返品を引いた数と同じ": Prisma.sql`
-    SELECT l.id FROM purchase_order_lines l
-    LEFT JOIN goods_receipt_lines gl ON gl.purchase_order_line_id = l.id
-      AND EXISTS (SELECT 1 FROM goods_receipts g WHERE g.id = gl.goods_receipt_id AND g.cancelled_at IS NULL)
-    GROUP BY l.id HAVING l.received_quantity <> COALESCE(SUM(gl.accepted_quantity), 0) - COALESCE((
-      SELECT SUM(tl.quantity) FROM purchase_return_lines tl
-      JOIN purchase_returns t ON t.id = tl.purchase_return_id AND t.cancelled_at IS NULL AND t.is_replacement
-      JOIN goods_receipt_lines rl ON rl.id = tl.goods_receipt_line_id
-      WHERE rl.purchase_order_line_id = l.id
-    ), 0)`,
-  "購買依頼の明細には、取り消していない発注が 2 つ以上ない": Prisma.sql`
-    SELECT l.request_line_id FROM purchase_order_lines l
-    JOIN purchase_orders o ON o.id = l.purchase_order_id AND o.status <> 'CANCELLED'
-    WHERE l.request_line_id IS NOT NULL GROUP BY 1 HAVING COUNT(*) > 1`,
-  "製造指示の出庫済数は、出庫の合計と同じ": Prisma.sql`
-    SELECT m.id FROM production_order_materials m
-    LEFT JOIN stock_movements s
-      ON s.production_order_id = m.production_order_id AND s.item_id = m.item_id AND s.type = 'ISSUE'
-    GROUP BY m.id HAVING m.issued_quantity <> COALESCE(-SUM(s.quantity), 0)`,
-  "工程の良品数は、作業実績か入荷の合計から、工程内検査の不良を引いた数と同じ": Prisma.sql`
-    SELECT o.id FROM production_order_operations o
-    LEFT JOIN (
-      SELECT operation_id, SUM(good_quantity) AS good FROM work_logs WHERE cancelled_at IS NULL GROUP BY 1
-      UNION ALL
-      SELECT l.operation_id, SUM(l.received_quantity) FROM purchase_order_lines l
-      WHERE l.operation_id IS NOT NULL GROUP BY 1
-    ) w ON w.operation_id = o.id
-    WHERE o.good_quantity <> COALESCE(w.good, 0) - COALESCE((
-      SELECT SUM(i.defect_quantity) FROM inspections i
-      WHERE i.operation_id = o.id AND i.type = 'IN_PROCESS' AND i.status = 'APPROVED'
-    ), 0)`,
-  "検査の不良数は、不良の内訳の合計と同じ": Prisma.sql`
-    SELECT i.id FROM inspections i LEFT JOIN inspection_defects d ON d.inspection_id = i.id
-    GROUP BY i.id HAVING i.defect_quantity <> COALESCE(SUM(d.quantity), 0)`,
-  "作業の労務費は、時間と単価と残業の割増から計算した額と同じ": Prisma.sql`
-    SELECT id FROM work_logs WHERE minutes IS NOT NULL
-      AND labor_cost <> ROUND((minutes + overtime_minutes * overtime_premium / 100) * labor_rate / 60, 2)`,
-  "受注の明細の金額は、数量、単価、値引率から計算した額と同じ": Prisma.sql`
-    SELECT id FROM sales_order_lines
-    WHERE amount <> TRUNC(quantity * unit_price * (100 - discount_rate) / 100)`,
-  "売上の明細は、受注と同じ単価と値引率で計上している": Prisma.sql`
-    SELECT l.id FROM sale_lines l
-    JOIN shipment_lines s ON s.id = l.shipment_line_id
-    JOIN sales_order_lines o ON o.id = s.sales_order_line_id
-    WHERE (l.unit_price, l.discount_rate) <> (o.unit_price, o.discount_rate)`,
-  "請求の金額は、含まれる売上の合計と同じ": Prisma.sql`
-    SELECT i.id FROM invoices i
-    JOIN invoice_sales link ON link.invoice_id = i.id
-    JOIN sales s ON s.id = link.sale_id
-    GROUP BY i.id HAVING i.subtotal <> SUM(s.amount) OR i.total_amount <> i.subtotal + i.tax_amount`,
-  "請求の明細の合計は、請求の金額と同じ": Prisma.sql`
-    SELECT i.id FROM invoices i LEFT JOIN invoice_lines l ON l.invoice_id = i.id
-    GROUP BY i.id HAVING i.subtotal <> COALESCE(SUM(l.amount), 0)`,
-  "確定した原価は、完成か中止した製造指示に 1 件ずつある": Prisma.sql`
-    SELECT o.id FROM production_orders o
-    LEFT JOIN production_costs c ON c.production_order_id = o.id AND c.cancelled_at IS NULL
-    GROUP BY o.id HAVING COUNT(c.id) <> CASE
-      WHEN o.status = 'COMPLETED' OR (o.status = 'CANCELLED' AND o.started_at IS NOT NULL) THEN 1 ELSE 0 END`,
-  "承認した休暇の日数は、登録した勤怠の日数と同じで、承認していない休暇は勤怠にない": Prisma.sql`
-    SELECT r.id FROM leave_requests r LEFT JOIN attendance_records a ON a.leave_request_id = r.id
-    GROUP BY r.id HAVING CASE WHEN r.status = 'APPROVED' THEN r.days ELSE 0 END
-      <> COALESCE(SUM(CASE WHEN a.type = 'HALF_LEAVE' THEN 0.5 WHEN a.id IS NOT NULL THEN 1 END), 0)`,
-  "請求の入金済額は、消し込んだ額の合計と同じ": Prisma.sql`
-    SELECT i.id FROM invoices i
-    LEFT JOIN payment_allocations a ON a.invoice_id = i.id
-      AND EXISTS (SELECT 1 FROM payments p WHERE p.id = a.payment_id AND p.cancelled_at IS NULL)
-    GROUP BY i.id HAVING i.paid_amount <> COALESCE(SUM(a.amount), 0)`,
-  "売掛金の台帳は、請求から入金を引いた額と同じ": Prisma.sql`
-    SELECT c.code FROM customers c
-    WHERE COALESCE((SELECT SUM(amount) FROM receivable_entries e WHERE e.customer_id = c.id), 0)
-      <> COALESCE((SELECT SUM(total_amount) FROM invoices i WHERE i.customer_id = c.id AND i.cancelled_at IS NULL), 0)
-       - COALESCE((SELECT SUM(amount + fee_amount) FROM payments p WHERE p.customer_id = c.id AND p.cancelled_at IS NULL), 0)`,
+/** デモの履歴だけで成り立つもの。勤怠を必ず記録し、工程を順に進めている */
+const HISTORY_MISMATCHES: Record<string, Prisma.Sql> = {
   "有給休暇の日には、作業実績がない": Prisma.sql`
     SELECT l.id FROM work_logs l
     JOIN attendance_records a ON a.employee_id = l.employee_id AND a.work_date = l.work_date
@@ -141,14 +43,6 @@ const MISMATCHES: Record<string, Prisma.Sql> = {
     SELECT l.id FROM work_logs l
     JOIN attendance_records a ON a.employee_id = l.employee_id AND a.work_date = l.work_date
     WHERE l.started_at < a.clock_in_at OR l.ended_at > a.clock_out_at`,
-  "同じ人の作業は、時間が重ならない": Prisma.sql`
-    SELECT a.id FROM work_logs a
-    JOIN work_logs b ON b.employee_id = a.employee_id AND b.id > a.id AND b.cancelled_at IS NULL
-      AND b.started_at < a.ended_at AND b.ended_at > a.started_at
-    WHERE a.cancelled_at IS NULL`,
-  "作業時間は、開始から終了までの時間から休憩を引いた時間と同じ": Prisma.sql`
-    SELECT id FROM work_logs
-    WHERE cancelled_at IS NULL AND minutes <> EXTRACT(EPOCH FROM ended_at - started_at) / 60 - break_minutes`,
   "次の工程は、前の工程が終わってから始まる": Prisma.sql`
     SELECT b.id FROM production_order_operations a
     JOIN production_order_operations b
@@ -161,7 +55,7 @@ const MISMATCHES: Record<string, Prisma.Sql> = {
 };
 
 describe("数字のつじつま", () => {
-  test.each(Object.entries(MISMATCHES))("%s", async (_, sql) => {
+  test.each(Object.entries({ ...MISMATCHES, ...HISTORY_MISMATCHES }))("%s", async (_, sql) => {
     expect(await db.$queryRaw(sql)).toEqual([]);
   });
 });

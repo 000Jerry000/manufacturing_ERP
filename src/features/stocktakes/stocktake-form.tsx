@@ -8,16 +8,18 @@ import { EntityForm, FormSection, SelectField, TextField, TextareaField } from "
 import { createStocktakeAction } from "@/features/stocktakes/actions";
 import { type StocktakeFormValues, stocktakeSchema } from "@/features/stocktakes/schema";
 import { applyActionErrors } from "@/lib/form-errors";
+import { useSend } from "@/lib/use-send";
 
 type StocktakeFormProps = { defaultValues: StocktakeFormValues; warehouses: { value: string; label: string }[] };
 
 export function StocktakeForm({ defaultValues, warehouses }: StocktakeFormProps) {
   const router = useRouter();
+  const send = useSend();
   const form = useForm({ resolver: zodResolver(stocktakeSchema, undefined, { raw: true }), defaultValues });
   const { control, formState } = form;
 
   const onSubmit = form.handleSubmit(async (values) => {
-    const result = await createStocktakeAction(values);
+    const result = await send(createStocktakeAction, values);
     if (!result.ok) return applyActionErrors(form, result);
     toast.success(`棚卸を始めました(${result.data.number})`);
     router.push(`/stocktakes/${result.data.id}`);

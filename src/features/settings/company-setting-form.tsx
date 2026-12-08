@@ -12,6 +12,7 @@ import {
   companySettingSchema,
 } from "@/features/settings/schema";
 import { applyActionErrors } from "@/lib/form-errors";
+import { useSend } from "@/lib/use-send";
 
 type MinutesFieldName = "breakMinutes" | "breakAfterMinutes" | "overtimeAfterMinutes";
 type TextFieldName = Exclude<keyof CompanySettingInput, "fiscalYearStartMonth" | "bankAccountType" | MinutesFieldName>;
@@ -73,6 +74,7 @@ const MONTH_OPTIONS = Array.from({ length: 12 }, (_, index) => ({ value: String(
 const ACCOUNT_TYPE_OPTIONS = ["普通", "当座"].map((value) => ({ value, label: value }));
 
 export function CompanySettingForm({ setting, canEdit }: { setting: CompanySettingInput; canEdit: boolean }) {
+  const send = useSend();
   const form = useForm({
     resolver: zodResolver(companySettingSchema),
     defaultValues: setting,
@@ -82,7 +84,7 @@ export function CompanySettingForm({ setting, canEdit }: { setting: CompanySetti
   const { errors, isDirty, isSubmitting } = form.formState;
 
   const onSubmit = form.handleSubmit(async (values) => {
-    const result = await updateCompanySettingAction(values);
+    const result = await send(updateCompanySettingAction, values);
     if (!result.ok) return applyActionErrors(form, result);
     form.reset(values);
     toast.success("自社情報を変更しました");

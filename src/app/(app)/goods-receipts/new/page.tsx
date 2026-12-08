@@ -48,6 +48,7 @@ export default async function NewGoodsReceiptPage({ searchParams }: PageProps<"/
         isSubcontract={order.type === "SUBCONTRACT"}
         defaultValues={{
           purchaseOrderId: order.id,
+          orderVersion: order.version,
           warehouseId: warehouse.id,
           receiptDate: businessToday(),
           deliveryNoteNumber: "",

@@ -6,7 +6,7 @@ import { workLogSchema } from "@/features/work-logs/schema";
 import * as work from "@/features/work-logs/service";
 import { db } from "@/server/db";
 import { contextFor } from "./actors";
-import { employeeIdOf, materialWarehouse, planner, productWarehouse, today, workSlot } from "./flows";
+import { employeeIdOf, materialWarehouse, planner, productWarehouse, releasedPlan, today, workSlot } from "./flows";
 
 /** 製造現場の結合テストで使う、作業実績・部材・検査の登録 */
 
@@ -65,6 +65,7 @@ export async function moveAll(orderId: string, direction: "ISSUE" | "RETURN", qu
       lines: order.materials.map((line) => ({
         materialId: line.id,
         warehouseId: line.item.type === "MATERIAL" ? materialWarehouse.id : productWarehouse.id,
+        issued: line.issuedQuantity.toString(),
         quantity: quantity ?? line.requiredQuantity.toString(),
       })),
     }),
@@ -97,6 +98,16 @@ export async function createInspection({ type, targetId, quantity, defect, wareh
       defects: defect ? [{ defectCategoryId: await defectId("APPEARANCE"), quantity: defect, notes: "打痕" }] : [],
     }),
   );
+}
+
+/** 準備として、製造指示の発行から完成までを済ませる。材料の在庫は、先に用意しておく */
+export async function make(itemId: string, quantity: string, salesOrderLineId = "") {
+  const id = await releasedPlan(itemId, quantity, salesOrderLineId);
+  await moveAll(id, "ISSUE");
+  for (const operation of (await orderOf(id)).operations) await record(operation.id, { good: quantity, complete: true });
+  const inspection = await createInspection({ type: "FINAL", targetId: id, quantity, warehouseId: productWarehouse.id });
+  await approveInspection(inspection.id);
+  return id;
 }
 
 export async function approveInspection(id: string) {

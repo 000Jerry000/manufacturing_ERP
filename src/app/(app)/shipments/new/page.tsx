@@ -3,11 +3,12 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { PageHeader } from "@/components/common/page-header";
 import { listActiveWarehouses } from "@/features/inventory/queries";
+import { listReservations } from "@/features/inventory/order-reservations";
 import { getSalesOrder } from "@/features/sales-orders/queries";
 import { ShipmentForm } from "@/features/shipments/shipment-form";
 import { NOT_SELECTED } from "@/lib/fields";
 import { businessToday, formatDate, formatDecimal } from "@/lib/format";
-import { Decimal } from "@/lib/money";
+import { Decimal, sum } from "@/lib/money";
 import { requirePermission } from "@/server/auth/session";
 import { db } from "@/server/db";
 import { defaultWarehouse } from "@/server/stock";
@@ -22,7 +23,7 @@ export default async function NewShipmentPage({ searchParams }: PageProps<"/ship
 
   const open = order.lines.filter((line) => line.shippedQuantity.lt(line.quantity));
   const itemIds = open.map((line) => line.itemId);
-  const [warehouses, warehouse, balances, lots] = await Promise.all([
+  const [warehouses, warehouse, balances, lots, reservations] = await Promise.all([
     listActiveWarehouses(),
     defaultWarehouse(db, "PRODUCT"),
     db.stockBalance.findMany({ where: { itemId: { in: itemIds } } }),
@@ -31,6 +32,7 @@ export default async function NewShipmentPage({ searchParams }: PageProps<"/ship
       include: { lot: true },
       orderBy: [{ lot: { producedOn: "asc" } }, { lot: { number: "asc" } }],
     }),
+    listReservations(db, itemIds, { exceptOrderId: order.id }),
   ]);
   const lines = open.map((line) => ({
     id: line.id,
@@ -40,6 +42,7 @@ export default async function NewShipmentPage({ searchParams }: PageProps<"/ship
     unit: line.unit,
     dueDate: formatDate(line.dueDate),
     remaining: line.quantity.sub(line.shippedQuantity).toString(),
+    reserved: sum(reservations.filter((row) => row.itemId === line.itemId).map((row) => row.quantity)).toString(),
     stocks: Object.fromEntries(
       balances.filter((row) => row.itemId === line.itemId).map((row) => [row.warehouseId, row.quantity.toString()]),
     ),
@@ -68,15 +71,18 @@ export default async function NewShipmentPage({ searchParams }: PageProps<"/ship
         warehouses={warehouses.map((row) => ({ value: row.id, label: row.name }))}
         defaultValues={{
           salesOrderId: order.id,
+          orderVersion: order.version,
           warehouseId: warehouse.id,
           shippedOn: businessToday(),
           deliveryPlace: order.deliveryPlace,
           carrier: "",
           trackingNumber: "",
           notes: "",
-          // 在庫が足りない明細は、出荷できる数までを初期値にする
+          reservedReason: "",
+          // 在庫が足りない明細は、ほかの受注の分を除いて、出荷できる数までを初期値にする
           lines: lines.map((line) => {
-            const quantity = Decimal.min(line.remaining, line.stocks[warehouse.id] ?? 0);
+            const free = Decimal.max(sum(Object.values(line.stocks)).sub(line.reserved), 0);
+            const quantity = Decimal.min(line.remaining, line.stocks[warehouse.id] ?? 0, free);
             return {
               salesOrderLineId: line.id,
               lotId: NOT_SELECTED,

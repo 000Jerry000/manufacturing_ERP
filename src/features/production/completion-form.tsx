@@ -13,6 +13,7 @@ import { completeProductionAction } from "@/features/inspections/actions";
 import { MaterialCells, type MaterialLines, type MovableMaterial } from "@/features/production/material-form";
 import { type CompletionFormValues, completionSchema } from "@/features/production/material-schema";
 import { applyActionErrors } from "@/lib/form-errors";
+import { useSend } from "@/lib/use-send";
 
 type CompletionFormProps = {
   orderId: string;
@@ -23,12 +24,13 @@ type CompletionFormProps = {
 /** 完成までに使った部材を確かめて、製造指示を完成にする */
 export function CompletionForm({ orderId, defaultValues, materials }: CompletionFormProps) {
   const router = useRouter();
+  const send = useSend();
   const form = useForm({ resolver: zodResolver(completionSchema, undefined, { raw: true }), defaultValues });
   const { control, formState } = form;
   const back = `/production-orders/${orderId}`;
 
   const onSubmit = form.handleSubmit(async (values) => {
-    const result = await completeProductionAction(values);
+    const result = await send(completeProductionAction, values);
     if (!result.ok) return applyActionErrors(form, result);
     toast.success("製造指示を完成にしました");
     router.push(back);

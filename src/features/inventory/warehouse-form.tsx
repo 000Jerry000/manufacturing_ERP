@@ -9,11 +9,13 @@ import { createWarehouseAction, updateWarehouseAction } from "@/features/invento
 import { DEFAULT_ITEM_TYPE_LABELS, type WarehouseFormValues, createWarehouseSchema } from "@/features/inventory/schema";
 import { CODE_HINT, optionsOf } from "@/lib/fields";
 import { applyActionErrors } from "@/lib/form-errors";
+import { useSend } from "@/lib/use-send";
 
 type WarehouseFormProps = { editing?: { id: string; version: number }; defaultValues: WarehouseFormValues };
 
 export function WarehouseForm({ editing, defaultValues }: WarehouseFormProps) {
   const router = useRouter();
+  const send = useSend();
   const form = useForm({
     resolver: zodResolver(createWarehouseSchema, undefined, { raw: true }),
     defaultValues,
@@ -22,13 +24,13 @@ export function WarehouseForm({ editing, defaultValues }: WarehouseFormProps) {
 
   const onSubmit = form.handleSubmit(async (values) => {
     if (editing) {
-      const result = await updateWarehouseAction({ ...editing, values });
+      const result = await send(updateWarehouseAction, { ...editing, values });
       if (!result.ok) return applyActionErrors(form, result);
       toast.success("倉庫の登録内容を変更しました");
       router.push(`/inventory/warehouses/${editing.id}`);
       return;
     }
-    const result = await createWarehouseAction(values);
+    const result = await send(createWarehouseAction, values);
     if (!result.ok) return applyActionErrors(form, result);
     toast.success("倉庫を登録しました。続けて、棚番を登録できます。");
     router.push(`/inventory/warehouses/${result.data.id}`);

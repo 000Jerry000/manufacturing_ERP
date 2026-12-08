@@ -8,23 +8,25 @@ import { ConfirmButton } from "@/components/common/confirm-button";
 import { Button } from "@/components/ui/button";
 import { resetPasswordAction, setUserActiveAction } from "@/features/users/actions";
 import { TemporaryPasswordDialog } from "@/features/users/temporary-password-dialog";
+import { useSend } from "@/lib/use-send";
 
 type UserActionsProps = { userId: string; name: string; isActive: boolean; isSelf: boolean };
 
 export function UserActions({ userId, name, isActive, isSelf }: UserActionsProps) {
+  const send = useSend();
   const [isPending, startTransition] = useTransition();
   const [temporaryPassword, setTemporaryPassword] = useState<string | null>(null);
 
   const changeActive = () =>
     startTransition(async () => {
-      const result = await setUserActiveAction({ userId, isActive: !isActive });
+      const result = await send(setUserActiveAction, { userId, isActive: !isActive });
       if (!result.ok) toast.error(result.error);
       else toast.success(isActive ? "利用停止にしました" : "利用を再開しました");
     });
 
   const issuePassword = () =>
     startTransition(async () => {
-      const result = await resetPasswordAction({ userId });
+      const result = await send(resetPasswordAction, { userId });
       if (!result.ok) toast.error(result.error);
       else setTemporaryPassword(result.data.temporaryPassword);
     });

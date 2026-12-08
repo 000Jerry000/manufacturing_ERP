@@ -23,14 +23,14 @@ const orderInclude = {
 } satisfies Prisma.PurchaseOrderInclude;
 
 /** 同じ発注への入荷が重ならないよう、発注の行をロックして読み込む */
-async function loadOrderForUpdate(tx: Prisma.TransactionClient, id: string) {
-  await lockRow(tx, "purchase_orders", id);
+async function loadOrderForUpdate(tx: Prisma.TransactionClient, id: string, version?: number) {
+  await lockRow(tx, "purchase_orders", id, version);
   return tx.purchaseOrder.findUniqueOrThrow({ where: { id }, include: orderInclude });
 }
 
 export async function createGoodsReceipt(context: ServiceContext, input: GoodsReceiptInput) {
   return db.$transaction(async (tx) => {
-    const order = await loadOrderForUpdate(tx, input.purchaseOrderId);
+    const order = await loadOrderForUpdate(tx, input.purchaseOrderId, input.orderVersion);
     assertStatus(order.status, ["ORDERED"], "発注済の発注だけ、入荷を登録できます。");
     const dateError =
       input.receiptDate > businessToday(nowOf(context))

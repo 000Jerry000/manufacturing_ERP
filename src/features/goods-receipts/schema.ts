@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { decimal, optionalDecimal, optionalText, requiredDate, requiredId } from "@/lib/fields";
+import { decimal, optionalDecimal, optionalText, requiredDate, requiredId, versionNumber } from "@/lib/fields";
 import { listParams } from "@/lib/list-params";
 import { toDecimal } from "@/lib/money";
 
@@ -26,6 +26,7 @@ const line = z
 export const goodsReceiptSchema = z
   .object({
     purchaseOrderId: z.uuid(),
+    orderVersion: versionNumber,
     warehouseId: requiredId("入庫先の倉庫"),
     receiptDate: requiredDate("入荷日"),
     deliveryNoteNumber: optionalText(50),

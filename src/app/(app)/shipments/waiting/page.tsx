@@ -71,7 +71,20 @@ export default async function WaitingShipmentsPage() {
             align: "right",
             value: (line) => <Quantity value={line.remaining} unit={line.unit} className="font-bold" />,
           },
-          { label: "手持ちの在庫", align: "right", value: (line) => <Quantity value={line.onHand} unit={line.unit} /> },
+          {
+            label: "出荷できる在庫",
+            align: "right",
+            value: (line) => (
+              <>
+                <Quantity value={line.available} unit={line.unit} />
+                {!line.reserved.isZero() && (
+                  <span className="block text-xs text-muted-foreground">
+                    ほかの受注の分 <Quantity value={line.reserved} unit={line.unit} />
+                  </span>
+                )}
+              </>
+            ),
+          },
           {
             label: "生産の状況",
             value: (line) =>

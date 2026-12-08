@@ -14,6 +14,7 @@ import {
 import { fitsUnit } from "@/features/items/schema";
 import { notify } from "@/features/notifications/service";
 import type { MaterialConsumption } from "@/features/production/material-schema";
+import { assertIssued } from "@/features/production/materials";
 import { applyProgress, loadProductionForUpdate } from "@/features/production/progress";
 import { productionLabel, transitionProduction } from "@/features/production/service";
 import { returnableInclude, returnedQuantityOf } from "@/features/purchase-returns/queries";
@@ -545,6 +546,7 @@ async function completeProduction(
       if (!material || all.findIndex((other) => other.materialId === line.materialId) !== index) {
         throw new BusinessError("製造指示の部材が変更されています。画面を再読み込みしてください。");
       }
+      assertIssued(material, line.issued);
       return { ...line, material };
     });
   const unissued = order.materials.find(

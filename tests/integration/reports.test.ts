@@ -23,7 +23,7 @@ import { cancelShipment } from "@/features/shipments/service";
 import { workLogSchema } from "@/features/work-logs/schema";
 import { recordWork } from "@/features/work-logs/service";
 import { fromIsoDate, toIsoDate } from "@/lib/format";
-import { type DecimalInput, lineAmount, sum } from "@/lib/money";
+import { type DecimalInput, lineAmount, salesAmount, sum } from "@/lib/money";
 import { latestClosingDate } from "@/lib/payment-terms";
 import { addCalendarDays, addMonths, monthRange } from "@/lib/work-calendar";
 import { db } from "@/server/db";
@@ -36,6 +36,7 @@ import {
   confirmSalesOrder,
   management,
   newCustomer,
+  orderMaterial,
   pay,
   planner,
   productWarehouse,
@@ -187,7 +188,7 @@ describe("受注と受注残", () => {
 
     const lines = await reports.backlogLines();
     const shippable = await listShippableLines();
-    const expected = total(shippable.map((line) => lineAmount(line.remaining, line.unitPrice)));
+    const expected = total(shippable.map((line) => salesAmount(line.remaining, line)));
     expect(total(lines.map((line) => line.amount))).toBe(expected);
     const customers = await reports.backlogByCustomer(today);
     expect(total(customers.map((row) => row.amount))).toBe(expected);
@@ -279,15 +280,15 @@ describe("生産", () => {
 describe("購買", () => {
   it("仕入高は入荷から返品を引いた合計と一致し、入荷が遅れた発注を数える", async () => {
     const material = await itemByCode("M00033");
-    const [created] = await purchasing.orderShortages(buyer, [{ itemId: material.id, quantity: "40" }]);
-    await approve(created!.id);
-    await receive(created!.id, "10");
+    const created = await orderMaterial(material.id, "40");
+    await approve(created.id);
+    await receive(created.id, "10");
     const lateCount = await dashboard.latePurchaseCount(today);
     await db.purchaseOrderLine.updateMany({
-      where: { purchaseOrderId: created!.id },
+      where: { purchaseOrderId: created.id },
       data: { dueDate: fromIsoDate(addCalendarDays(today, -2)) },
     });
-    await receive(created!.id, "5");
+    await receive(created.id, "5");
     expect(await dashboard.latePurchaseCount(today)).toBe(lateCount + 1);
     expect(await countOf(listPurchaseOrders(purchaseOrderListSchema.parse({ status: "LATE" })))).toBe(lateCount + 1);
 
@@ -306,7 +307,7 @@ describe("購買", () => {
     expect(total(months.map((row) => row.amount))).toBe(net);
     expect(total(suppliers.map((row) => row.amount))).toBe(net);
     expect(months.reduce((count, row) => count + row.count, 0)).toBe(receipts._count);
-    const order = await db.purchaseOrder.findUniqueOrThrow({ where: { id: created!.id }, include: { lines: true } });
+    const order = await db.purchaseOrder.findUniqueOrThrow({ where: { id: created.id }, include: { lines: true } });
     const openBefore = await reports.openPurchaseAmount();
     await purchasing.closePurchaseOrder(buyer, await purchaseTarget(order.id), "残りは不要");
     const line = order.lines[0]!;
@@ -382,8 +383,8 @@ describe("承認を待っている申請", () => {
     const countFor = async (user: typeof management.actor) =>
       (await dashboard.pendingApprovals(user)).find((row) => row.label === "発注")?.count ?? 0;
     const before = await countFor(management.actor);
-    const [created] = await purchasing.orderShortages(buyer, [{ itemId: material.id, quantity: "5" }]);
-    await purchasing.requestPurchaseOrderApproval(buyer, await purchaseTarget(created!.id));
+    const created = await orderMaterial(material.id, "5");
+    await purchasing.requestPurchaseOrderApproval(buyer, await purchaseTarget(created.id));
     expect(await countFor(management.actor)).toBe(before + 1);
     // 申請した本人の分は、承認の権限があっても数えない
     const permissions = new Set([...buyer.actor.permissions, "purchaseOrders.approve" as const]);

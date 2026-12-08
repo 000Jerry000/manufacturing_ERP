@@ -20,6 +20,7 @@ import type { OpenInvoice } from "@/features/payments/queries";
 import { PAYMENT_METHOD_LABELS, type PaymentFormValues, enteredYen, paymentSchema } from "@/features/payments/schema";
 import { optionsOf } from "@/lib/fields";
 import { applyActionErrors } from "@/lib/form-errors";
+import { useSend } from "@/lib/use-send";
 
 type PaymentFormProps = {
   defaultValues: PaymentFormValues;
@@ -30,6 +31,7 @@ type PaymentFormProps = {
 
 export function PaymentForm({ defaultValues, customer, invoices, cancelHref }: PaymentFormProps) {
   const router = useRouter();
+  const send = useSend();
   const form = useForm({ resolver: zodResolver(paymentSchema, undefined, { raw: true }), defaultValues });
   const { control, formState } = form;
   const [method, amount, feeAmount, allocations] = useWatch({
@@ -39,7 +41,7 @@ export function PaymentForm({ defaultValues, customer, invoices, cancelHref }: P
   const isTransfer = method === "TRANSFER";
 
   const onSubmit = form.handleSubmit(async (values) => {
-    const result = await createPaymentAction(values);
+    const result = await send(createPaymentAction, values);
     if (!result.ok) return applyActionErrors(form, result);
     toast.success(`入金を登録しました(${result.data.number})`);
     router.push(`/payments/${result.data.id}`);

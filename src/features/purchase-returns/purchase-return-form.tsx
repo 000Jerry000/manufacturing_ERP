@@ -17,6 +17,7 @@ import {
 } from "@/features/purchase-returns/schema";
 import { optionsOf } from "@/lib/fields";
 import { applyActionErrors } from "@/lib/form-errors";
+import { useSend } from "@/lib/use-send";
 
 export type ReturnableLine = {
   id: string;
@@ -36,6 +37,7 @@ type PurchaseReturnFormProps = {
 
 export function PurchaseReturnForm({ defaultValues, lines, warehouses }: PurchaseReturnFormProps) {
   const router = useRouter();
+  const send = useSend();
   const form = useForm({
     resolver: zodResolver(purchaseReturnSchema, undefined, { raw: true }),
     defaultValues,
@@ -44,7 +46,7 @@ export function PurchaseReturnForm({ defaultValues, lines, warehouses }: Purchas
   const listError = formState.errors.lines?.root?.message ?? formState.errors.lines?.message;
 
   const onSubmit = form.handleSubmit(async (values) => {
-    const result = await createPurchaseReturnAction(values);
+    const result = await send(createPurchaseReturnAction, values);
     if (!result.ok) return applyActionErrors(form, result);
     toast.success(`返品を登録しました(${result.data.number})`);
     router.push(`/goods-receipts/returns/${result.data.id}`);

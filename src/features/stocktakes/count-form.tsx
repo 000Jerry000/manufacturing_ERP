@@ -21,6 +21,7 @@ import { type StocktakeCountFormValues, stocktakeCountSchema } from "@/features/
 import { applyActionErrors } from "@/lib/form-errors";
 import { formatDecimal } from "@/lib/format";
 import { toDecimal } from "@/lib/money";
+import { useSend } from "@/lib/use-send";
 import { cn } from "@/lib/utils";
 
 export type CountRow = {
@@ -45,6 +46,7 @@ type CountFormProps = { values: StocktakeCountFormValues; rows: CountRow[] };
 /** 実棚数を入力する表。何回かに分けて保存できる */
 export function CountForm({ values, rows }: CountFormProps) {
   // 保存や品目の追加で内容が変わったら、入力欄も最新にする
+  const send = useSend();
   const form = useForm({ resolver: zodResolver(stocktakeCountSchema, undefined, { raw: true }), values });
   const { control, formState } = form;
   const [query, setQuery] = useState("");
@@ -53,7 +55,7 @@ export function CountForm({ values, rows }: CountFormProps) {
   const counted = lines.filter((line) => line.countedQuantity !== "").length;
 
   const onSubmit = form.handleSubmit(async (input) => {
-    const result = await saveStocktakeCountsAction(input);
+    const result = await send(saveStocktakeCountsAction, input);
     if (!result.ok) return applyActionErrors(form, result);
     toast.success("実棚数を保存しました");
   });
@@ -148,11 +150,12 @@ function Difference({ control, index, row }: { control: Control<StocktakeCountFo
 
 /** 一覧にない品目の現物があるとき */
 function AddItem({ id, version, isDirty }: { id: string; version: number; isDirty: boolean }) {
+  const send = useSend();
   const [item, setItem] = useState<LookupOption | null>(null);
   const [isPending, startTransition] = useTransition();
   const add = () =>
     startTransition(async () => {
-      const result = await addStocktakeItemAction({ id, version, itemId: item?.id ?? "" });
+      const result = await send(addStocktakeItemAction, { id, version, itemId: item?.id ?? "" });
       if (!result.ok) {
         toast.error(result.error);
         return;

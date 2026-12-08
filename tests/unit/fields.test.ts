@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
+import type { z } from "zod";
+import { goodsReceiptSchema } from "@/features/goods-receipts/schema";
+import { inspectionSchema } from "@/features/inspections/schema";
+import { createMaterialSchema } from "@/features/materials/schema";
+import { paymentSchema } from "@/features/payments/schema";
 import { standardMaterialCost } from "@/features/products/bom";
 import { bomSchema } from "@/features/products/schema";
+import { quotationSchema } from "@/features/quotations/schema";
+import { salesOrderSchema } from "@/features/sales-orders/schema";
+import { workLogSchema } from "@/features/work-logs/schema";
 import { Prisma } from "@/generated/prisma/client";
+import { EMPTY_LINE } from "@/lib/document-lines";
 import {
   decimal,
   integer,
@@ -45,6 +54,89 @@ describe("数値の入力", () => {
     expect(integer("日数", 365).parse("14")).toBe(14);
     expect(integer("日数", 365).safeParse("366").success).toBe(false);
     expect(integer("日数", 365).safeParse("1.5").success).toBe(false);
+  });
+});
+
+describe("読めない値と、項目どうしの検証", () => {
+  const id = "01a255f9-acf6-7169-aff3-7a574f5b34af";
+  const payment = {
+    customerId: id,
+    receivedOn: "2026-12-01",
+    method: "TRANSFER",
+    amount: "100",
+    feeAmount: "",
+    payerName: "",
+    notes: "",
+    allocations: [{ invoiceId: id, amount: "" }],
+  };
+  const receiptLine = { purchaseOrderLineId: id, deliveredQuantity: "1", rejectedQuantity: "0", rejectReason: "" };
+  const receipt = {
+    purchaseOrderId: id,
+    orderVersion: 1,
+    warehouseId: id,
+    receiptDate: "2026-12-01",
+    deliveryNoteNumber: "",
+    notes: "",
+    lines: [receiptLine],
+  };
+  const material = {
+    code: "", name: "丸棒", categoryId: id, grade: "", dimensions: "", unit: "kg", standardCost: "1", orderLot: "1",
+    safetyStock: "1", reorderPoint: "1", leadTimeDays: "1", defaultSupplierId: "", notes: "",
+  };
+  const work = {
+    operationId: id, employeeId: "", workType: "RUN", workDate: "2026-12-01", startTime: "08:30", endTime: "17:00",
+    breakMinutes: "60", goodQuantity: "1", defectQuantity: "", defectCategoryId: "", complete: "NO", notes: "",
+  };
+  const measurement = {
+    standardItemId: "", name: "外径", lowerLimit: "1", upperLimit: "2", unit: "mm", measuredValue: "1.5", judgement: "PASS", notes: "",
+  };
+  const inspection = {
+    type: "FINAL", targetId: id, warehouseId: id, inspectionDate: "2026-12-01", inspectorId: id, standardId: "",
+    quantity: "1", notes: "", measurements: [measurement], defects: [],
+  };
+
+  it.each<[string, z.ZodType, object, string]>([
+    ["入金額", paymentSchema, { ...payment, amount: "" }, "amount"],
+    ["入金額", paymentSchema, { ...payment, amount: "abc" }, "amount"],
+    ["振込手数料", paymentSchema, { ...payment, feeAmount: "abc" }, "feeAmount"],
+    ["消込額", paymentSchema, { ...payment, allocations: [{ invoiceId: id, amount: "-1" }] }, "allocations.0.amount"],
+    ["納品数", goodsReceiptSchema, { ...receipt, lines: [{ ...receiptLine, deliveredQuantity: "abc" }] }, "lines.0.deliveredQuantity"],
+    ["返品数", goodsReceiptSchema, { ...receipt, lines: [{ ...receiptLine, rejectedQuantity: "" }] }, "lines.0.rejectedQuantity"],
+    ["発注点", createMaterialSchema, { ...material, reorderPoint: "" }, "reorderPoint"],
+    ["開始時刻", workLogSchema, { ...work, startTime: "" }, "startTime"],
+    ["規格の下限", inspectionSchema, { ...inspection, measurements: [{ ...measurement, lowerLimit: "abc" }] }, "measurements.0.lowerLimit"],
+  ])("%sが読めない値でも、検証が途中で失敗せず、その項目の誤りだけを示す", (_, schema, input, path) => {
+    const result = schema.safeParse(input);
+    expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual([path]);
+  });
+
+  const line = { ...EMPTY_LINE, itemId: id, quantity: "1", unitPrice: "100", dueDate: "2026-12-10" };
+  const order = {
+    customerId: id, quotationId: "", customerOrderNumber: "", salesRepId: "", subject: "追加分", orderDate: "2026-12-08",
+    deliveryPlace: "", notes: "", internalNotes: "", lines: [line],
+  };
+  const quotation = {
+    customerId: id, salesRepId: "", subject: "追加分", inquiryDate: "", inquiryNotes: "", issueDate: "2026-12-08", validUntil: "2027-01-07",
+    deliveryTerms: "", deliveryPlace: "", paymentTerms: "", notes: "", internalNotes: "", lines: [line],
+  };
+
+  it.each<[string, z.ZodType, object, string[]]>([
+    ["単価と、製品の選択", quotationSchema, { ...quotation, lines: [{ ...line, itemId: "", unitPrice: "" }] }, ["lines.0.unitPrice", "lines.0.name"]],
+    ["単価と、有効期限の前後", quotationSchema, { ...quotation, validUntil: "2026-12-01", lines: [{ ...line, unitPrice: "" }] }, ["lines.0.unitPrice", "validUntil"]],
+    ["単価と、納期の前後", salesOrderSchema, { ...order, lines: [{ ...line, unitPrice: "", dueDate: "2026-12-01" }] }, ["lines.0.unitPrice", "lines.0.dueDate"]],
+    ["終了時刻と、不良の分類", workLogSchema, { ...work, endTime: "", defectQuantity: "1" }, ["endTime", "defectCategoryId"]],
+    ["検査数と、倉庫", inspectionSchema, { ...inspection, quantity: "", warehouseId: "" }, ["quantity", "warehouseId"]],
+  ])("%sの誤りを、一度に示す", (_, schema, input, paths) => {
+    const result = schema.safeParse(input);
+    expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual(paths);
+  });
+
+  it("画面を通らずに届いた、形の違う内容も、検証が途中で失敗せずに断る", () => {
+    for (const schema of [quotationSchema, salesOrderSchema, workLogSchema, inspectionSchema, paymentSchema]) {
+      for (const input of [undefined, null, "", [], {}, { lines: null }, { lines: [null] }, { measurements: [1] }]) {
+        expect(schema.safeParse(input).success).toBe(false);
+      }
+    }
   });
 });
 

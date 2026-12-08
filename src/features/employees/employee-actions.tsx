@@ -23,6 +23,7 @@ import {
   removeEmployeeAction,
   retireEmployeeAction,
 } from "@/features/employees/actions";
+import { useSend } from "@/lib/use-send";
 
 type EmployeeActionsProps = {
   id: string;
@@ -34,11 +35,12 @@ type EmployeeActionsProps = {
 
 export function EmployeeActions({ id, name, isRetired, hasActiveAccount, today }: EmployeeActionsProps) {
   const router = useRouter();
+  const send = useSend();
   const [isPending, startTransition] = useTransition();
 
   const remove = () =>
     startTransition(async () => {
-      const result = await removeEmployeeAction({ id });
+      const result = await send(removeEmployeeAction, { id });
       if (!result.ok) {
         toast.error(result.error);
         return;
@@ -49,7 +51,7 @@ export function EmployeeActions({ id, name, isRetired, hasActiveAccount, today }
 
   const reinstate = () =>
     startTransition(async () => {
-      const result = await reinstateEmployeeAction({ id });
+      const result = await send(reinstateEmployeeAction, { id });
       if (!result.ok) toast.error(result.error);
       else toast.success("退職処理を取り消しました");
     });
@@ -98,6 +100,7 @@ export function EmployeeActions({ id, name, isRetired, hasActiveAccount, today }
 type RetireDialogProps = Pick<EmployeeActionsProps, "id" | "name" | "hasActiveAccount" | "today">;
 
 function RetireDialog({ id, name, hasActiveAccount, today }: RetireDialogProps) {
+  const send = useSend();
   const [open, setOpen] = useState(false);
   const [date, setDate] = useState(today);
   const [error, setError] = useState<string>();
@@ -105,7 +108,7 @@ function RetireDialog({ id, name, hasActiveAccount, today }: RetireDialogProps) 
 
   const retire = () =>
     startTransition(async () => {
-      const result = await retireEmployeeAction({ id, retirementDate: date });
+      const result = await send(retireEmployeeAction, { id, retirementDate: date });
       if (result.ok) {
         setOpen(false);
         toast.success("退職処理を行いました");

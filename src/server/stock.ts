@@ -91,7 +91,9 @@ async function pickLots(tx: Prisma.TransactionClient, movement: NewMovement, qua
           productionOrder: {
             select: {
               salesOrderLineId: true,
-              salesOrderLine: { select: { salesOrder: { select: { status: true } } } },
+              salesOrderLine: {
+                select: { quantity: true, shippedQuantity: true, salesOrder: { select: { status: true } } },
+              },
             },
           },
         },
@@ -102,7 +104,9 @@ async function pickLots(tx: Prisma.TransactionClient, movement: NewMovement, qua
   const rankOf = ({ lot: { productionOrder } }: (typeof balances)[number]) => {
     if (!productionOrder?.salesOrderLineId) return 1;
     if (productionOrder.salesOrderLineId === movement.salesOrderLineId) return 0;
-    return productionOrder.salesOrderLine?.salesOrder.status === "CONFIRMED" ? 2 : 1;
+    const line = productionOrder.salesOrderLine;
+    // 出荷の終わった明細のために製造したものは、余った分なので、自由に使える
+    return line?.salesOrder.status === "CONFIRMED" && line.shippedQuantity.lt(line.quantity) ? 2 : 1;
   };
   const { parts, rest } = takeInOrder(
     balances.toSorted((a, b) => rankOf(a) - rankOf(b)),

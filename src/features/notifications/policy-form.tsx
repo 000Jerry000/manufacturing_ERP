@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { saveNotificationPoliciesAction } from "@/features/notifications/actions";
 import { NOTIFICATION_CATEGORIES } from "@/features/notifications/schema";
 import type { NotificationCategory } from "@/generated/prisma/enums";
+import { useSend } from "@/lib/use-send";
 
 type Policy = { category: NotificationCategory; isEnabled: boolean; isRequired: boolean };
 
@@ -24,13 +25,14 @@ const choiceOf = ({ isEnabled, isRequired }: Policy): Choice =>
 
 /** 会社全体で、どの種類の通知を送るかを決める */
 export function PolicyForm({ policies, canEdit }: { policies: Policy[]; canEdit: boolean }) {
+  const send = useSend();
   const [rows, setRows] = useState(policies);
   const [isPending, startTransition] = useTransition();
   const isDirty = rows.some((row, index) => choiceOf(row) !== choiceOf(policies[index]!));
 
   const save = () =>
     startTransition(async () => {
-      const result = await saveNotificationPoliciesAction({ policies: rows });
+      const result = await send(saveNotificationPoliciesAction, { policies: rows });
       if (!result.ok) toast.error(result.error);
       else toast.success("会社全体の通知の設定を変更しました");
     });

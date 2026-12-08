@@ -1,5 +1,9 @@
 import "server-only";
 import { loadCalendar } from "@/features/calendar/service";
+import { materialSpecification } from "@/features/lookup/options";
+import { checkMaterials, remainingMaterials } from "@/features/production/availability";
+import { OPEN_PRODUCTION_STATUSES } from "@/features/production/schema";
+import { productionLabel } from "@/features/production/service";
 import { PURCHASE_REQUEST_AUDIT_COLUMNS } from "@/features/purchase-requests/columns";
 import {
   type PurchaseRequestDetail,
@@ -11,20 +15,21 @@ import {
   type PurchaseRequestInput,
   purchaseRequestSchema,
 } from "@/features/purchase-requests/schema";
-import { getSuggestions } from "@/features/replenishment/queries";
+import { roundUpToLot } from "@/features/replenishment/calc";
 import type { ReorderLine } from "@/features/replenishment/schema";
+import { claimSuggestions } from "@/features/replenishment/service";
 import type { Prisma } from "@/generated/prisma/client";
-import type { PurchaseRequestSource, PurchaseRequestStatus } from "@/generated/prisma/enums";
+import type { PurchaseRequestStatus } from "@/generated/prisma/enums";
 import { describe, diffDescriptions, removedDescription } from "@/lib/audit";
 import { EMPTY_LINE } from "@/lib/document-lines";
-import { businessToday, fromIsoDate } from "@/lib/format";
-import { lineAmount, sum } from "@/lib/money";
+import { businessToday, fromIsoDate, toIsoDate } from "@/lib/format";
+import { lineAmount, sum, toDecimal } from "@/lib/money";
 import { assertNotSelfApproval, assertStatus, notifyApprovers, notifyRequester } from "@/server/approvals";
 import { writeAudit } from "@/server/audit";
 import { BusinessError, type ServiceContext, nowOf } from "@/server/context";
 import { db } from "@/server/db";
 import { assertLineQuantity, auditStatusChange, describeLines, withRemovedLabels } from "@/server/documents";
-import { lockRow } from "@/server/locks";
+import { lockItemsForReorder, lockRow } from "@/server/locks";
 import { nextDocumentNumber } from "@/server/numbering";
 
 type Target = { id: string; version: number };
@@ -89,13 +94,13 @@ async function createIn(
   tx: Prisma.TransactionClient,
   context: ServiceContext,
   input: PurchaseRequestInput,
-  source: PurchaseRequestSource,
+  origin: { source: "MANUAL" | "REORDER" } | { source: "PRODUCTION"; productionOrderId: string },
 ) {
   const { header, lines } = await buildData(tx, input);
   const row = await tx.purchaseRequest.create({
     data: {
       ...header,
-      source,
+      ...origin,
       number: await nextDocumentNumber(tx, "PR", input.requestDate),
       createdById: context.actor?.id,
       createdAt: context.now,
@@ -115,45 +120,94 @@ async function createIn(
 }
 
 export const createPurchaseRequest = (context: ServiceContext, input: PurchaseRequestInput) =>
-  db.$transaction((tx) => createIn(tx, context, input, "MANUAL"));
+  db.$transaction((tx) => createIn(tx, context, input, { source: "MANUAL" }));
 
 /** 手配の提案で選んだ材料を、1 件の購買依頼にする。希望納期は、安全在庫を保てる日にする */
 export async function requestReorder(context: ServiceContext, reorder: ReorderLine[]) {
   return db.$transaction(async (tx) => {
-    const today = businessToday(nowOf(context));
-    const itemIds = reorder.map((line) => line.itemId);
-    const suggestions = await getSuggestions(tx, { today, itemIds });
-    const materials = await tx.material.findMany({
-      where: { itemId: { in: itemIds } },
-      include: { item: true, defaultSupplier: true },
-    });
-    const calendar = await loadCalendar(tx);
-    const user = context.actor
-      ? await tx.user.findUnique({ where: { id: context.actor.id }, include: { employee: true } })
-      : null;
-    const lines = reorder.map(({ itemId, quantity }) => {
-      const material = materials.find((row) => row.itemId === itemId);
-      if (!material) throw new BusinessError("選択した材料が見つかりません。画面を再読み込みしてください。");
-      const suggestion = suggestions.find((row) => row.position.itemId === itemId);
-      return {
-        ...EMPTY_LINE,
-        itemId,
-        specification: suggestion?.specification ?? "",
-        quantity,
-        unit: material.item.unit,
-        dueDate: suggestion?.dueDate ?? calendar.shift(today, material.item.leadTimeDays),
-        supplierId: material.defaultSupplier?.isActive ? material.defaultSupplier.id : "",
-      };
-    });
+    const { today, lines } = await claimSuggestions(tx, context, reorder);
     const input = purchaseRequestSchema.parse({
       requestDate: today,
-      departmentId: user?.employee?.departmentId ?? "",
+      departmentId: await ownDepartmentId(tx, context),
       purpose: "発注点を下回る材料の補充",
       notes: "",
-      lines,
+      lines: lines.map(({ material, quantity, suggestion }) => ({
+        ...requestLineOf(material, quantity),
+        dueDate: suggestion.dueDate,
+      })),
     });
-    return createIn(tx, context, input, "REORDER");
+    return createIn(tx, context, input, { source: "REORDER" });
   });
+}
+
+/**
+ * 製造指示の部材のうち、在庫と、手配済みの入荷では足りない材料を、1 件の購買依頼にする。
+ * 希望納期は、製造を始める前の稼働日にする。調達日数より早くは届かないため、間に合わない場合は、届く見込みの日にする。
+ */
+export async function requestShortages(context: ServiceContext, target: Target) {
+  return db.$transaction(async (tx) => {
+    await lockRow(tx, "production_orders", target.id, target.version);
+    const order = await tx.productionOrder.findUniqueOrThrow({
+      where: { id: target.id },
+      include: { item: true, materials: { orderBy: { lineNumber: "asc" } } },
+    });
+    assertStatus(order.status, OPEN_PRODUCTION_STATUSES, "完成か取消のあとは、部材の購買を依頼できません。");
+    const remaining = remainingMaterials(order.materials);
+    await lockItemsForReorder(tx, remaining.map((row) => row.itemId));
+    const plannedStart = toIsoDate(order.plannedStart);
+    const shortages = (await checkMaterials(tx, remaining, { startDate: plannedStart, own: remaining })).filter(
+      (row) => row.status === "SHORT",
+    );
+    if (shortages.length === 0) {
+      throw new BusinessError("足りない部材はありません。画面を開いたあとに、ほかの利用者が手配した可能性があります。");
+    }
+    const materials = await tx.material.findMany({
+      where: { itemId: { in: shortages.map((row) => row.itemId) } },
+      include: { item: true, defaultSupplier: true },
+    });
+    if (materials.length === 0) {
+      throw new BusinessError("足りないのは、社内で作る半製品だけです。半製品の生産計画を登録してください。");
+    }
+    const today = businessToday(nowOf(context));
+    const calendar = await loadCalendar(tx);
+    const wanted = calendar.shift(plannedStart, -1);
+    const label = productionLabel(order);
+    const input = purchaseRequestSchema.parse({
+      requestDate: today,
+      departmentId: order.departmentId ?? (await ownDepartmentId(tx, context)),
+      purpose: `製造指示 ${label} の部材`.slice(0, 200),
+      notes: "",
+      lines: shortages.flatMap(({ itemId, shortage }) => {
+        const material = materials.find((row) => row.itemId === itemId);
+        if (!material) return [];
+        const arrival = calendar.shift(today, material.item.leadTimeDays);
+        return {
+          ...requestLineOf(material, roundUpToLot(toDecimal(shortage), material.orderLot).toString()),
+          dueDate: wanted > arrival ? wanted : arrival,
+        };
+      }),
+    });
+    return createIn(tx, context, input, { source: "PRODUCTION", productionOrderId: order.id });
+  });
+}
+
+type MaterialRow = Prisma.MaterialGetPayload<{ include: { item: true; defaultSupplier: true } }>;
+
+/** 材料の登録内容から作る、依頼の明細 */
+const requestLineOf = (material: MaterialRow, quantity: string) => ({
+  ...EMPTY_LINE,
+  itemId: material.itemId,
+  specification: materialSpecification(material),
+  quantity,
+  unit: material.item.unit,
+  supplierId: material.defaultSupplier?.isActive ? material.defaultSupplier.id : "",
+});
+
+/** 操作している人の部署。利用者が社員に結び付いていなければ空 */
+async function ownDepartmentId(tx: Prisma.TransactionClient, context: ServiceContext): Promise<string> {
+  if (!context.actor) return "";
+  const user = await tx.user.findUnique({ where: { id: context.actor.id }, include: { employee: true } });
+  return user?.employee?.departmentId ?? "";
 }
 
 async function findForUpdate(tx: Prisma.TransactionClient, { id, version }: Target) {

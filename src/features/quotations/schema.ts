@@ -3,6 +3,7 @@ import type { StatusTone } from "@/components/common/status-badge";
 import type { QuotationStatus } from "@/generated/prisma/enums";
 import { linesOf, salesLineFields } from "@/lib/document-lines";
 import {
+  evenIfUnreadable,
   optionalDate,
   optionalId,
   optionalText,
@@ -48,7 +49,7 @@ const line = z.object({ ...salesLineFields, itemId: optionalId }).superRefine((v
   if (!value.itemId && !value.name) {
     context.addIssue({ code: "custom", path: ["name"], message: "品名を入力するか、製品を選択してください" });
   }
-});
+}, evenIfUnreadable);
 
 export const quotationSchema = z
   .object({
@@ -69,6 +70,7 @@ export const quotationSchema = z
   .refine((value) => value.validUntil >= value.issueDate, {
     path: ["validUntil"],
     message: "見積日以降の日付を入力してください",
+    ...evenIfUnreadable,
   });
 
 export const updateQuotationSchema = versionedInput(quotationSchema);

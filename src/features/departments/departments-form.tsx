@@ -11,11 +11,13 @@ import { Input } from "@/components/ui/input";
 import { saveDepartmentsAction } from "@/features/departments/actions";
 import { departmentsSchema } from "@/features/departments/schema";
 import { applyActionErrors } from "@/lib/form-errors";
+import { useSend } from "@/lib/use-send";
 
 type DepartmentsFormProps = { departments: { id: string; name: string; employeeCount: number }[] };
 
 export function DepartmentsForm({ departments }: DepartmentsFormProps) {
   const router = useRouter();
+  const send = useSend();
   const form = useForm({
     resolver: zodResolver(departmentsSchema),
     defaultValues: { departments: departments.map(({ id, name }) => ({ departmentId: id, name })) },
@@ -28,7 +30,7 @@ export function DepartmentsForm({ departments }: DepartmentsFormProps) {
   const countOf = (id: string) => departments.find((row) => row.id === id)?.employeeCount ?? 0;
 
   const onSubmit = form.handleSubmit(async (values) => {
-    const result = await saveDepartmentsAction(values);
+    const result = await send(saveDepartmentsAction, values);
     if (!result.ok) return applyActionErrors(form, result);
     toast.success("部署を変更しました");
     router.push("/departments");

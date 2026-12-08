@@ -51,6 +51,7 @@ export default async function NewPurchaseReturnPage({ searchParams }: PageProps<
         warehouses={warehouses.map((row) => ({ value: row.id, label: row.name }))}
         defaultValues={{
           goodsReceiptId: receipt.id,
+          receiptVersion: receipt.version,
           warehouseId: receipt.warehouseId,
           returnDate: businessToday(),
           reason: "",
