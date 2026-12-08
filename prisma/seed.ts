@@ -27,6 +27,7 @@ async function seedRoles() {
         name,
         description,
         sortOrder: (index + 1) * 10,
+        isSystem: true,
         permissions: {
           create: withRequiredViews(permissions).map((permission) => ({ permission })),
         },

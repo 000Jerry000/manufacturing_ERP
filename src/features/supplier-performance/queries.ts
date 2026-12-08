@@ -42,7 +42,8 @@ type PerformanceRow = {
 export const evaluationStart = (months: string, today = businessToday()) =>
   `${addMonths(today.slice(0, 7), 1 - Number(months))}-01`;
 
-export async function evaluateSuppliers(from: string, supplierId: string | null = null) {
+/** to を省略すると、今日までを評価する。納期を過ぎた発注残は、期間に関係なく現在の数を返す */
+export async function evaluateSuppliers(from: string, supplierId: string | null = null, to = businessToday()) {
   const today = businessToday();
   const [setting, rows] = await Promise.all([
     getCompanySetting(),
@@ -59,7 +60,7 @@ export async function evaluateSuppliers(from: string, supplierId: string | null 
         JOIN goods_receipts r ON r.id = rl.goods_receipt_id AND r.cancelled_at IS NULL
         JOIN purchase_order_lines l ON l.id = rl.purchase_order_line_id
         JOIN purchase_orders o ON o.id = l.purchase_order_id
-        WHERE r.receipt_date BETWEEN ${from}::date AND ${today}::date
+        WHERE r.receipt_date BETWEEN ${from}::date AND ${to}::date
       ),
       overdue AS (
         SELECT o.supplier_id, COUNT(*)::int AS lines
@@ -76,7 +77,7 @@ export async function evaluateSuppliers(from: string, supplierId: string | null 
         COUNT(*) FILTER (WHERE v.defects > 0)::int AS defect_lines,
         COALESCE(SUM(v.amount), 0) - COALESCE((SELECT SUM(t.amount) FROM purchase_returns t
           WHERE t.supplier_id = s.id AND t.cancelled_at IS NULL
-            AND t.return_date BETWEEN ${from}::date AND ${today}::date), 0) AS amount,
+            AND t.return_date BETWEEN ${from}::date AND ${to}::date), 0) AS amount,
         COALESCE(MAX(d.lines), 0) AS overdue
       FROM suppliers s
       LEFT JOIN received v ON v.supplier_id = s.id

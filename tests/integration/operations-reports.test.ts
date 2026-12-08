@@ -155,7 +155,7 @@ describe("勤怠の分析", () => {
     expect(overtime(employees)).toBe(overtime(months));
     expect(operations.totalAttendance(months).overtimeMinutes).toBe(overtime(months));
     expect(overtime(months) - overtime(before)).toBe(dates.length * 180);
-    const isOver = dates.length * 180 > operations.OVERTIME_LIMIT_MINUTES;
+    const isOver = dates.length * 180 > 45 * 60;
     expect(employees.find((row) => row.id === employee.id)!.overLimit).toBe(isOver ? 1 : 0);
   });
 });

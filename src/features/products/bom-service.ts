@@ -1,8 +1,8 @@
 import "server-only";
-import { type BomLineRow, getBomOn } from "@/features/products/queries";
+import { type BomLineRow, bomInclude, getBomOn } from "@/features/products/queries";
 import type { BomInput } from "@/features/products/schema";
 import type { Prisma } from "@/generated/prisma/client";
-import { type Description, diffDescriptions } from "@/lib/audit";
+import { type Description, diffDescriptions, removedDescription } from "@/lib/audit";
 import { businessToday, formatDate, fromIsoDate, toIsoDate } from "@/lib/format";
 import { toDecimal } from "@/lib/money";
 import { writeAudit } from "@/server/audit";
@@ -150,7 +150,10 @@ export async function updateBom(
 export async function removeBomVersion(context: ServiceContext, { id }: { id: string }) {
   await db.$transaction(async (tx) => {
     await lockBoms(tx);
-    const bom = await tx.bom.findUnique({ where: { id }, include: { product: { include: { item: true } } } });
+    const bom = await tx.bom.findUnique({
+      where: { id },
+      include: { ...bomInclude, product: { include: { item: true } } },
+    });
     if (!bom) throw new BusinessError("対象の版が見つかりません。画面を再読み込みしてください。");
     if (toIsoDate(bom.effectiveFrom) <= businessToday(nowOf(context))) {
       throw new BusinessError("適用が始まった版は取り消せません。正しい内容で、新しい版を登録してください。");
@@ -169,6 +172,7 @@ export async function removeBomVersion(context: ServiceContext, { id }: { id: st
       entityId: bom.productId,
       entityLabel: label,
       summary: `製品「${label}」の部品構成の第${bom.revision}版(${formatDate(bom.effectiveFrom)}から適用)を取り消しました`,
+      changes: removedDescription(describeBom(bom.lines)),
     });
   });
 }

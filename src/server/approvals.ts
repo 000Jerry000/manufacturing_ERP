@@ -1,6 +1,6 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
-import { notify } from "@/features/notifications/service";
+import { type NotificationContent, notify } from "@/features/notifications/service";
 import type { Permission } from "@/lib/permissions";
 import { BusinessError, type ServiceContext } from "@/server/context";
 
@@ -15,7 +15,8 @@ export async function usersWithPermission(tx: Prisma.TransactionClient, permissi
   return users.map((user) => user.id);
 }
 
-type ApprovalTarget = { title: string; body: string; href: string };
+/** 種類を省略すると、承認者には「承認の依頼」、申請者には「申請の結果」として知らせる */
+type ApprovalTarget = { title: string; body: string; href: string; category?: NotificationContent["category"] };
 
 /** 承認できる人に、申請があったことを知らせる */
 export async function notifyApprovers(
@@ -29,7 +30,7 @@ export async function notifyApprovers(
     tx,
     context,
     approvers.filter((id) => id !== context.actor?.id),
-    target,
+    { category: "APPROVAL_REQUEST", ...target },
   );
 }
 
@@ -40,7 +41,9 @@ export async function notifyRequester(
   requesterId: string | null,
   target: ApprovalTarget,
 ) {
-  if (requesterId && requesterId !== context.actor?.id) await notify(tx, context, [requesterId], target);
+  if (requesterId && requesterId !== context.actor?.id) {
+    await notify(tx, context, [requesterId], { category: "APPROVAL_RESULT", ...target });
+  }
 }
 
 /** 申請した本人による承認を防ぐ(少人数でも運用できるよう、システム管理者は除く) */

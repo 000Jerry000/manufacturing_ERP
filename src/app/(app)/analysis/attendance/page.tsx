@@ -5,13 +5,13 @@ import { SectionCard } from "@/components/common/section-card";
 import { StatTiles } from "@/components/common/stat-tiles";
 import { monthTick } from "@/features/reports/display";
 import {
-  OVERTIME_LIMIT_MINUTES,
   attendanceByDepartment,
   attendanceByEmployee,
   attendanceByMonth,
   totalAttendance,
 } from "@/features/reports/operations";
-import { ReportPage, ReportTable, loadReportContext } from "@/features/reports/report-page";
+import { AnalysisPage, ReportTable, loadAnalysisContext } from "@/features/reports/report-page";
+import { getSystemSetting } from "@/features/settings/service";
 import { hoursOf, hoursText } from "@/features/work-logs/summary";
 import { formatCount } from "@/lib/format";
 import { toDecimal } from "@/lib/money";
@@ -19,18 +19,17 @@ import { toDecimal } from "@/lib/money";
 export const metadata: Metadata = { title: "勤怠の分析" };
 
 export default async function AttendanceAnalysisPage({ searchParams }: PageProps<"/analysis/attendance">) {
-  const context = await loadReportContext("attendance", await searchParams, "attendance.view");
+  const context = await loadAnalysisContext("attendance", await searchParams);
   const { range } = context;
   // 月ごとの集計を先に読み込み、ほかの集計ではその結果を使う
-  const months = await attendanceByMonth(range);
+  const [months, { overtimeLimitHours: limitHours }] = await Promise.all([attendanceByMonth(range), getSystemSetting()]);
   const [departments, employees] = await Promise.all([attendanceByDepartment(range), attendanceByEmployee(range)]);
   const total = totalAttendance(months);
   const personMonths = months.reduce((count, row) => count + row.employees, 0);
-  const limitHours = OVERTIME_LIMIT_MINUTES / 60;
 
   return (
-    <ReportPage
-      report="attendance"
+    <AnalysisPage
+      analysis="attendance"
       context={context}
       description="勤怠の記録から、勤務時間、残業、遅刻と早退、休暇を集計します。承認した月は、承認したときの集計です。"
     >
@@ -99,6 +98,6 @@ export default async function AttendanceAnalysisPage({ searchParams }: PageProps
         <ReportTable table="attendance-by-department" rows={departments} context={context} />
         <ReportTable table="attendance-by-employee" rows={employees} context={context} />
       </div>
-    </ReportPage>
+    </AnalysisPage>
   );
 }

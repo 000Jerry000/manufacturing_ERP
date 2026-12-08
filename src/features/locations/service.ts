@@ -61,6 +61,7 @@ export const locationLifecycle = defineLifecycle({
   noun: "棚番",
   statusLabels: { active: "使用中", inactive: "使用停止" },
   find: (tx, id) => tx.storageLocation.findUnique({ where: { id } }),
+  describe: describeLocation,
   setActive: async (tx, id, isActive) => {
     if (!isActive && (await tx.itemLocation.count({ where: { locationId: id } })) > 0) {
       throw new BusinessError("品目を割り当てている棚番は使用停止にできません。先に、品目の置き場を変更してください。");

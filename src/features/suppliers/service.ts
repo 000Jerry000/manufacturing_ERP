@@ -69,6 +69,7 @@ export const supplierLifecycle = defineLifecycle({
   noun: "仕入先",
   statusLabels: { active: "取引中", inactive: "取引停止" },
   find: (tx, id) => tx.supplier.findUnique({ where: { id } }),
+  describe: (row) => describe(SUPPLIER_COLUMNS, row),
   setActive: (tx, id, isActive) =>
     tx.supplier.update({ where: { id }, data: { isActive, version: { increment: 1 } } }),
   remove: (tx, id) => tx.supplier.delete({ where: { id } }),

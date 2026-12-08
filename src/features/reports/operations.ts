@@ -15,6 +15,7 @@ import {
   productionByMonth,
   salesByMonth,
 } from "@/features/reports/queries";
+import { getSystemSetting } from "@/features/settings/service";
 import { type WorkGroup, workByGroup, workByPeriod } from "@/features/work-logs/summary";
 import type { Prisma } from "@/generated/prisma/client";
 import type { InspectionType } from "@/generated/prisma/enums";
@@ -25,7 +26,7 @@ import { db } from "@/server/db";
 
 /**
  * 労務・原価・勤怠・品質の集計と、経営ダッシュボードの指標。
- * 呼び出し側で、分析の種類ごとの権限(REPORTS)を確認してから使うこと。
+ * 呼び出し側で、分析の種類ごとの権限(ANALYSES)を確認してから使うこと。
  */
 
 type Numeric = Prisma.Decimal | null;
@@ -47,39 +48,42 @@ const loadSheets = cache(async (from: string, to: string): Promise<MonthlyAttend
   return sheets;
 });
 
-/** 1 か月の残業がこの時間(分)を超えた人を、注意が必要な人として示す。労使協定で決められる上限の原則 */
-export const OVERTIME_LIMIT_MINUTES = 45 * 60;
-
-const summarizeSheets = (sheets: MonthlyAttendance[]) => ({
+/** limit は、業務の基準で決めた 1 か月の残業の上限(分)。超えた人を、注意が必要な人として示す */
+const summarizeSheets = (sheets: MonthlyAttendance[], limit: number) => ({
   ...sumTotals(sheets.map((sheet) => sheet.totals)),
   employees: new Set(sheets.filter((sheet) => sheet.totals.workDays > 0).map((sheet) => sheet.employee.id)).size,
   maxOvertimeMinutes: Math.max(0, ...sheets.map((sheet) => sheet.totals.overtimeMinutes)),
   /** 残業が上限を超えた、社員と月の組み合わせの数 */
-  overLimit: sheets.filter((sheet) => sheet.totals.overtimeMinutes > OVERTIME_LIMIT_MINUTES).length,
+  overLimit: sheets.filter((sheet) => sheet.totals.overtimeMinutes > limit).length,
 });
 
+const overtimeLimit = async () => (await getSystemSetting()).overtimeLimitHours * 60;
+
 export async function attendanceByMonth(range: MonthRange) {
+  const limit = await overtimeLimit();
   const groups = Map.groupBy(await loadSheets(range.from, range.to), (sheet) => sheet.month);
-  return monthsBetween(range).map((month) => ({ month, ...summarizeSheets(groups.get(month) ?? []) }));
+  return monthsBetween(range).map((month) => ({ month, ...summarizeSheets(groups.get(month) ?? [], limit) }));
 }
 
 export type AttendanceMonthRow = Awaited<ReturnType<typeof attendanceByMonth>>[number];
 
 export async function attendanceByDepartment(range: MonthRange) {
+  const limit = await overtimeLimit();
   const groups = Map.groupBy(await loadSheets(range.from, range.to), (sheet) => sheet.employee.department.name);
   return [...groups]
-    .map(([name, sheets]) => ({ name, ...summarizeSheets(sheets) }))
+    .map(([name, sheets]) => ({ name, ...summarizeSheets(sheets, limit) }))
     .toSorted((a, b) => b.overtimeMinutes - a.overtimeMinutes || (a.name < b.name ? -1 : 1));
 }
 
 export type AttendanceDepartmentRow = Awaited<ReturnType<typeof attendanceByDepartment>>[number];
 
 export async function attendanceByEmployee(range: MonthRange) {
+  const limit = await overtimeLimit();
   const groups = Map.groupBy(await loadSheets(range.from, range.to), (sheet) => sheet.employee.id);
   return [...groups]
     .map(([id, sheets]) => {
       const { code, name, department } = sheets.at(-1)!.employee;
-      return { id, code, name, department: department.name, ...summarizeSheets(sheets) };
+      return { id, code, name, department: department.name, ...summarizeSheets(sheets, limit) };
     })
     // 期間中に退職した人などで、記録が 1 日もない人は並べない
     .filter((row) => row.workDays + row.leaveDays + row.absenceDays > 0)

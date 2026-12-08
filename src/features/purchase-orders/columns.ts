@@ -4,9 +4,9 @@ import type { Column } from "@/lib/audit";
 import { formatDate } from "@/lib/format";
 
 const PRICE_COLUMNS: readonly Column<PurchaseOrderRow>[] = [
-  ["小計(税抜)", (row) => row.subtotal.toString(), "number"],
-  ["消費税", (row) => row.taxAmount.toString(), "number"],
-  ["合計(税込)", (row) => row.totalAmount.toString(), "number"],
+  ["小計(税抜)", (row) => row.subtotal.toString(), "yen"],
+  ["消費税", (row) => row.taxAmount.toString(), "yen"],
+  ["合計(税込)", (row) => row.totalAmount.toString(), "yen"],
 ];
 
 export const purchaseOrderListColumns = (showPrice: boolean): readonly Column<PurchaseOrderRow>[] => [

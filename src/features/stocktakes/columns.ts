@@ -21,7 +21,7 @@ export const stocktakeColumns = (permissions: ReadonlySet<Permission>): readonly
   ["差異", ({ line }) => differenceOf(line)?.toString() ?? "", "number"],
   ["単位", ({ line }) => line.item.unit],
   ...(canViewAllStockCost(permissions)
-    ? ([["差異の金額", ({ line }) => differenceAmount(line).toString(), "number"]] as const satisfies readonly Column<StocktakeLineRow>[])
+    ? ([["差異の金額", ({ line }) => differenceAmount(line).toString(), "yen"]] as const satisfies readonly Column<StocktakeLineRow>[])
     : []),
   ["理由", ({ line }) => line.reason],
   ["数えた人", ({ line }) => line.countedBy?.name ?? ""],

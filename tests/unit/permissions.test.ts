@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MODULE_KEYS, ROLE_CODES, ROLE_DEFAULTS, GRANTABLE_PERMISSIONS, withRequiredViews } from "@/lib/permissions";
 import { NAV_GROUPS, visibleNavigation } from "@/lib/navigation";
-import { resolvePermissions } from "@/server/auth/session";
+import { resolvePermissions } from "@/lib/permissions";
 
 describe("権限カタログ", () => {
   it("初期ロールの権限は、付与できる権限だけで構成される", () => {
@@ -23,7 +23,7 @@ describe("権限カタログ", () => {
 
   it("すべてのモジュールにメニューから進め、同じ画面は重複しない", () => {
     const items = NAV_GROUPS.flatMap((group) => group.items);
-    const modules = new Set(items.map((item) => item.permission.split(".")[0]));
+    const modules = new Set(items.flatMap((item) => [item.permission].flat().map((permission) => permission.split(".")[0])));
     expect([...modules].toSorted()).toEqual([...MODULE_KEYS].toSorted());
     expect(new Set(items.map((item) => item.href)).size).toBe(items.length);
   });
@@ -46,6 +46,10 @@ describe("権限の解決", () => {
 
   it("権限のないグループはメニューに表示しない", () => {
     const groups = visibleNavigation(new Set(["inventory.view"]));
-    expect(groups.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([["在庫管理", ["在庫の概況", "在庫照会"]]]);
+    expect(groups.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([
+      ["在庫管理", ["在庫の概況", "在庫照会"]],
+      ["マスタ管理", ["マスタの一覧"]],
+      ["経営分析", ["帳票"]],
+    ]);
   });
 });

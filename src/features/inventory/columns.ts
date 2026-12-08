@@ -30,8 +30,8 @@ export const inventoryColumns = (permissions: Permissions): readonly Column<Inve
   ["不足", (row) => row.shortage.toString(), "number"],
   ...(canViewAnyCost(permissions)
     ? ([
-        ["評価単価", (row) => row.unitCost?.toString() ?? "", "number"],
-        ["在庫金額", (row) => row.value?.toString() ?? "", "number"],
+        ["評価単価", (row) => row.unitCost?.toString() ?? "", "yen"],
+        ["在庫金額", (row) => row.value?.toString() ?? "", "yen"],
       ] as const satisfies readonly Column<InventoryRow>[])
     : []),
 ];
@@ -49,8 +49,8 @@ export const movementColumns = (permissions: Permissions): readonly Column<Movem
   ["倉庫の残高", (row) => row.balanceAfter.toString(), "number"],
   ...(canViewAnyCost(permissions)
     ? ([
-        ["単価", (row) => (canViewStockCost(permissions, row.item.type) ? row.unitCost.toString() : ""), "number"],
-        ["金額", (row) => (canViewStockCost(permissions, row.item.type) ? row.amount.toString() : ""), "number"],
+        ["単価", (row) => (canViewStockCost(permissions, row.item.type) ? row.unitCost.toString() : ""), "yen"],
+        ["金額", (row) => (canViewStockCost(permissions, row.item.type) ? row.amount.toString() : ""), "yen"],
       ] as const satisfies readonly Column<MovementRow>[])
     : []),
   ["内容", (row) => row.reason],
@@ -58,8 +58,8 @@ export const movementColumns = (permissions: Permissions): readonly Column<Movem
 ];
 
 const MATERIAL_COST_COLUMNS: readonly Column<MaterialStockRow>[] = [
-  ["平均仕入単価", (row) => row.unitCost?.toString() ?? "", "number"],
-  ["在庫金額", (row) => row.value?.toString() ?? "", "number"],
+  ["平均仕入単価", (row) => row.unitCost?.toString() ?? "", "yen"],
+  ["在庫金額", (row) => row.value?.toString() ?? "", "yen"],
 ];
 
 export const materialStockColumns = (permissions: Permissions): readonly Column<MaterialStockRow>[] => [
@@ -83,8 +83,8 @@ export const materialStockColumns = (permissions: Permissions): readonly Column<
 ];
 
 const PRODUCT_COST_COLUMNS: readonly Column<LotStockRow>[] = [
-  ["評価単価", (row) => row.unitCost?.toString() ?? "", "number"],
-  ["在庫金額", (row) => row.value?.toString() ?? "", "number"],
+  ["評価単価", (row) => row.unitCost?.toString() ?? "", "yen"],
+  ["在庫金額", (row) => row.value?.toString() ?? "", "yen"],
 ];
 
 export const productStockColumns = (permissions: Permissions): readonly Column<LotStockRow>[] => [

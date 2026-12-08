@@ -1,8 +1,6 @@
 import { z } from "zod";
-import type { RoleCode } from "@/generated/prisma/enums";
 import { kanaText, optionalEmail, optionalId, requiredText } from "@/lib/fields";
 import { listParams } from "@/lib/list-params";
-import { ROLE_CODES } from "@/lib/permissions";
 
 export const userInputSchema = z.object({
   name: requiredText("氏名", 100),
@@ -11,7 +9,7 @@ export const userInputSchema = z.object({
   /** 社員以外のアカウントでは未設定 */
   employeeId: optionalId,
   roleCodes: z
-    .array(z.enum(ROLE_CODES as [RoleCode, ...RoleCode[]]))
+    .array(z.string().max(30))
     .min(1, "ロールを1つ以上選択してください")
     .transform((codes) => [...new Set(codes)]),
 });
@@ -29,7 +27,7 @@ export const USER_SORT_KEYS = ["nameKana", "email", "lastLoginAt", "createdAt"] 
 
 export const userListSchema = z.object({
   q: listParams.text,
-  role: listParams.choice(["ALL", ...ROLE_CODES] as ["ALL", ...RoleCode[]], "ALL"),
+  role: listParams.code,
   status: listParams.choice(["all", "active", "inactive"], "all"),
   sort: listParams.choice(USER_SORT_KEYS, "nameKana"),
   dir: listParams.direction("asc"),

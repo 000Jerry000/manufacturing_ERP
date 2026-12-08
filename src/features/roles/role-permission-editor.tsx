@@ -1,13 +1,20 @@
 "use client";
 
-import { Loader2 } from "lucide-react";
+import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
+import { ActionButton, type ActionField } from "@/components/common/action-button";
+import { StatusBadge } from "@/components/common/status-badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { updateRolePermissionsAction } from "@/features/roles/actions";
-import type { RoleCode } from "@/generated/prisma/enums";
+import {
+  createRoleAction,
+  deleteRoleAction,
+  updateRoleAction,
+  updateRolePermissionsAction,
+} from "@/features/roles/actions";
+import { NO_COPY } from "@/features/roles/schema";
 import { NAV_GROUPS } from "@/lib/navigation";
 import {
   ACTION_LABELS,
@@ -21,21 +28,27 @@ import {
 import { cn } from "@/lib/utils";
 
 type RoleRow = {
-  code: RoleCode;
+  id: string;
+  version: number;
+  code: string;
   name: string;
   description: string;
+  sortOrder: number;
+  isSystem: boolean;
+  userCount: number;
   activeUserCount: number;
   permissions: Permission[];
 };
 
 const ACTIONS = Object.keys(ACTION_LABELS) as PermissionAction[];
 
+/** 複数の権限のどれかで開ける画面は、それぞれの業務の画面で示しているため、ここには並べない */
 const NAV_ITEMS = NAV_GROUPS.flatMap((group) =>
-  group.items.map(({ label, permission }) => ({
-    group: group.label,
-    label,
-    module: permission.split(".")[0] as ModuleKey,
-  })),
+  group.items.flatMap(({ label, permission }) =>
+    typeof permission === "string"
+      ? [{ group: group.label, label, module: permission.split(".")[0] as ModuleKey }]
+      : [],
+  ),
 );
 
 /** 左のメニューと同じ並びで表示する。同じ権限で開く画面が複数あるときは、最初の画面の行にまとめる */
@@ -51,22 +64,73 @@ const MODULE_GROUPS = NAV_GROUPS.map(({ label }) => ({
   })),
 }));
 
-export function RolePermissionEditor({ roles, canEdit }: { roles: RoleRow[]; canEdit: boolean }) {
-  const [selectedCode, setSelectedCode] = useState<RoleCode>(roles[0]!.code);
-  const selected = roles.find((role) => role.code === selectedCode)!;
+const fieldsOf = (role: Pick<RoleRow, "name" | "description" | "sortOrder">): ActionField[] => [
+  { name: "name", label: "ロール名", required: true, defaultValue: role.name },
+  { name: "description", label: "説明", defaultValue: role.description, hint: "利用者にロールを割り当てる画面に表示します" },
+  { name: "sortOrder", label: "表示順", type: "decimal", required: true, defaultValue: String(role.sortOrder) },
+];
+
+type RolePermissionEditorProps = {
+  roles: RoleRow[];
+  canEdit: boolean;
+  /** 最初に選ぶロール */
+  initialCode: string;
+};
+
+export function RolePermissionEditor({ roles, canEdit, initialCode }: RolePermissionEditorProps) {
+  const [selectedCode, setSelectedCode] = useState(initialCode);
+  // 選んでいたロールを削除したときは、先頭に戻す
+  const selected = roles.find((role) => role.code === selectedCode) ?? roles[0]!;
 
   return (
-    <div className="grid items-start gap-5 lg:grid-cols-[16rem_1fr]">
+    <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[16rem_minmax(0,1fr)]">
       <div className="rounded-lg border bg-card p-1.5">
+        {canEdit && (
+          <div className="mb-1.5 border-b px-1.5 pt-1 pb-2.5">
+            <ActionButton
+              action={createRoleAction}
+              input={{}}
+              size="sm"
+              success="ロールを登録しました"
+              dialog={{
+                title: "ロールの登録",
+                description: "登録したあとで、権限を選び直せます。",
+                confirmLabel: "登録する",
+                fields: [
+                  {
+                    name: "code",
+                    label: "コード",
+                    required: true,
+                    hint: "英字で始まる英数字と「_」。登録後は変更できません。例: QUALITY",
+                  },
+                  ...fieldsOf({ name: "", description: "", sortOrder: 100 }),
+                  {
+                    name: "copyFrom",
+                    label: "権限の元にするロール",
+                    type: "select",
+                    defaultValue: NO_COPY,
+                    options: [
+                      { value: NO_COPY, label: "なし(権限のない状態から始める)" },
+                      ...roles.filter((role) => role.code !== "ADMIN").map((role) => ({ value: role.code, label: role.name })),
+                    ],
+                  },
+                ],
+              }}
+            >
+              <Plus />
+              ロールを登録
+            </ActionButton>
+          </div>
+        )}
         {roles.map((role) => (
           <button
             key={role.code}
             type="button"
-            aria-pressed={role.code === selectedCode}
+            aria-pressed={role.code === selected.code}
             onClick={() => setSelectedCode(role.code)}
             className={cn(
               "flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
-              role.code === selectedCode && "bg-accent font-medium text-accent-foreground",
+              role.code === selected.code && "bg-accent font-medium text-accent-foreground",
             )}
           >
             {role.name}
@@ -78,13 +142,14 @@ export function RolePermissionEditor({ roles, canEdit }: { roles: RoleRow[]; can
       <PermissionMatrix
         key={`${selected.code}:${selected.permissions.toSorted().join()}`}
         role={selected}
+        canManage={canEdit}
         canEdit={canEdit && selected.code !== "ADMIN"}
       />
     </div>
   );
 }
 
-function PermissionMatrix({ role, canEdit }: { role: RoleRow; canEdit: boolean }) {
+function PermissionMatrix({ role, canEdit, canManage }: { role: RoleRow; canEdit: boolean; canManage: boolean }) {
   const isAdmin = role.code === "ADMIN";
   const initial = new Set<Permission>(isAdmin ? ALL_PERMISSIONS : role.permissions);
   const [granted, setGranted] = useState<ReadonlySet<Permission>>(initial);
@@ -116,11 +181,47 @@ function PermissionMatrix({ role, canEdit }: { role: RoleRow; canEdit: boolean }
     <div className="rounded-lg border bg-card">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
         <div>
-          <h2 className="font-bold">{role.name}</h2>
+          <h2 className="flex items-center gap-2 font-bold">
+            {role.name}
+            <span className="text-xs font-normal text-muted-foreground">{role.code}</span>
+            {!role.isSystem && <StatusBadge tone="info">追加したロール</StatusBadge>}
+          </h2>
           <p className="text-sm text-muted-foreground">
-            {isAdmin ? "常にすべての権限を持つため、変更できません。" : role.description}
+            {isAdmin ? "常にすべての権限を持つため、権限は変更できません。" : role.description}
           </p>
         </div>
+        {canManage && (
+          <div className="flex flex-wrap items-center gap-2">
+            <ActionButton
+              action={updateRoleAction}
+              input={{ id: role.id, version: role.version }}
+              success="ロールの登録内容を変更しました"
+              dialog={{ title: `「${role.name}」の変更`, confirmLabel: "変更を保存", fields: fieldsOf(role) }}
+            >
+              <Pencil />
+              名前を変更
+            </ActionButton>
+            {!role.isSystem && (
+              <ActionButton
+                action={deleteRoleAction}
+                input={{ id: role.id }}
+                success="ロールを削除しました"
+                dialog={{
+                  title: `ロール「${role.name}」を削除しますか?`,
+                  description:
+                    role.userCount > 0
+                      ? `このロールを割り当てた利用者が${role.userCount}名いるため、先にほかのロールに変えてください。`
+                      : "元に戻すことはできません。",
+                  confirmLabel: "削除する",
+                  destructive: true,
+                }}
+              >
+                <Trash2 />
+                削除
+              </ActionButton>
+            )}
+          </div>
+        )}
         {canEdit && (
           <div className="flex items-center gap-2">
             {changedCount > 0 && (

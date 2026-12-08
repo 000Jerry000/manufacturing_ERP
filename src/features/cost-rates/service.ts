@@ -2,7 +2,7 @@ import "server-only";
 import { POLICY_COLUMNS } from "@/features/cost-rates/columns";
 import type { CostPolicyInput, EmployeeRateInput, ProcessRateInput } from "@/features/cost-rates/schema";
 import type { Prisma } from "@/generated/prisma/client";
-import { describe, diffDescriptions } from "@/lib/audit";
+import { describe, diffDescriptions, removedDescription } from "@/lib/audit";
 import { businessToday, formatDate, formatDecimal, fromIsoDate, toIsoDate } from "@/lib/format";
 import { writeAudit } from "@/server/audit";
 import { BusinessError, type ServiceContext, nowOf } from "@/server/context";
@@ -70,11 +70,17 @@ export async function removeCostPolicy(context: ServiceContext, { id }: { id: st
       id,
       label: "原価計算の基準",
       summary: `${formatDate(row.effectiveFrom)}から適用する予定だった原価計算の基準を取り消しました`,
+      changes: removedDescription(describe(POLICY_COLUMNS, row)),
     });
   });
 }
 
 const rateText = (value: { toString(): string } | undefined) => (value ? `${formatDecimal(value)}円/時` : "");
+
+const describeProcessRate = (row: { laborRate: Prisma.Decimal; overheadRate: Prisma.Decimal }) => ({
+  労務費の単価: rateText(row.laborRate),
+  経費の単価: rateText(row.overheadRate),
+});
 
 export async function addProcessRate(context: ServiceContext, input: ProcessRateInput) {
   assertNotPast(context, input.effectiveFrom);
@@ -96,8 +102,8 @@ export async function addProcessRate(context: ServiceContext, input: ProcessRate
       label,
       summary: `工程「${label}」の時間単価を、${formatDate(row.effectiveFrom)}から適用する内容で登録しました`,
       changes: diffDescriptions(
-        { 労務費の単価: rateText(before?.laborRate), 経費の単価: rateText(before?.overheadRate) },
-        { 労務費の単価: rateText(row.laborRate), 経費の単価: rateText(row.overheadRate) },
+        before ? describeProcessRate(before) : {},
+        describeProcessRate(row),
       ),
     });
   });
@@ -114,6 +120,7 @@ export async function removeProcessRate(context: ServiceContext, { id }: { id: s
       id: row.processId,
       label,
       summary: `工程「${label}」の、${formatDate(row.effectiveFrom)}から適用する予定だった時間単価を取り消しました`,
+      changes: removedDescription(describeProcessRate(row)),
     });
   });
 }
@@ -149,6 +156,7 @@ export async function removeEmployeeRate(context: ServiceContext, { id }: { id: 
       id: row.employeeId,
       label: `${row.employee.code} ${row.employee.name}`,
       summary: `${row.employee.name}さんの、${formatDate(row.effectiveFrom)}から適用する予定だった時間単価を取り消しました`,
+      changes: removedDescription({ 時間単価: rateText(row.hourlyRate) }),
     });
   });
 }

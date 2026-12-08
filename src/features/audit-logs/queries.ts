@@ -1,24 +1,38 @@
 import "server-only";
-import type { AuditLogListParams } from "@/features/audit-logs/schema";
+import { type AuditLogListParams, NO_ACTOR } from "@/features/audit-logs/schema";
+import { PAGE_REMAINS_AFTER_DELETE } from "@/features/audit-logs/targets";
 import type { Prisma } from "@/generated/prisma/client";
-import type { AuditEntityType } from "@/lib/audit";
-import { endOfBusinessDay, startOfBusinessDay } from "@/lib/format";
+import { AUDIT_MODULES, type AuditEntityType } from "@/lib/audit";
+import { endOfBusinessDay, formatCount, startOfBusinessDay } from "@/lib/format";
+import { BusinessError } from "@/server/context";
 import { db } from "@/server/db";
 
-/** CSV 出力の上限。超える場合は期間で絞り込んでもらう */
+/** 出力の上限。超える場合は期間で絞り込んでもらう */
 export const AUDIT_EXPORT_LIMIT = 10_000;
 
-function whereOf({ q, action, entity, from, to }: AuditLogListParams): Prisma.AuditLogWhereInput {
+function whereOf({
+  q,
+  action,
+  user,
+  module,
+  entity,
+  from,
+  to,
+}: AuditLogListParams): Prisma.AuditLogWhereInput {
   return {
     ...(q && {
       OR: [
         { actorName: { contains: q, mode: "insensitive" } },
         { entityLabel: { contains: q, mode: "insensitive" } },
         { summary: { contains: q, mode: "insensitive" } },
+        { entityId: q.toLowerCase() },
       ],
     }),
     ...(action !== "ALL" && { action }),
-    ...(entity !== "ALL" && { entityType: entity }),
+    ...(user !== "ALL" && { actorId: user === NO_ACTOR ? null : user }),
+    ...(entity !== "ALL"
+      ? { entityType: entity }
+      : module !== "ALL" && { entityType: { in: [...AUDIT_MODULES[module].entities] } }),
     ...((from || to) && {
       occurredAt: {
         ...(from && { gte: startOfBusinessDay(from) }),
@@ -47,11 +61,32 @@ export async function listAuditLogs(params: AuditLogListParams) {
   return { total, rows };
 }
 
+/** 一覧の記録のうち、対象がそのあとに削除されたもの。「種類:ID」で返す */
+export async function findDeletedTargets(rows: { entityType: string; entityId: string | null }[]) {
+  const deleted = await db.auditLog.findMany({
+    where: {
+      action: "DELETE",
+      entityId: { in: rows.flatMap((row) => row.entityId ?? []) },
+      entityType: { notIn: [...PAGE_REMAINS_AFTER_DELETE] },
+    },
+    select: { entityType: true, entityId: true },
+  });
+  return new Set(deleted.map((row) => `${row.entityType}:${row.entityId}`));
+}
+
+export async function listAuditActors() {
+  return db.user.findMany({ orderBy: [{ name: "asc" }, { id: "asc" }], select: { id: true, name: true, email: true } });
+}
+
 export async function listAuditLogsForExport(params: AuditLogListParams) {
+  const total = await db.auditLog.count({ where: whereOf(params) });
+  if (total > AUDIT_EXPORT_LIMIT) {
+    const limit = formatCount(AUDIT_EXPORT_LIMIT);
+    throw new BusinessError(`一度に出力できるのは${limit}件までです。期間などで絞り込んでください。`);
+  }
   return db.auditLog.findMany({
     where: whereOf(params),
     orderBy: orderOf(params),
-    take: AUDIT_EXPORT_LIMIT,
   });
 }
 

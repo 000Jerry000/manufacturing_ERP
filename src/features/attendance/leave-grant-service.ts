@@ -2,6 +2,8 @@ import "server-only";
 import { expiryOf, statutoryGrants } from "@/features/attendance/leave-balance";
 import { getLeaveAccount } from "@/features/attendance/leave-queries";
 import type { LeaveGrantInput } from "@/features/attendance/schema";
+import type { Prisma } from "@/generated/prisma/client";
+import { diffDescriptions, removedDescription } from "@/lib/audit";
 import { businessToday, formatDate, fromIsoDate, toIsoDate } from "@/lib/format";
 import { writeAudit } from "@/server/audit";
 import { BusinessError, type ServiceContext, nowOf } from "@/server/context";
@@ -9,6 +11,12 @@ import { db } from "@/server/db";
 import { lockRow } from "@/server/locks";
 
 /** 有給休暇の付与。社員の行をロックし、休暇の申請と同時に残日数を変えないようにする */
+
+const describeGrant = (row: { grantedOn: Date; expiresOn: Date; days: Prisma.Decimal; notes: string }) => ({
+  日数: `${row.days}日`,
+  使える期間: `${formatDate(row.grantedOn)}〜${formatDate(row.expiresOn)}`,
+  備考: row.notes,
+});
 
 export async function grantLeave(context: ServiceContext, input: LeaveGrantInput) {
   await db.$transaction(async (tx) => {
@@ -41,11 +49,7 @@ export async function grantLeave(context: ServiceContext, input: LeaveGrantInput
       entityId: employee.id,
       entityLabel: `${employee.code} ${employee.name}`,
       summary: `${employee.name}さんに、有給休暇を${row.days}日付与しました(${formatDate(grantedOn)})`,
-      changes: {
-        日数: { before: "", after: `${row.days}日` },
-        使える期間: { before: "", after: `${formatDate(row.grantedOn)}〜${formatDate(row.expiresOn)}` },
-        ...(row.notes && { 備考: { before: "", after: row.notes } }),
-      },
+      changes: diffDescriptions({}, describeGrant(row)),
     });
   });
 }
@@ -69,6 +73,7 @@ export async function removeLeaveGrant(context: ServiceContext, { id }: { id: st
       entityId: row.employeeId,
       entityLabel: `${row.employee.code} ${row.employee.name}`,
       summary: `${row.employee.name}さんの有給休暇の付与(${formatDate(row.grantedOn)} ${row.days}日)を取り消しました`,
+      changes: removedDescription(describeGrant(row)),
     });
   });
 }

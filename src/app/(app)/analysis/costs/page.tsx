@@ -3,17 +3,19 @@ import { ColumnChart, LevelChart } from "@/components/common/charts";
 import { RankedBars } from "@/components/common/ranked-bars";
 import { SectionCard } from "@/components/common/section-card";
 import { StatTiles } from "@/components/common/stat-tiles";
+import { costCompositionChart } from "@/features/reports/chart-data";
 import { monthTick, percentText, yen } from "@/features/reports/display";
 import { costsByElement, costsByMonth, costsByProduct, largestVariances } from "@/features/reports/operations";
 import { percentOf } from "@/features/reports/queries";
-import { ReportPage, ReportTable, loadReportContext } from "@/features/reports/report-page";
+import { ChartCard } from "@/features/reports/report-charts";
+import { AnalysisPage, ReportTable, loadAnalysisContext } from "@/features/reports/report-page";
 import { formatCount } from "@/lib/format";
 import { sum } from "@/lib/money";
 
 export const metadata: Metadata = { title: "原価の分析" };
 
 export default async function CostAnalysisPage({ searchParams }: PageProps<"/analysis/costs">) {
-  const context = await loadReportContext("costs", await searchParams, "costs.view");
+  const context = await loadAnalysisContext("costs", await searchParams);
   const { range } = context;
   const [months, elements, products, variances] = await Promise.all([
     costsByMonth(range),
@@ -28,8 +30,8 @@ export default async function CostAnalysisPage({ searchParams }: PageProps<"/ana
   const rate = (row: (typeof months)[number]) => percentOf(row.profit, row.sales);
 
   return (
-    <ReportPage
-      report="costs"
+    <AnalysisPage
+      analysis="costs"
       context={context}
       description="期間内に完成した製造の、見込みと実際の原価を比べます。実際原価は、完成のときに確定した金額です。"
     >
@@ -75,19 +77,7 @@ export default async function CostAnalysisPage({ searchParams }: PageProps<"/ana
             data={months.map((row) => ({ label: monthTick(row.month), margin: rate(row) ? Number(rate(row)) : null }))}
           />
         </SectionCard>
-        <SectionCard title="費目の構成" description="実際原価に占める割合">
-          <RankedBars
-            empty="この期間に完成した製造はありません。"
-            bars={elements
-              .filter((row) => row.actual.gt(0))
-              .map((row) => ({
-                key: row.key,
-                label: row.name,
-                value: row.actual.toNumber(),
-                display: `${percentText(row.share)}`,
-              }))}
-          />
-        </SectionCard>
+        <ChartCard chart={costCompositionChart(months)} />
         <SectionCard title="原価の大きい製品" description="実際原価の大きい順に8件">
           <RankedBars
             empty="この期間に完成した製造はありません。"
@@ -107,6 +97,6 @@ export default async function CostAnalysisPage({ searchParams }: PageProps<"/ana
         <ReportTable table="costs-by-product" rows={products} context={context} />
         <ReportTable table="cost-variances" rows={variances} context={context} />
       </div>
-    </ReportPage>
+    </AnalysisPage>
   );
 }

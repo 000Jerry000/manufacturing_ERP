@@ -156,6 +156,7 @@ export async function createPurchaseReturn(context: ServiceContext, input: Purch
     const { createdById } = receipt.purchaseOrder;
     if (createdById && createdById !== context.actor?.id) {
       await notify(tx, context, [createdById], {
+        category: "PURCHASING",
         title: "仕入先へ返品しました",
         body: `${label}: ${lines.map(summaryOf).join("、")}(${input.reason})`.slice(0, 500),
         href: `/goods-receipts/returns/${document.id}`,

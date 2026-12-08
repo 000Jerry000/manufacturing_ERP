@@ -29,7 +29,7 @@ import type { ActionResult } from "@/lib/action-result";
 export type ActionField = {
   name: string;
   label: string;
-  type?: "text" | "date" | "time" | "decimal" | "textarea" | "select";
+  type?: "text" | "date" | "month" | "time" | "decimal" | "textarea" | "select";
   required?: boolean;
   defaultValue?: string;
   hint?: string;

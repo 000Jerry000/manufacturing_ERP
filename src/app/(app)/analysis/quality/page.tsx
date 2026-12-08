@@ -13,14 +13,14 @@ import {
   qualityByType,
 } from "@/features/reports/operations";
 import { defectRateOf, percentOf } from "@/features/reports/queries";
-import { ReportPage, ReportTable, loadReportContext } from "@/features/reports/report-page";
+import { AnalysisPage, ReportTable, loadAnalysisContext } from "@/features/reports/report-page";
 import { formatCount, formatDecimal } from "@/lib/format";
 import { sum } from "@/lib/money";
 
 export const metadata: Metadata = { title: "品質の分析" };
 
 export default async function QualityAnalysisPage({ searchParams }: PageProps<"/analysis/quality">) {
-  const context = await loadReportContext("quality", await searchParams, "inspections.view");
+  const context = await loadAnalysisContext("quality", await searchParams);
   const { range } = context;
   const [months, types, categories, items, suppliers, open] = await Promise.all([
     qualityByMonth(range),
@@ -36,8 +36,8 @@ export default async function QualityAnalysisPage({ searchParams }: PageProps<"/
   const defects = sum(months.map((row) => row.defects));
 
   return (
-    <ReportPage
-      report="quality"
+    <AnalysisPage
+      analysis="quality"
       context={context}
       description="承認した検査の結果と、不良の内訳、不適合への対応を確認します。"
     >
@@ -137,6 +137,6 @@ export default async function QualityAnalysisPage({ searchParams }: PageProps<"/
         <ReportTable table="quality-by-item" rows={items} context={context} />
         <ReportTable table="quality-by-supplier" rows={suppliers} context={context} />
       </div>
-    </ReportPage>
+    </AnalysisPage>
   );
 }

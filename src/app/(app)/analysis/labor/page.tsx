@@ -3,19 +3,32 @@ import { ColumnChart, LevelChart } from "@/components/common/charts";
 import { RankedBars } from "@/components/common/ranked-bars";
 import { SectionCard } from "@/components/common/section-card";
 import { StatTiles } from "@/components/common/stat-tiles";
+import { employeeEfficiencyChart } from "@/features/reports/chart-data";
 import { monthTick, percentText, yen } from "@/features/reports/display";
 import { laborByGroup, laborByMonth, plannedHoursByOrder, plannedHoursByProcess } from "@/features/reports/operations";
 import { percentOf } from "@/features/reports/queries";
-import { ReportPage, ReportTable, loadReportContext } from "@/features/reports/report-page";
+import { ChartCard } from "@/features/reports/report-charts";
+import { AnalysisPage, ReportTable, loadAnalysisContext } from "@/features/reports/report-page";
+import { getSystemSetting } from "@/features/settings/service";
 import { addTotals, efficiencyOf, hoursOf, hoursText } from "@/features/work-logs/summary";
 import { sum, toDecimal } from "@/lib/money";
 
 export const metadata: Metadata = { title: "労務の分析" };
 
 export default async function LaborAnalysisPage({ searchParams }: PageProps<"/analysis/labor">) {
-  const context = await loadReportContext("labor", await searchParams, "costs.view");
+  const context = await loadAnalysisContext("labor", await searchParams);
   const { range } = context;
-  const [months, departments, employees, processes, products, plannedProcesses, plannedOrders] = await Promise.all([
+  const [
+    { efficiencyAlertRate },
+    months,
+    departments,
+    employees,
+    processes,
+    products,
+    plannedProcesses,
+    plannedOrders,
+  ] = await Promise.all([
+    getSystemSetting(),
     laborByMonth(range),
     laborByGroup("DEPARTMENT")(range),
     laborByGroup("EMPLOYEE")(range),
@@ -31,8 +44,8 @@ export default async function LaborAnalysisPage({ searchParams }: PageProps<"/an
   const numberOrNull = (value: string) => (value ? Number(value) : null);
 
   return (
-    <ReportPage
-      report="labor"
+    <AnalysisPage
+      analysis="labor"
       context={context}
       description="作業実績から、作業時間、能率、時間外、労務費を集計します。日ごとと週ごとの集計は、作業実績の画面で見られます。"
     >
@@ -96,6 +109,7 @@ export default async function LaborAnalysisPage({ searchParams }: PageProps<"/an
             }))}
           />
         </SectionCard>
+        <ChartCard chart={employeeEfficiencyChart(employees)} />
         <SectionCard title="工程別の労務費">
           <RankedBars
             empty="この期間の作業実績はありません。"
@@ -110,7 +124,7 @@ export default async function LaborAnalysisPage({ searchParams }: PageProps<"/an
             empty="この期間の作業実績はありません。"
             bars={processes.map((row) => {
               const rate = toDecimal(efficiencyOf(row) || 0);
-              return { key: row.id, label: row.name, value: rate.toNumber(), display: `${rate}%`, alert: rate.lt(80) };
+              return { key: row.id, label: row.name, value: rate.toNumber(), display: `${rate}%`, alert: rate.lt(efficiencyAlertRate) };
             })}
           />
         </SectionCard>
@@ -124,6 +138,6 @@ export default async function LaborAnalysisPage({ searchParams }: PageProps<"/an
         <ReportTable table="planned-hours-by-process" rows={plannedProcesses} context={context} />
         <ReportTable table="planned-hours-by-order" rows={plannedOrders} context={context} />
       </div>
-    </ReportPage>
+    </AnalysisPage>
   );
 }

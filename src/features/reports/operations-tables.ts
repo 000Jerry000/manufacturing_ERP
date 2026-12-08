@@ -1,6 +1,7 @@
 import "server-only";
 import type { CostListRow } from "@/features/costs/queries";
 import { INSPECTION_TYPE_LABELS } from "@/features/inspections/schema";
+import { canViewLaborCost } from "@/features/items/access";
 import {
   type Permissions,
   type ReportTableDefinition,
@@ -37,9 +38,12 @@ const laborTable = (
   options: Pick<ReportTableDefinition<WorkGroupRow>, "link" | "screen"> = {},
 ) =>
   table<WorkGroupRow>({
-    report: "labor",
+    analysis: "labor",
     title,
-    columns: () => [...groupColumns<WorkGroupRow>(group), ...workTotalColumns<WorkGroupRow>(true)],
+    columns: (permissions) => [
+      ...groupColumns<WorkGroupRow>(group),
+      ...workTotalColumns<WorkGroupRow>(canViewLaborCost(permissions)),
+    ],
     load: operations.laborByGroup(group),
     rowKey: (row) => `${row.id}-${row.note}`,
     // 部署の表はコードの列がないため、どちらの列でも「合計」と読めるようにする
@@ -73,16 +77,16 @@ const plannedTotal = (rows: Planned[]) => ({
 type CostTotals = Pick<operations.CostMonth, "orders" | "planned" | "actual" | "elements" | "sales" | "profit" | "hasEstimate">;
 
 const costColumns = <Row extends CostTotals>(): readonly Column<Row>[] => [
-  ["見込み原価(円)", (row) => yen(row.planned), "number"],
-  ["材料費(円)", (row) => yen(row.elements.material), "number"],
-  ["労務費(円)", (row) => yen(row.elements.labor), "number"],
-  ["経費(円)", (row) => yen(row.elements.overhead), "number"],
-  ["外注費(円)", (row) => yen(row.elements.outsourcing), "number"],
-  ["実際原価(円)", (row) => yen(row.actual), "number"],
-  ["差異(円)", (row) => yen(row.actual.sub(row.planned)), "number"],
+  ["見込み原価(円)", (row) => yen(row.planned), "yen"],
+  ["材料費(円)", (row) => yen(row.elements.material), "yen"],
+  ["労務費(円)", (row) => yen(row.elements.labor), "yen"],
+  ["経費(円)", (row) => yen(row.elements.overhead), "yen"],
+  ["外注費(円)", (row) => yen(row.elements.outsourcing), "yen"],
+  ["実際原価(円)", (row) => yen(row.actual), "yen"],
+  ["差異(円)", (row) => yen(row.actual.sub(row.planned)), "yen"],
   ["差異率(%)", (row) => percentOf(row.actual.sub(row.planned), row.planned), "number"],
-  ["販売金額(円)", (row) => yen(row.sales), "number"],
-  ["粗利(円)", (row) => yen(row.profit), "number"],
+  ["販売金額(円)", (row) => yen(row.sales), "yen"],
+  ["粗利(円)", (row) => yen(row.profit), "yen"],
   ["粗利率(%)", (row) => percentOf(row.profit, row.sales), "number"],
 ];
 
@@ -153,12 +157,12 @@ const managementColumns = (permissions: Permissions): readonly Column<operations
   const only = (columns: Column<operations.ManagementMonth>[]) => (showCost ? columns : []);
   return [
     ["月", monthOf],
-    ["売上高(円)", (row) => yen(row.sales.amount), "number"],
+    ["売上高(円)", (row) => yen(row.sales.amount), "yen"],
     ...only([
-      ["粗利(円)", (row) => yen(row.sales.amount.sub(row.sales.cost)), "number"],
+      ["粗利(円)", (row) => yen(row.sales.amount.sub(row.sales.cost)), "yen"],
       ["粗利率(%)", (row) => percentOf(row.sales.amount.sub(row.sales.cost), row.sales.amount), "number"],
     ]),
-    ["受注高(円)", (row) => yen(row.orders.amount), "number"],
+    ["受注高(円)", (row) => yen(row.orders.amount), "yen"],
     ["完成(件)", (row) => count(row.production.completed), "number"],
     ["納期遵守率(%)", (row) => percentOf(row.production.onTime, row.production.completed), "number"],
     ...only([
@@ -174,18 +178,18 @@ const managementColumns = (permissions: Permissions): readonly Column<operations
 
 export const OPERATION_TABLES = {
   "management-by-month": table<operations.ManagementMonth>({
-    report: "management",
+    analysis: "management",
     title: "月別の主な指標",
     columns: managementColumns,
     load: operations.managementByMonth,
     rowKey: (row) => row.month,
   }),
   "labor-by-month": table<operations.LaborMonth>({
-    report: "labor",
+    analysis: "labor",
     title: "月別の作業時間と労務費",
-    columns: () => [
+    columns: (permissions) => [
       ["月", monthOf],
-      ...workTotalColumns<operations.LaborMonth>(true),
+      ...workTotalColumns<operations.LaborMonth>(canViewLaborCost(permissions)),
       ["勤務時間(時間)", (row) => hoursOf(row.attendedMinutes), "number"],
       ["直接作業率(%)", (row) => percentOf(row.minutes, row.attendedMinutes), "number"],
     ],
@@ -212,7 +216,7 @@ export const OPERATION_TABLES = {
     },
   }),
   "planned-hours-by-process": table<operations.PlannedProcess>({
-    report: "labor",
+    analysis: "labor",
     title: "工程別の予定と実績(完成した製造指示)",
     columns: () => [
       ["工程", (row) => row.name],
@@ -224,7 +228,7 @@ export const OPERATION_TABLES = {
     total: (rows) => ({ id: "", name: "合計", orders: 0, ...plannedTotal(rows) }),
   }),
   "planned-hours-by-order": table<operations.PlannedOrder>({
-    report: "labor",
+    analysis: "labor",
     title: "製造指示別の予定と実績(完成した製造指示)",
     columns: () => [
       ["製造番号", (row) => row.number],
@@ -244,7 +248,7 @@ export const OPERATION_TABLES = {
     },
   }),
   "costs-by-month": table<operations.CostMonth>({
-    report: "costs",
+    analysis: "costs",
     title: "月別の製造原価(完成した月)",
     columns: () => [
       ["月", monthOf],
@@ -256,13 +260,13 @@ export const OPERATION_TABLES = {
     total: (rows) => ({ month: "", ...costTotal(rows) }),
   }),
   "costs-by-element": table<operations.CostElement>({
-    report: "costs",
+    analysis: "costs",
     title: "費目別の見込みと実際",
     columns: () => [
       ["費目", (row) => row.name],
-      ["見込み(円)", (row) => yen(row.planned), "number"],
-      ["実際(円)", (row) => yen(row.actual), "number"],
-      ["差異(円)", (row) => yen(row.actual.sub(row.planned)), "number"],
+      ["見込み(円)", (row) => yen(row.planned), "yen"],
+      ["実際(円)", (row) => yen(row.actual), "yen"],
+      ["差異(円)", (row) => yen(row.actual.sub(row.planned)), "yen"],
       ["差異率(%)", (row) => percentOf(row.actual.sub(row.planned), row.planned), "number"],
       ["構成比(%)", (row) => row.share, "number"],
     ],
@@ -276,14 +280,14 @@ export const OPERATION_TABLES = {
     }),
   }),
   "costs-by-product": table<operations.CostProduct>({
-    report: "costs",
+    analysis: "costs",
     title: "製品別の製造原価",
     columns: () => [
       ["製品コード", (row) => row.code],
       ["製品名", (row) => row.name],
       ["完成数", (row) => (row.id ? row.quantity.toString() : ""), "number"],
-      ["実際/単位(円)", (row) => (row.id && row.quantity.gt(0) ? yen(row.actual.div(row.quantity)) : ""), "number"],
-      ["標準/単位(円)", (row) => (row.id ? row.standardCost.toString() : ""), "number"],
+      ["実際/単位(円)", (row) => (row.id && row.quantity.gt(0) ? yen(row.actual.div(row.quantity)) : ""), "yen"],
+      ["標準/単位(円)", (row) => (row.id ? row.standardCost.toString() : ""), "yen"],
       ...costColumns<operations.CostProduct>(),
     ],
     load: operations.costsByProduct,
@@ -304,21 +308,21 @@ export const OPERATION_TABLES = {
     },
   }),
   "cost-variances": table<CostListRow>({
-    report: "costs",
+    analysis: "costs",
     title: "見込みとの差が大きい製造(20件まで)",
     columns: () => [
       ["製造番号", (row) => row.number],
       ["製品コード", (row) => row.item.code],
       ["製品名", (row) => row.item.name],
       ["完成日", (row) => businessToday(row.completedAt!).replaceAll("-", "/")],
-      ["見込み(円)", (row) => yen(row.plannedTotal), "number"],
-      ["実際(円)", (row) => yen(row.actualTotal), "number"],
-      ["差異(円)", (row) => yen(row.variance), "number"],
+      ["見込み(円)", (row) => yen(row.plannedTotal), "yen"],
+      ["実際(円)", (row) => yen(row.actualTotal), "yen"],
+      ["差異(円)", (row) => yen(row.variance), "yen"],
       ["差異率(%)", (row) => percentOf(row.variance, row.plannedTotal), "number"],
-      ["材料費の差(円)", (row) => yen(row.actual.material.sub(row.planned.material)), "number"],
-      ["労務費の差(円)", (row) => yen(row.actual.labor.sub(row.planned.labor)), "number"],
-      ["経費の差(円)", (row) => yen(row.actual.overhead.sub(row.planned.overhead)), "number"],
-      ["外注費の差(円)", (row) => yen(row.actual.outsourcing.sub(row.planned.outsourcing)), "number"],
+      ["材料費の差(円)", (row) => yen(row.actual.material.sub(row.planned.material)), "yen"],
+      ["労務費の差(円)", (row) => yen(row.actual.labor.sub(row.planned.labor)), "yen"],
+      ["経費の差(円)", (row) => yen(row.actual.overhead.sub(row.planned.overhead)), "yen"],
+      ["外注費の差(円)", (row) => yen(row.actual.outsourcing.sub(row.planned.outsourcing)), "yen"],
     ],
     load: operations.largestVariances,
     rowKey: (row) => row.id,
@@ -326,21 +330,21 @@ export const OPERATION_TABLES = {
     link: { label: "製造番号", permission: "costs.view", href: (row) => `/costs/${row.id}` },
   }),
   "attendance-by-month": table<operations.AttendanceMonthRow>({
-    report: "attendance",
+    analysis: "attendance",
     title: "月別の勤怠",
     columns: () => [
       ["月", monthOf],
       ["出勤した社員(名)", (row) => count(row.employees), "number"],
       ...attendanceColumns<operations.AttendanceMonthRow>(),
       ["残業/人(時間)", (row) => (row.month ? overtimePerPerson(row) : ""), "number"],
-      ["残業45時間超(名)", (row) => count(row.overLimit), "number"],
+      ["残業の上限超(名)", (row) => count(row.overLimit), "number"],
     ],
     load: operations.attendanceByMonth,
     rowKey: (row) => row.month,
     total: (rows) => ({ month: "", ...operations.totalAttendance(rows) }),
   }),
   "attendance-by-department": table<operations.AttendanceDepartmentRow>({
-    report: "attendance",
+    analysis: "attendance",
     title: "部署別の勤怠",
     columns: () => [
       ["部署", (row) => row.name],
@@ -352,7 +356,7 @@ export const OPERATION_TABLES = {
     rowKey: (row) => row.name,
   }),
   "attendance-by-employee": table<operations.AttendanceEmployeeRow>({
-    report: "attendance",
+    analysis: "attendance",
     title: "社員別の勤怠",
     columns: () => [
       ["社員番号", (row) => row.code],
@@ -360,7 +364,7 @@ export const OPERATION_TABLES = {
       ["部署", (row) => row.department],
       ...attendanceColumns<operations.AttendanceEmployeeRow>(),
       ["残業が最多の月(時間)", (row) => hours(row.maxOvertimeMinutes), "number"],
-      ["45時間超(か月)", (row) => count(row.overLimit), "number"],
+      ["残業の上限超(か月)", (row) => count(row.overLimit), "number"],
     ],
     load: operations.attendanceByEmployee,
     rowKey: (row) => row.id,
@@ -368,7 +372,7 @@ export const OPERATION_TABLES = {
     link: { label: "氏名", permission: "attendance.view", href: (row) => `/attendance/${row.id}` },
   }),
   "quality-by-month": table<operations.QualityMonth>({
-    report: "quality",
+    analysis: "quality",
     title: "月別の検査と不適合",
     columns: () => [
       ["月", monthOf],
@@ -392,14 +396,14 @@ export const OPERATION_TABLES = {
     }),
   }),
   "quality-by-type": table<operations.QualityType>({
-    report: "quality",
+    analysis: "quality",
     title: "検査の種類別の結果",
     columns: () => [["種類", (row) => INSPECTION_TYPE_LABELS[row.type]], ...lotColumns<operations.QualityType>()],
     load: operations.qualityByType,
     rowKey: (row) => row.type,
   }),
   "quality-by-category": table<operations.DefectCategoryTotal>({
-    report: "quality",
+    analysis: "quality",
     title: "不良の分類別の数",
     columns: () => [
       ["分類", (row) => row.name],
@@ -414,7 +418,7 @@ export const OPERATION_TABLES = {
     rowKey: (row) => row.id,
   }),
   "quality-by-item": table<operations.QualityItem>({
-    report: "quality",
+    analysis: "quality",
     title: "品目別の検査結果",
     columns: () => [
       ["品目コード", (row) => row.code],
@@ -432,7 +436,7 @@ export const OPERATION_TABLES = {
     },
   }),
   "quality-by-supplier": table<operations.QualitySupplier>({
-    report: "quality",
+    analysis: "quality",
     title: "仕入先別の受入検査",
     columns: () => [
       ["仕入先コード", (row) => row.code],

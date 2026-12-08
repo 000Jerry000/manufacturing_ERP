@@ -4,6 +4,7 @@ import { changeOwnPassword } from "@/features/account/service";
 import { updateRolePermissions } from "@/features/roles/service";
 import type { UserInput } from "@/features/users/schema";
 import { createUser, resetPassword, setUserActive, updateUser } from "@/features/users/service";
+import { ROLE_DEFAULTS } from "@/lib/permissions";
 import { type Actor, SYSTEM_CONTEXT } from "@/server/context";
 import { db } from "@/server/db";
 
@@ -175,6 +176,8 @@ describe("ロールの権限変更", () => {
 
     const log = await db.auditLog.findFirstOrThrow({ where: { entityId: role.id } });
     expect(log.changes).toMatchObject({ "勤怠(承認)": { before: "あり", after: "なし" } });
+    // ほかのテストも人事・総務として操作するため、元に戻す
+    await updateRolePermissions(context, "HR", [...ROLE_DEFAULTS.HR.permissions]);
   });
 
   it("管理者専用の権限と、システム管理者ロール自体は変更できない", async () => {

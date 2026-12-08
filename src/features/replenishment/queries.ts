@@ -4,6 +4,7 @@ import { type ItemPosition, getPositions } from "@/features/inventory/positions"
 import { materialSpecification } from "@/features/lookup/options";
 import { type ReorderPlan, type StockEvent, planReorder, recommendReorderPoint } from "@/features/replenishment/calc";
 import type { SuggestionListParams } from "@/features/replenishment/schema";
+import { getSystemSetting } from "@/features/settings/service";
 import type { Prisma } from "@/generated/prisma/client";
 import { businessToday, fromIsoDate, toIsoDate } from "@/lib/format";
 import { Decimal, type DecimalInput, lineAmount, toDecimal } from "@/lib/money";
@@ -135,8 +136,6 @@ export async function listSuggestions(params: SuggestionListParams): Promise<Sug
   return sort === "orderBy" && dir === "desc" ? rows.toReversed() : rows.toSorted((a, b) => sign * compare(a, b));
 }
 
-const USAGE_DAYS = 90;
-
 /** 直近に使った数から計算した、発注点の目安 */
 export async function getRecommendedReorderPoint(item: {
   id: string;
@@ -144,7 +143,8 @@ export async function getRecommendedReorderPoint(item: {
   leadTimeDays: number;
 }) {
   const today = businessToday();
-  const from = addCalendarDays(today, -USAGE_DAYS);
+  const { reorderUsageDays: days } = await getSystemSetting();
+  const from = addCalendarDays(today, -days);
   const { _sum } = await db.stockMovement.aggregate({
     where: {
       itemId: item.id,
@@ -157,7 +157,7 @@ export async function getRecommendedReorderPoint(item: {
   const workingDays = datesBetween(from, addCalendarDays(today, -1)).filter((date) => calendar.isWorking(date)).length;
   const used = Decimal.max(toDecimal(_sum.quantity ?? 0).neg(), 0);
   return {
-    days: USAGE_DAYS,
+    days,
     used,
     value: recommendReorderPoint({ used, workingDays, leadTimeDays: item.leadTimeDays, safetyStock: item.safetyStock }),
   };

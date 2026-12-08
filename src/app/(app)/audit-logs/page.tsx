@@ -1,131 +1,130 @@
-import { Download } from "lucide-react";
 import type { Metadata } from "next";
-import { FilterSelect } from "@/components/common/filter-select";
-import {
-  EmptyRow,
-  FilterBar,
-  FilterField,
-  Pagination,
-  SortableHead,
-  listHref,
-} from "@/components/common/list-controls";
-import { PageHeader } from "@/components/common/page-header";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import Link from "next/link";
+import { DataList } from "@/components/common/data-list";
 import { ActionBadge } from "@/features/audit-logs/action-badge";
 import { AuditChangesDialog } from "@/features/audit-logs/audit-changes-dialog";
-import { listAuditLogs } from "@/features/audit-logs/queries";
-import { auditLogListSchema } from "@/features/audit-logs/schema";
+import { changesOf } from "@/features/audit-logs/columns";
+import { findDeletedTargets, listAuditActors, listAuditLogs } from "@/features/audit-logs/queries";
+import { NO_ACTOR, auditLogListSchema, entitiesOf } from "@/features/audit-logs/schema";
+import { auditTargetHref } from "@/features/audit-logs/targets";
 import {
   AUDIT_ACTION_LABELS,
   AUDIT_ENTITIES,
-  type AuditChanges,
+  AUDIT_MODULES,
   auditEntityLabel,
+  auditModuleLabel,
 } from "@/lib/audit";
 import { formatDateTimeSeconds } from "@/lib/format";
 import { requirePermission } from "@/server/auth/session";
 
 export const metadata: Metadata = { title: "監査ログ" };
 
-const PATH = "/audit-logs";
-
-const toOptions = (labels: Record<string, string>) => [
-  { value: "ALL", label: "すべて" },
-  ...Object.entries(labels).map(([value, label]) => ({ value, label })),
-];
+const ALL = { value: "ALL", label: "すべて" };
 
 export default async function AuditLogsPage({ searchParams }: PageProps<"/audit-logs">) {
-  await requirePermission("auditLogs.view");
+  const { permissions } = await requirePermission("auditLogs.view");
   const params = auditLogListSchema.parse(await searchParams);
-  const { total, rows } = await listAuditLogs(params);
+  const [{ total, rows }, actors] = await Promise.all([listAuditLogs(params), listAuditActors()]);
+  const deleted = await findDeletedTargets(rows);
 
   return (
-    <>
-      <PageHeader
-        title="監査ログ"
-        description="ログインとデータ変更の記録です。記録の変更・削除はできません。"
-        trail={[{ label: "システム管理" }]}
-        actions={
-          <Button variant="outline" asChild>
-            <a href={listHref("/audit-logs/export", params)} download>
-              <Download />
-              CSV出力
-            </a>
-          </Button>
-        }
-      />
-
-      <FilterBar pathname={PATH} state={params} keep={["sort", "dir", "size"]}>
-        <FilterField id="q" label="操作者・対象・内容">
-          <Input id="q" name="q" defaultValue={params.q} maxLength={100} className="w-56" />
-        </FilterField>
-        <FilterField id="action" label="操作">
-          <FilterSelect
-            id="action"
-            name="action"
-            defaultValue={params.action}
-            options={toOptions(AUDIT_ACTION_LABELS)}
-          />
-        </FilterField>
-        <FilterField id="entity" label="対象の種類">
-          <FilterSelect
-            id="entity"
-            name="entity"
-            defaultValue={params.entity}
-            options={toOptions(AUDIT_ENTITIES)}
-          />
-        </FilterField>
-        <FilterField id="from" label="開始日">
-          <Input id="from" name="from" type="date" defaultValue={params.from} className="w-38" />
-        </FilterField>
-        <FilterField id="to" label="終了日">
-          <Input id="to" name="to" type="date" defaultValue={params.to} className="w-38" />
-        </FilterField>
-      </FilterBar>
-
-      <div className="rounded-b-lg border bg-card">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <SortableHead pathname={PATH} state={params} sortKey="occurredAt">
-                日時
-              </SortableHead>
-              <TableHead>操作者</TableHead>
-              <TableHead>操作</TableHead>
-              <TableHead>対象の種類</TableHead>
-              <TableHead>内容</TableHead>
-              <TableHead>IPアドレス</TableHead>
-              <TableHead>
-                <span className="sr-only">変更内容</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.length === 0 && (
-              <EmptyRow colSpan={7}>条件に一致する記録はありません。検索条件を変えてお試しください。</EmptyRow>
-            )}
-            {rows.map((row) => (
-              <TableRow key={row.id}>
-                <TableCell className="tabular-nums">{formatDateTimeSeconds(row.occurredAt)}</TableCell>
-                <TableCell>{row.actorName}</TableCell>
-                <TableCell>
-                  <ActionBadge action={row.action} />
-                </TableCell>
-                <TableCell>{auditEntityLabel(row.entityType)}</TableCell>
-                <TableCell className="min-w-64 whitespace-normal">{row.summary}</TableCell>
-                <TableCell className="text-muted-foreground tabular-nums">{row.ipAddress ?? "–"}</TableCell>
-                <TableCell className="text-right">
-                  {row.changes && (
-                    <AuditChangesDialog summary={row.summary} changes={row.changes as AuditChanges} />
-                  )}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-        <Pagination pathname={PATH} state={params} total={total} />
-      </div>
-    </>
+    <DataList
+      title="監査ログ"
+      description="ログインとデータの変更の記録です。だれが、いつ、何を、どのように変えたかを確認できます。記録の変更・削除はできません。"
+      trail={[{ label: "システム管理" }]}
+      path="/audit-logs"
+      params={params}
+      total={total}
+      rows={rows}
+      rowKey={(row) => row.id}
+      empty="条件に一致する記録はありません。検索条件を変えてお試しください。"
+      filters={[
+        { type: "date", name: "from", label: "開始日" },
+        { type: "date", name: "to", label: "終了日" },
+        {
+          type: "select",
+          name: "user",
+          label: "利用者",
+          options: [
+            ALL,
+            ...actors.map((actor) => ({ value: actor.id, label: `${actor.name}(${actor.email})` })),
+            { value: NO_ACTOR, label: "利用者以外(システム、未ログイン)" },
+          ],
+        },
+        {
+          type: "select",
+          name: "module",
+          label: "業務",
+          options: [ALL, ...Object.entries(AUDIT_MODULES).map(([value, { label }]) => ({ value, label }))],
+        },
+        {
+          type: "select",
+          name: "entity",
+          label: "対象の種類",
+          options: [ALL, ...entitiesOf(params.module).map((value) => ({ value, label: AUDIT_ENTITIES[value] }))],
+        },
+        {
+          type: "select",
+          name: "action",
+          label: "操作",
+          options: [ALL, ...Object.entries(AUDIT_ACTION_LABELS).map(([value, label]) => ({ value, label }))],
+        },
+        { type: "text", name: "q", label: "対象・内容・記録のID" },
+      ]}
+      columns={[
+        {
+          label: "日時",
+          sortKey: "occurredAt",
+          value: (row) => formatDateTimeSeconds(row.occurredAt),
+          className: "tabular-nums",
+        },
+        { label: "利用者", value: (row) => row.actorName },
+        { label: "業務", value: (row) => auditModuleLabel(row.entityType) },
+        { label: "操作", value: (row) => <ActionBadge action={row.action} /> },
+        {
+          label: "対象",
+          value: (row) => {
+            const isDeleted = deleted.has(`${row.entityType}:${row.entityId}`);
+            const href = isDeleted ? null : auditTargetHref(row, permissions);
+            return (
+              <>
+                <span className="block text-xs text-muted-foreground">
+                  {auditEntityLabel(row.entityType)}
+                  {isDeleted && "(削除済み)"}
+                </span>
+                {href ? (
+                  <Link href={href} className="text-primary hover:underline">
+                    {row.entityLabel || "開く"}
+                  </Link>
+                ) : (
+                  row.entityLabel
+                )}
+              </>
+            );
+          },
+          className: "min-w-44 whitespace-normal",
+        },
+        { label: "内容", value: (row) => row.summary, className: "min-w-64 whitespace-normal" },
+        {
+          label: "変更の前後",
+          value: (row) => (
+            <AuditChangesDialog
+              summary={row.summary}
+              changes={changesOf(row)}
+              facts={[
+                { label: "日時", value: formatDateTimeSeconds(row.occurredAt) },
+                { label: "利用者", value: row.actorName },
+                { label: "操作", value: AUDIT_ACTION_LABELS[row.action] },
+                { label: "対象の種類", value: auditEntityLabel(row.entityType) },
+                { label: "対象", value: row.entityLabel },
+                { label: "記録のID", value: row.entityId ?? "" },
+                { label: "IPアドレス", value: row.ipAddress ?? "" },
+                { label: "ブラウザー", value: row.userAgent ?? "" },
+              ]}
+            />
+          ),
+        },
+      ]}
+    />
   );
 }

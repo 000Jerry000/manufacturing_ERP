@@ -16,7 +16,7 @@ import { getSuggestions } from "@/features/replenishment/queries";
 import type { ReorderLine } from "@/features/replenishment/schema";
 import type { Prisma } from "@/generated/prisma/client";
 import type { PurchaseOrderStatus } from "@/generated/prisma/enums";
-import { describe, diffDescriptions } from "@/lib/audit";
+import { describe, diffDescriptions, removedDescription } from "@/lib/audit";
 import { EMPTY_LINE, type LineValues } from "@/lib/document-lines";
 import { businessToday, formatDecimal, formatYen, fromIsoDate, toIsoDate } from "@/lib/format";
 import { lineAmount, summarizeTax, toDecimal } from "@/lib/money";
@@ -391,6 +391,7 @@ export async function removePurchaseOrder(context: ServiceContext, target: Targe
       entityId: row.id,
       entityLabel: labelOf(row),
       summary: `発注「${labelOf(row)}」を削除しました`,
+      changes: removedDescription(describeOrder(row)),
     });
   });
 }

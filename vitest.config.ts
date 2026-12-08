@@ -11,7 +11,7 @@ export default defineConfig({
     },
   },
   test: {
-    include: ["tests/unit/**/*.test.ts", "tests/integration/**/*.test.ts"],
+    include: ["tests/unit/**/*.test.{ts,tsx}", "tests/integration/**/*.test.ts"],
     globalSetup: "tests/support/global-setup.ts",
     env: testEnvironment("erp_test"),
     // 結合テストは同じデータベースを使うため、ファイル間では並列に実行しない

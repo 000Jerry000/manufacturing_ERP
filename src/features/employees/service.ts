@@ -4,7 +4,7 @@ import { employeeInclude } from "@/features/employees/queries";
 import type { CreateEmployeeInput, EmployeeInput } from "@/features/employees/schema";
 import { assertSelectablePattern } from "@/features/schedules/service";
 import { lockAdministrators, setUserActiveIn } from "@/features/users/service";
-import { describe, diffDescriptions } from "@/lib/audit";
+import { describe, diffDescriptions, removedDescription } from "@/lib/audit";
 import { formatDate, fromIsoDate } from "@/lib/format";
 import { writeAudit } from "@/server/audit";
 import { BusinessError, type ServiceContext } from "@/server/context";
@@ -148,13 +148,14 @@ export async function removeEmployee(context: ServiceContext, id: string) {
   try {
     await db.$transaction(async (tx) => {
       await lockRow(tx, "employees", id);
-      const employee = await tx.employee.delete({ where: { id } });
+      const employee = await tx.employee.delete({ where: { id }, include: employeeInclude });
       await writeAudit(tx, context, {
         action: "DELETE",
         entityType: "employee",
         entityId: id,
         entityLabel: `${employee.code} ${employee.name}`,
         summary: `社員「${employee.code} ${employee.name}」を削除しました`,
+        changes: removedDescription(describe(EMPLOYEE_COLUMNS, employee)),
       });
     });
   } catch (error) {

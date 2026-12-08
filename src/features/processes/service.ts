@@ -103,7 +103,8 @@ export const processLifecycle = defineLifecycle({
   entityType: "process",
   noun: "工程",
   statusLabels: { active: "使用中", inactive: "使用停止" },
-  find: (tx, id) => tx.process.findUnique({ where: { id } }),
+  find: (tx, id) => tx.process.findUnique({ where: { id }, include: processInclude() }),
+  describe: (row) => describe(COLUMNS, row),
   setActive: (tx, id, isActive) =>
     tx.process.update({ where: { id }, data: { isActive, version: { increment: 1 } } }),
   remove: (tx, id) => tx.process.delete({ where: { id } }),

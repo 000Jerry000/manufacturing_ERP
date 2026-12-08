@@ -1,4 +1,4 @@
-import type { RoleCode } from "@/generated/prisma/enums";
+import type { SystemRoleCode } from "@/lib/permissions";
 
 /** デモ用の架空の社員。メールアドレスは実在しないドメイン(.example)を使う */
 export const DEMO_ACCOUNTS = [
@@ -15,5 +15,5 @@ export const DEMO_ACCOUNTS = [
   name: string;
   nameKana: string;
   email: string;
-  roleCodes: readonly RoleCode[];
+  roleCodes: readonly SystemRoleCode[];
 }[];

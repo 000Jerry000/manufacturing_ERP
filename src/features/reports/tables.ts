@@ -1,7 +1,7 @@
 import "server-only";
 import { ITEM_TYPE_LABELS } from "@/features/items/schema";
+import { marginColumns } from "@/features/reports/columns";
 import {
-  type Permissions,
   type ReportTableDefinition,
   count,
   countOf,
@@ -14,39 +14,31 @@ import {
 import { OPERATION_TABLES } from "@/features/reports/operations-tables";
 import { type MonthRange, rangeLabel } from "@/features/reports/period";
 import * as queries from "@/features/reports/queries";
+import { SUPPLY_TABLES } from "@/features/reports/supply-tables";
+import { TRADE_TABLES } from "@/features/reports/trade-tables";
 import { getCompanySetting } from "@/features/settings/service";
 import type { Column } from "@/lib/audit";
 import { formatDate } from "@/lib/format";
-import type { Decimal } from "@/lib/money";
 
-/** 経営分析の表。画面の表と CSV・Excel の出力で、同じ定義を使う */
-
-type Amounts = { amount: Decimal; cost: Decimal };
-
-/** 原価と粗利は、原価を見られる人だけに表示する */
-const marginColumns = <Row extends Amounts>(permissions: Permissions): readonly Column<Row>[] =>
-  permissions.has("costs.view")
-    ? [
-        ["売上原価(円)", (row) => yen(row.cost), "number"],
-        ["粗利(円)", (row) => yen(row.amount.sub(row.cost)), "number"],
-        ["粗利率(%)", (row) => queries.percentOf(row.amount.sub(row.cost), row.amount), "number"],
-      ]
-    : [];
+/** 経営分析と帳票の表。画面の表と CSV・Excel・PDF の出力で、同じ定義を使う */
 
 const shareTable = (
   title: string,
   codeLabel: string,
   nameLabel: string,
   load: (range: MonthRange) => Promise<queries.SalesShare[]>,
-  link: ReportTableDefinition<queries.SalesShare>["link"],
+  { hasQuantity, ...options }: Pick<ReportTableDefinition<queries.SalesShare>, "link" | "screen"> & { hasQuantity?: boolean },
 ) =>
   table<queries.SalesShare>({
-    report: "sales",
+    analysis: "sales",
     title,
     columns: (permissions) => [
       [codeLabel, (row) => row.code],
       [nameLabel, (row) => row.name],
-      ["売上高(円)", (row) => yen(row.amount), "number"],
+      ...(hasQuantity
+        ? ([["販売数", (row) => row.quantity?.toString() ?? "", "number"]] as Column<queries.SalesShare>[])
+        : []),
+      ["売上高(円)", (row) => yen(row.amount), "yen"],
       ["構成比(%)", (row) => row.share, "number"],
       ...marginColumns<queries.SalesShare>(permissions),
     ],
@@ -60,18 +52,20 @@ const shareTable = (
       cost: totalOf(rows, (row) => row.cost),
       share: rows.length > 0 ? "100" : "",
     }),
-    link,
+    ...options,
   });
 
 export const REPORT_TABLES = {
   ...OPERATION_TABLES,
+  ...TRADE_TABLES,
+  ...SUPPLY_TABLES,
   "sales-by-month": table<queries.SalesMonth>({
-    report: "sales",
+    analysis: "sales",
     title: "月別の売上",
     columns: (permissions) => [
       ["月", monthOf],
-      ["売上高(円)", (row) => yen(row.amount), "number"],
-      ["うち返品・値引(円)", (row) => yen(row.adjustments), "number"],
+      ["売上高(円)", (row) => yen(row.amount), "yen"],
+      ["うち返品・値引(円)", (row) => yen(row.adjustments), "yen"],
       ...marginColumns<queries.SalesMonth>(permissions),
     ],
     load: queries.salesByMonth,
@@ -84,36 +78,37 @@ export const REPORT_TABLES = {
     }),
   }),
   "sales-by-year": table<queries.SalesYear>({
-    report: "sales",
+    analysis: "sales",
     title: "年度別の売上(全期間)",
+    scope: "ALL",
     columns: (permissions) => [
       ["年度", (row) => `${row.year}年度${row.isCurrent ? "(進行中)" : ""}`],
       ["期間", (row) => rangeLabel(row.range)],
-      ["売上高(円)", (row) => yen(row.amount), "number"],
+      ["売上高(円)", (row) => yen(row.amount), "yen"],
       ["前年度からの増減(%)", (row) => row.growth, "number"],
-      ["うち返品・値引(円)", (row) => yen(row.adjustments), "number"],
+      ["うち返品・値引(円)", (row) => yen(row.adjustments), "yen"],
       ...marginColumns<queries.SalesYear>(permissions),
     ],
     load: async () => queries.salesByYear((await getCompanySetting()).fiscalYearStartMonth),
     rowKey: (row) => String(row.year),
   }),
   "sales-by-customer": shareTable("得意先別の売上", "得意先コード", "得意先", queries.salesByCustomer, {
-    label: "得意先",
-    permission: "customers.view",
-    href: (row) => row.id && `/customers/${row.id}`,
+    link: { label: "得意先", permission: "customers.view", href: (row) => row.id && `/customers/${row.id}` },
   }),
   "sales-by-product": shareTable("製品別の売上", "製品コード", "製品", queries.salesByProduct, {
-    label: "製品",
-    permission: "products.view",
-    href: (row) => row.id && `/products/${row.id}`,
+    hasQuantity: true,
+    link: { label: "製品", permission: "products.view", href: (row) => row.id && `/products/${row.id}` },
+  }),
+  "sales-by-category": shareTable("製品の区分別の売上", "区分コード", "区分", queries.salesByProductCategory, {
+    screen: { hidden: ["区分コード"] },
   }),
   "orders-by-month": table<queries.OrderMonth>({
-    report: "orders",
+    analysis: "orders",
     title: "月別の受注",
     columns: () => [
       ["月", monthOf],
       ["受注件数", (row) => count(row.count), "number"],
-      ["受注高(円)", (row) => yen(row.amount), "number"],
+      ["受注高(円)", (row) => yen(row.amount), "yen"],
     ],
     load: queries.ordersByMonth,
     rowKey: (row) => row.month,
@@ -124,14 +119,15 @@ export const REPORT_TABLES = {
     }),
   }),
   "backlog-by-customer": table<queries.BacklogCustomer>({
-    report: "orders",
+    analysis: "orders",
     title: "得意先別の受注残(現在)",
+    scope: "NOW",
     columns: () => [
       ["得意先コード", (row) => row.code],
       ["得意先", (row) => row.name],
       ["受注件数", (row) => count(row.orders), "number"],
-      ["受注残高(円)", (row) => yen(row.amount), "number"],
-      ["うち納期遅れ(円)", (row) => yen(row.lateAmount), "number"],
+      ["受注残高(円)", (row) => yen(row.amount), "yen"],
+      ["うち納期遅れ(円)", (row) => yen(row.lateAmount), "yen"],
       ["最も早い納期", (row) => row.nextDueDate.replaceAll("-", "/")],
     ],
     load: () => queries.backlogByCustomer(),
@@ -148,7 +144,7 @@ export const REPORT_TABLES = {
     link: { label: "得意先", permission: "customers.view", href: (row) => `/customers/${row.id}` },
   }),
   "production-by-month": table<queries.ProductionMonth>({
-    report: "production",
+    analysis: "production",
     title: "月別の生産",
     columns: () => [
       ["月", monthOf],
@@ -172,7 +168,7 @@ export const REPORT_TABLES = {
     }),
   }),
   "production-by-process": table<queries.ProductionProcess>({
-    report: "production",
+    analysis: "production",
     title: "工程別の稼働と不良",
     columns: () => [
       ["工程", (row) => row.name],
@@ -187,7 +183,7 @@ export const REPORT_TABLES = {
     rowKey: (row) => row.id,
   }),
   "defects-by-type": table<queries.DefectRow>({
-    report: "production",
+    analysis: "production",
     title: "不良の分類",
     columns: () => [
       ["分類", (row) => row.name],
@@ -198,12 +194,12 @@ export const REPORT_TABLES = {
     rowKey: (row) => row.id,
   }),
   "purchases-by-month": table<queries.PurchaseMonth>({
-    report: "purchasing",
+    analysis: "purchasing",
     title: "月別の仕入",
     columns: () => [
       ["月", monthOf],
       ["入荷件数", (row) => count(row.count), "number"],
-      ["仕入高(円)", (row) => yen(row.amount), "number"],
+      ["仕入高(円)", (row) => yen(row.amount), "yen"],
     ],
     load: queries.purchasesByMonth,
     rowKey: (row) => row.month,
@@ -214,12 +210,12 @@ export const REPORT_TABLES = {
     }),
   }),
   "purchases-by-supplier": table<queries.PurchaseSupplier>({
-    report: "purchasing",
+    analysis: "purchasing",
     title: "仕入先別の仕入と納期",
     columns: () => [
       ["仕入先コード", (row) => row.code],
       ["仕入先", (row) => row.name],
-      ["仕入高(円)", (row) => yen(row.amount), "number"],
+      ["仕入高(円)", (row) => yen(row.amount), "yen"],
       ["構成比(%)", (row) => row.share, "number"],
       ["入荷した明細", (row) => count(row.lines), "number"],
       ["うち納期内", (row) => count(row.onTime), "number"],
@@ -241,30 +237,32 @@ export const REPORT_TABLES = {
     link: { label: "仕入先", permission: "suppliers.view", href: (row) => `/suppliers/${row.id}` },
   }),
   "stock-by-item": table<queries.StockItem>({
-    report: "inventory",
+    analysis: "inventory",
     title: "品目別の在庫金額(現在)",
+    scope: "NOW",
     columns: () => [
       ["種類", (row) => ITEM_TYPE_LABELS[row.type]],
       ["品目コード", (row) => row.code],
       ["品名", (row) => row.name],
       ["在庫数", (row) => row.onHand.toString(), "number"],
       ["単位", (row) => row.unit],
-      ["在庫金額(円)", (row) => yen(row.value), "number"],
+      ["在庫金額(円)", (row) => yen(row.value), "yen"],
     ],
     load: () => queries.stockByItem(),
     rowKey: (row) => row.itemId,
     link: { label: "品名", permission: "inventory.view", href: (row) => `/inventory/${row.itemId}` },
   }),
   "slow-moving-stock": table<queries.SlowStock>({
-    report: "inventory",
-    title: `滞留している在庫(${queries.SLOW_MOVING_DAYS}日以上出庫なし)`,
+    analysis: "inventory",
+    title: "滞留している在庫(現在)",
+    scope: "NOW",
     columns: () => [
       ["種類", (row) => ITEM_TYPE_LABELS[row.type]],
       ["品目コード", (row) => row.code],
       ["品名", (row) => row.name],
       ["在庫数", (row) => row.onHand.toString(), "number"],
       ["単位", (row) => row.unit],
-      ["在庫金額(円)", (row) => yen(row.value), "number"],
+      ["在庫金額(円)", (row) => yen(row.value), "yen"],
       ["最後の出庫", (row) => (row.lastOut ? formatDate(row.lastOut) : "出庫なし")],
       ["経過日数", (row) => count(row.days), "number"],
     ],
@@ -273,14 +271,15 @@ export const REPORT_TABLES = {
     link: { label: "品名", permission: "inventory.view", href: (row) => `/inventory/${row.itemId}` },
   }),
   "receivable-aging": table<queries.AgingRow>({
-    report: "receivables",
-    title: "得意先別の未回収の請求",
+    analysis: "receivables",
+    title: "得意先別の未回収の請求(現在)",
+    scope: "NOW",
     columns: () => [
       ["得意先コード", (row) => row.code],
       ["得意先", (row) => row.name],
-      ["未回収額(円)", (row) => yen(row.total), "number"],
+      ["未回収額(円)", (row) => yen(row.total), "yen"],
       ...queries.AGING_BUCKETS.map(
-        (label, index): Column<queries.AgingRow> => [`${label}(円)`, (row) => yen(row.buckets[index]!), "number"],
+        (label, index): Column<queries.AgingRow> => [`${label}(円)`, (row) => yen(row.buckets[index]!), "yen"],
       ),
     ],
     load: () => queries.receivableAging(),

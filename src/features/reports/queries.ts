@@ -2,11 +2,12 @@ import "server-only";
 import { loadCalendar } from "@/features/calendar/service";
 import { type ItemPosition, getPositions } from "@/features/inventory/positions";
 import { type MonthRange, fiscalYearStart, monthsBetween, yearRange } from "@/features/reports/period";
+import { getSystemSetting } from "@/features/settings/service";
 import type { Prisma } from "@/generated/prisma/client";
 import type { ItemType } from "@/generated/prisma/enums";
 import { businessToday, endOfBusinessDay, fromIsoDate, startOfBusinessDay, toIsoDate } from "@/lib/format";
 import { Decimal, lineAmount, salesAmount, sum, toDecimal } from "@/lib/money";
-import { addCalendarDays, addMonths, datesBetween, monthRange } from "@/lib/work-calendar";
+import { addCalendarDays, datesBetween, monthRange } from "@/lib/work-calendar";
 import { db } from "@/server/db";
 
 /**
@@ -97,12 +98,27 @@ export async function salesByYear(fiscalYearStartMonth: number, today = business
 
 export type SalesYear = Awaited<ReturnType<typeof salesByYear>>[number];
 
-export type SalesShare = SalesAmounts & { id: string | null; code: string; name: string; share: string };
+export type SalesShare = SalesAmounts & {
+  id: string | null;
+  code: string;
+  name: string;
+  share: string;
+  /** 返品を差し引いた販売数。得意先や区分のように、品物が混ざる集計では求めない */
+  quantity?: Decimal | null;
+};
 
-const withShare = (rows: { id: string | null; code: string; name: string; amount: Numeric; cost: Numeric }[]) => {
+type ShareRow = { id: string | null; code: string; name: string; amount: Numeric; cost: Numeric; quantity?: Numeric };
+
+const withShare = (rows: ShareRow[]) => {
   const total = sum(rows.map((row) => of(row.amount)));
   return rows.map(
-    (row): SalesShare => ({ ...row, amount: of(row.amount), cost: of(row.cost), share: percentOf(of(row.amount), total) }),
+    ({ quantity, ...row }): SalesShare => ({
+      ...row,
+      amount: of(row.amount),
+      cost: of(row.cost),
+      share: percentOf(of(row.amount), total),
+      quantity: quantity ? toDecimal(quantity) : null,
+    }),
   );
 };
 
@@ -123,10 +139,24 @@ export async function salesByProduct(range: MonthRange): Promise<SalesShare[]> {
   return withShare(
     await db.$queryRaw`
       SELECT i.id, COALESCE(i.code, '') AS code, COALESCE(i.name, '値引') AS name,
-        SUM(l.amount) AS amount, SUM(l.cost) AS cost
+        SUM(l.amount) AS amount, SUM(l.cost) AS cost, SUM(l.quantity) FILTER (WHERE i.id IS NOT NULL) AS quantity
       FROM sale_lines l JOIN sales s ON s.id = l.sale_id LEFT JOIN items i ON i.id = l.item_id
       WHERE s.sales_date BETWEEN ${start}::date AND ${end}::date
       GROUP BY i.id HAVING SUM(l.amount) <> 0 OR SUM(l.cost) <> 0
+      ORDER BY amount DESC, code`,
+  );
+}
+
+export async function salesByProductCategory(range: MonthRange): Promise<SalesShare[]> {
+  const { start, end } = boundsOf(range);
+  return withShare(
+    await db.$queryRaw`
+      SELECT c.id, COALESCE(c.code, '') AS code, COALESCE(c.name, '値引') AS name,
+        SUM(l.amount) AS amount, SUM(l.cost) AS cost
+      FROM sale_lines l JOIN sales s ON s.id = l.sale_id
+      LEFT JOIN products p ON p.item_id = l.item_id LEFT JOIN product_categories c ON c.id = p.category_id
+      WHERE s.sales_date BETWEEN ${start}::date AND ${end}::date
+      GROUP BY c.id HAVING SUM(l.amount) <> 0 OR SUM(l.cost) <> 0
       ORDER BY amount DESC, code`,
   );
 }
@@ -154,19 +184,32 @@ export async function backlogLines() {
       unitPrice: true,
       discountRate: true,
       dueDate: true,
+      name: true,
+      unit: true,
+      lineNumber: true,
       salesOrderId: true,
-      salesOrder: { select: { customer: { select: { id: true, code: true, name: true } } } },
+      salesOrder: {
+        select: { number: true, orderDate: true, customer: { select: { id: true, code: true, name: true } } },
+      },
+      item: { select: { code: true } },
     },
+    orderBy: [{ dueDate: "asc" }, { salesOrder: { number: "asc" } }, { lineNumber: "asc" }],
   });
   return lines.map((line) => ({
+    key: `${line.salesOrderId}-${line.lineNumber}`,
     orderId: line.salesOrderId,
+    number: line.salesOrder.number,
+    orderDate: line.salesOrder.orderDate,
     customer: line.salesOrder.customer,
+    item: { code: line.item.code, name: line.name, unit: line.unit },
+    quantity: toDecimal(line.quantity),
+    remaining: toDecimal(line.quantity.sub(line.shippedQuantity)),
     dueDate: toIsoDate(line.dueDate),
     amount: salesAmount(line.quantity.sub(line.shippedQuantity), line),
   }));
 }
 
-type BacklogLine = Awaited<ReturnType<typeof backlogLines>>[number];
+export type BacklogLine = Awaited<ReturnType<typeof backlogLines>>[number];
 
 export async function backlogByCustomer(today = businessToday()) {
   const groups = Map.groupBy(await backlogLines(), (line) => line.customer.id);
@@ -409,11 +452,10 @@ export async function stockValueTrend(range: MonthRange, currentValue: Decimal) 
   return trend.toReversed();
 }
 
-/** この日数のあいだ出庫がない在庫を、滞留とみなす */
-export const SLOW_MOVING_DAYS = 90;
-
+/** 業務の基準で決めた日数のあいだ、出庫がない在庫 */
 export async function slowMovingStock(today = businessToday()) {
-  const [items, movements] = await Promise.all([
+  const [{ slowMovingDays }, items, movements] = await Promise.all([
+    getSystemSetting(),
     stockByItem(),
     db.$queryRaw<{ item_id: string; last_out: Date | null; first_moved: Date }[]>`
       SELECT m.item_id,
@@ -423,7 +465,7 @@ export async function slowMovingStock(today = businessToday()) {
         MIN(m.moved_on) AS first_moved
       FROM stock_movements m GROUP BY m.item_id`,
   ]);
-  const limit = addCalendarDays(today, -SLOW_MOVING_DAYS);
+  const limit = addCalendarDays(today, -slowMovingDays);
   return items
     .flatMap((item) => {
       const history = movements.find((row) => row.item_id === item.itemId);
@@ -465,9 +507,3 @@ export async function receivableAging(today = businessToday()) {
 }
 
 export type AgingRow = Awaited<ReturnType<typeof receivableAging>>[number];
-
-/** 直前の同じ長さの期間 */
-export const previousRange = (range: MonthRange): MonthRange => {
-  const length = monthsBetween(range).length;
-  return { from: addMonths(range.from, -length), to: addMonths(range.to, -length) };
-};

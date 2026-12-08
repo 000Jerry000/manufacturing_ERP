@@ -10,8 +10,8 @@ import type { Column } from "@/lib/audit";
 import { formatDate } from "@/lib/format";
 
 const PRICE_COLUMNS: readonly Column<PurchaseRequestLineRow>[] = [
-  ["見込みの単価", ({ line }) => line.unitPrice.toString(), "number"],
-  ["見込みの金額", ({ line }) => line.amount.toString(), "number"],
+  ["見込みの単価", ({ line }) => line.unitPrice.toString(), "yen"],
+  ["見込みの金額", ({ line }) => line.amount.toString(), "yen"],
 ];
 
 export const purchaseRequestColumns = (showPrice: boolean): readonly Column<PurchaseRequestLineRow>[] => [
@@ -35,8 +35,8 @@ export const purchaseRequestColumns = (showPrice: boolean): readonly Column<Purc
 ];
 
 const WAITING_PRICE: readonly Column<WaitingLine>[] = [
-  ["見込みの単価", (line) => line.unitPrice.toString(), "number"],
-  ["見込みの金額", (line) => line.amount.toString(), "number"],
+  ["見込みの単価", (line) => line.unitPrice.toString(), "yen"],
+  ["見込みの金額", (line) => line.amount.toString(), "yen"],
 ];
 
 export const waitingLineColumns = (showPrice: boolean): readonly Column<WaitingLine>[] => [

@@ -9,7 +9,7 @@ import {
 } from "@/features/quotations/schema";
 import type { Prisma } from "@/generated/prisma/client";
 import type { QuotationStatus } from "@/generated/prisma/enums";
-import { describe, diffDescriptions } from "@/lib/audit";
+import { describe, diffDescriptions, removedDescription } from "@/lib/audit";
 import { businessToday, formatDate, formatYen, fromIsoDate, toIsoDate } from "@/lib/format";
 import { summarizeTax } from "@/lib/money";
 import {
@@ -132,7 +132,7 @@ export async function updateQuotation(
 export async function removeQuotation(context: ServiceContext, { id, version }: Target) {
   await db.$transaction(async (tx) => {
     await lockRow(tx, "quotations", id, version);
-    const row = await tx.quotation.findUniqueOrThrow({ where: { id } });
+    const row = await tx.quotation.findUniqueOrThrow({ where: { id }, include: quotationInclude });
     assertStatus(row.status, EDITABLE_QUOTATION_STATUSES, "作成中か差戻しの見積だけ削除できます。");
     await tx.quotationLine.deleteMany({ where: { quotationId: id } });
     await tx.quotation.delete({ where: { id } });
@@ -142,6 +142,7 @@ export async function removeQuotation(context: ServiceContext, { id, version }: 
       entityId: id,
       entityLabel: labelOf(row),
       summary: `見積「${labelOf(row)}」を削除しました`,
+      changes: removedDescription(describeQuotation(row)),
     });
   });
 }

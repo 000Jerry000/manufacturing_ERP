@@ -3,8 +3,8 @@ import type { ProductRow } from "@/features/products/queries";
 import type { Column } from "@/lib/audit";
 import type { Permission } from "@/lib/permissions";
 
-const PRICE_COLUMN: Column<ProductRow> = ["標準販売単価", (row) => row.standardPrice.toString(), "number"];
-const COST_COLUMN: Column<ProductRow> = ["標準原価", (row) => row.item.standardCost.toString(), "number"];
+const PRICE_COLUMN: Column<ProductRow> = ["標準販売単価", (row) => row.standardPrice.toString(), "yen"];
+const COST_COLUMN: Column<ProductRow> = ["標準原価", (row) => row.item.standardCost.toString(), "yen"];
 
 export const PRODUCT_COLUMNS: readonly Column<ProductRow>[] = [
   ["製品コード", (row) => row.item.code],

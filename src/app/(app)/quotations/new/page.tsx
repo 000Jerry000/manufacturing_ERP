@@ -4,21 +4,21 @@ import { z } from "zod";
 import { PageHeader } from "@/components/common/page-header";
 import { QuotationForm } from "@/features/quotations/quotation-form";
 import { getSalesCustomerOption, getSalesRepOf } from "@/features/lookup/queries";
+import { getSystemSetting } from "@/features/settings/service";
 import { EMPTY_LINE } from "@/lib/document-lines";
 import { businessToday, fromIsoDate, toIsoDate } from "@/lib/format";
 import { requirePermission } from "@/server/auth/session";
 
 export const metadata: Metadata = { title: "見積の作成" };
 
-const VALID_DAYS = 30;
-
 export default async function NewQuotationPage({ searchParams }: PageProps<"/quotations/new">) {
   const user = await requirePermission("quotations.edit");
   // 得意先の詳細画面から来た場合は、その得意先を選んだ状態にする
   const customerId = z.uuid().safeParse((await searchParams).customer);
-  const [customer, me] = await Promise.all([
+  const [customer, me, { quotationValidDays }] = await Promise.all([
     customerId.success ? getSalesCustomerOption(customerId.data) : null,
     getSalesRepOf(user.id),
+    getSystemSetting(),
   ]);
   const salesRep = customer?.salesRep ?? me;
   const today = businessToday();
@@ -39,7 +39,7 @@ export default async function NewQuotationPage({ searchParams }: PageProps<"/quo
           inquiryDate: "",
           inquiryNotes: "",
           issueDate: today,
-          validUntil: toIsoDate(addDays(fromIsoDate(today), VALID_DAYS)),
+          validUntil: toIsoDate(addDays(fromIsoDate(today), quotationValidDays)),
           deliveryTerms: "",
           deliveryPlace: customer?.address ?? "",
           paymentTerms: customer?.paymentTerms ?? "",

@@ -6,6 +6,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  LabelList,
   Line,
   LineChart,
   ReferenceLine,
@@ -22,7 +23,7 @@ import { formatCount } from "@/lib/format";
  * 値は描画と目安の表示だけに使うため数値で受け取る。正確な金額は、同じ画面の表で確認できるようにすること。
  */
 
-export type ChartUnit = "円" | "件" | "個" | "時間" | "%";
+export type ChartUnit = "円" | "件" | "個" | "時間" | "%" | "回" | "日";
 /** 値が null の点は、線をつながずに空ける */
 export type ChartPoint = { label: string } & Record<string, number | string | null>;
 export type ChartSeries = {
@@ -40,7 +41,7 @@ type ChartProps = {
   unit: ChartUnit;
 };
 
-const COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)"];
+const COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)"];
 const colorOf = (series: ChartSeries, index: number) => (series.isCritical ? "var(--destructive)" : COLORS[index]);
 const HEIGHT = 260;
 const compact = new Intl.NumberFormat("ja-JP", { notation: "compact", maximumFractionDigits: 1 });
@@ -132,6 +133,55 @@ export function ColumnChart({ title, data, series, unit, stacked = false }: Char
               isAnimationActive={false}
             />
           ))}
+        </BarChart>
+      </ResponsiveContainer>
+    </figure>
+  );
+}
+
+/** 1 行の高さ。棒の太さと、行の間の余白を含む */
+const RANK_HEIGHT = 30;
+/** 名前の欄に入る長さ。全角を 2、半角を 1 と数える */
+const NAME_WIDTH = 24;
+
+function shorten(text: string): string {
+  let width = 0;
+  const end = Array.from(text).findIndex((char) => (width += /[ -~]/.test(char) ? 1 : 2) > NAME_WIDTH);
+  return end < 0 ? text : `${Array.from(text).slice(0, end - 1).join("")}…`;
+}
+
+type NameTickProps = { y?: number | string; payload?: { value: string } };
+
+/** 名前は、棒の根元ではなく左端にそろえて読みやすくする */
+const NameTick = ({ y, payload }: NameTickProps) => (
+  <text x={0} y={y} dy="0.35em" fontSize={12} fill="var(--foreground)">
+    <title>{payload?.value}</title>
+    {shorten(payload?.value ?? "")}
+  </text>
+);
+
+/** 得意先や製品を、値の大きい順に比べる横棒。値を棒の先に示すため、目盛りは付けない */
+export function RankingChart({ title, data, series, unit }: ChartProps) {
+  if (data.length === 0) {
+    return <p className="py-6 text-center text-sm text-muted-foreground">この期間のデータはありません。</p>;
+  }
+  const [main] = series;
+  const valueText = (value: unknown) => `${decimals.format(Number(value))}${unit}`;
+  return (
+    <figure aria-label={title}>
+      <ResponsiveContainer width="100%" height={data.length * RANK_HEIGHT + 8}>
+        <BarChart data={data} layout="vertical" margin={{ top: 4, right: 92, bottom: 4, left: 0 }} barCategoryGap="30%">
+          <XAxis type="number" hide domain={[(min: number) => Math.min(0, min), (max: number) => Math.max(0, max)]} />
+          <YAxis type="category" dataKey="label" width={160} tickLine={false} axisLine={false} interval={0} tick={<NameTick />} />
+          <ReferenceLine x={0} stroke="var(--input)" />
+          <Tooltip
+            cursor={{ fill: "var(--muted)", opacity: 0.6 }}
+            isAnimationActive={false}
+            content={<ChartTooltip series={series} unit={unit} />}
+          />
+          <Bar dataKey={main!.key} name={main!.label} fill={colorOf(main!, 0)} maxBarSize={18} radius={[0, 4, 4, 0]} isAnimationActive={false}>
+            <LabelList dataKey={main!.key} position="right" formatter={valueText} fontSize={12} fill="var(--foreground)" />
+          </Bar>
         </BarChart>
       </ResponsiveContainer>
     </figure>
