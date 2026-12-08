@@ -101,7 +101,7 @@ export default async function CostRatesPage() {
       <PageHeader
         title="単価と配賦"
         description="製造原価の計算に使う時間単価と、製造間接費の配賦方法です。適用を始める日ごとに登録し、過去の原価は変えません。"
-        trail={[{ label: "生産管理" }, { label: "製造原価", href: "/costs" }]}
+        trail={[{ label: "製造原価", href: "/costs" }]}
         actions={
           <>
             <ExportButtons path="/costs/rates/export" params={{}} />
@@ -162,8 +162,8 @@ export default async function CostRatesPage() {
         }
       />
       <CostNav current="/costs/rates" />
-      <div className="grid gap-5">
-        <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid gap-4">
+        <div className="grid items-start gap-4 xl:grid-cols-2">
           <DetailCard
             title="適用中の基準"
             items={[
@@ -249,7 +249,7 @@ export default async function CostRatesPage() {
             },
             canEdit && {
               label: "操作",
-              align: "right",
+              align: "action",
               value: (row) => (
                 <ActionButton
                   action={addProcessRateAction}
@@ -307,7 +307,7 @@ export default async function CostRatesPage() {
             },
             canEdit && {
               label: "操作",
-              align: "right",
+              align: "action",
               value: (row) => (
                 <ActionButton
                   action={addEmployeeRateAction}

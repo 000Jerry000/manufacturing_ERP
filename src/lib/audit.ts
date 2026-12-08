@@ -1,5 +1,5 @@
 import type { AuditAction } from "@/generated/prisma/enums";
-import type { NavGroupKey } from "@/lib/navigation";
+import { NAV_GROUP_LABELS, type NavGroupKey } from "@/lib/navigation";
 
 export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   LOGIN: "ログイン",
@@ -69,14 +69,33 @@ type AuditModule = { label: string; entities: readonly AuditEntityType[] };
 
 /** 監査ログを業務の単位で探すための分類。画面のメニューと同じ分け方にする */
 export const AUDIT_MODULES = {
-  sales: { label: "販売管理", entities: ["quotation", "salesOrder", "shipment", "sale", "priorSale"] },
-  production: { label: "生産管理", entities: ["productionOrder", "workLog", "costRate"] },
-  quality: { label: "品質管理", entities: ["inspection", "inspectionStandard", "defectCategory", "defectReport"] },
-  purchasing: { label: "購買管理", entities: ["purchaseRequest", "purchaseOrder", "goodsReceipt", "purchaseReturn"] },
-  stock: { label: "在庫管理", entities: ["stock", "stocktake", "warehouse", "storageLocation"] },
-  finance: { label: "請求・入金", entities: ["invoice", "payment"] },
+  sales: { label: NAV_GROUP_LABELS.sales, entities: ["quotation", "salesOrder", "sale", "priorSale", "customer"] },
+  production: {
+    label: NAV_GROUP_LABELS.production,
+    entities: ["productionOrder", "product", "productCategory", "process", "calendar"],
+  },
+  purchasing: {
+    label: NAV_GROUP_LABELS.purchasing,
+    entities: [
+      "purchaseRequest",
+      "purchaseOrder",
+      "goodsReceipt",
+      "purchaseReturn",
+      "supplier",
+      "material",
+      "materialCategory",
+    ],
+  },
+  stock: { label: NAV_GROUP_LABELS.stock, entities: ["stock", "stocktake", "warehouse", "storageLocation"] },
+  costing: { label: NAV_GROUP_LABELS.costing, entities: ["workLog", "costRate"] },
+  quality: {
+    label: NAV_GROUP_LABELS.quality,
+    entities: ["inspection", "inspectionStandard", "defectCategory", "defectReport"],
+  },
+  shipping: { label: NAV_GROUP_LABELS.shipping, entities: ["shipment"] },
+  finance: { label: NAV_GROUP_LABELS.finance, entities: ["invoice", "payment"] },
   hr: {
-    label: "人事・勤怠",
+    label: NAV_GROUP_LABELS.hr,
     entities: [
       "attendance",
       "attendanceCorrection",
@@ -88,21 +107,11 @@ export const AUDIT_MODULES = {
       "department",
     ],
   },
-  masters: {
-    label: "マスタ管理",
-    entities: [
-      "customer",
-      "supplier",
-      "product",
-      "material",
-      "productCategory",
-      "materialCategory",
-      "process",
-      "calendar",
-    ],
+  analysis: { label: NAV_GROUP_LABELS.analysis, entities: ["report"] },
+  system: {
+    label: NAV_GROUP_LABELS.system,
+    entities: ["user", "role", "companySetting", "notificationSetting", "auditLog"],
   },
-  analysis: { label: "経営分析", entities: ["report"] },
-  system: { label: "システム管理", entities: ["user", "role", "companySetting", "notificationSetting", "auditLog"] },
 } as const satisfies Partial<Record<NavGroupKey, AuditModule>>;
 
 export type AuditModuleKey = keyof typeof AUDIT_MODULES;

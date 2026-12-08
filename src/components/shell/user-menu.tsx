@@ -1,6 +1,6 @@
 "use client";
 
-import { BellRing, CalendarClock, ChevronDown, KeyRound, LogOut, UserRound } from "lucide-react";
+import { BellRing, CalendarClock, ChevronDown, KeyRound, LogOut } from "lucide-react";
 import Link from "next/link";
 import { useTransition } from "react";
 import { Button } from "@/components/ui/button";
@@ -22,7 +22,12 @@ export function UserMenu({ name, email, roleNames }: UserMenuProps) {
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" className="gap-2 px-2" aria-label={`利用者メニュー(${name})`}>
-          <UserRound />
+          <span
+            aria-hidden="true"
+            className="flex size-7 shrink-0 items-center justify-center rounded-full bg-sidebar text-xs font-bold text-white"
+          >
+            {name.slice(0, 1)}
+          </span>
           <span className="hidden text-left leading-tight md:block">
             <span className="block text-[13px]">{name}</span>
             <span className="block text-[11px] font-normal text-muted-foreground">

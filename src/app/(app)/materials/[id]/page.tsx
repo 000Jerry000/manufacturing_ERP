@@ -33,7 +33,7 @@ export default async function MaterialDetailPage({ params }: PageProps<"/materia
       <PageHeader
         title={item.name}
         description={[material.grade, material.dimensions].filter(Boolean).join(" / ")}
-        trail={[{ label: "マスタ管理" }, { label: "材料", href: "/materials" }]}
+        trail={[{ label: "材料", href: "/materials" }]}
         actions={
           permissions.has("materials.edit") && (
             <MasterActions
@@ -49,7 +49,7 @@ export default async function MaterialDetailPage({ params }: PageProps<"/materia
           )
         }
       />
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         <DetailCard
           title="基本情報"
           aside={<ActiveBadge isActive={item.isActive} activeLabel="使用中" inactiveLabel="使用停止" />}
@@ -63,7 +63,7 @@ export default async function MaterialDetailPage({ params }: PageProps<"/materia
             ["最終更新", formatDateTime(item.updatedAt)],
           ]}
         />
-        <div className="space-y-5">
+        <div className="space-y-4">
           <DetailCard
             title="調達・在庫"
             items={[
@@ -114,7 +114,7 @@ export default async function MaterialDetailPage({ params }: PageProps<"/materia
       </div>
       {purchases && (
         <TableCard
-          className="mt-5"
+          className="mt-4"
           title="最近の仕入"
           aside={
             <RelatedLink href={`/purchase-history?q=${encodeURIComponent(item.code)}`} allowed>

@@ -8,5 +8,6 @@ export const GET = authorizedRoute("roles.view", async (context, request) =>
     title: "ロールと権限の一覧",
     columns: permissionMatrixColumns(await listRoles()),
     rows: [...PERMISSION_MATRIX_ROWS],
+    rowKey: null,
   }),
 );

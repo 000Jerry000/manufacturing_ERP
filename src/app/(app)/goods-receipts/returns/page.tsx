@@ -23,12 +23,13 @@ export default async function PurchaseReturnsPage({ searchParams }: PageProps<"/
     <DataList
       title="仕入先への返品"
       description="受け入れたあとに見つかった不良などで、仕入先へ返した記録です。返品は入荷の詳細から登録します。"
-      trail={[{ label: "購買管理" }, { label: "入荷", href: "/goods-receipts" }]}
+      trail={[{ label: "入荷", href: "/goods-receipts" }]}
       path="/goods-receipts/returns"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.id}
+      rowName={(row) => row.number}
       empty="条件に一致する返品はありません。検索条件を変えてお試しください。"
       filters={[
         { type: "text", name: "q", label: "返品・入荷・発注番号、品名、理由" },
@@ -54,6 +55,15 @@ export default async function PurchaseReturnsPage({ searchParams }: PageProps<"/
           sortKey: "number",
           value: (row) => <PrimaryLink href={`/goods-receipts/returns/${row.id}`}>{row.number}</PrimaryLink>,
         },
+        {
+          label: "状態",
+          value: (row) =>
+            row.cancelledAt ? (
+              <StatusBadge tone="danger">取消</StatusBadge>
+            ) : (
+              <StatusBadge tone="success">返品済</StatusBadge>
+            ),
+        },
         { label: "返品日", sortKey: "returnDate", value: (row) => formatDate(row.returnDate) },
         { label: "仕入先", value: (row) => row.supplier.name },
         {
@@ -77,15 +87,6 @@ export default async function PurchaseReturnsPage({ searchParams }: PageProps<"/
           sortKey: "amount",
           align: "right",
           value: (row) => formatYen(row.amount),
-        },
-        {
-          label: "状態",
-          value: (row) =>
-            row.cancelledAt ? (
-              <StatusBadge tone="danger">取消</StatusBadge>
-            ) : (
-              <StatusBadge tone="success">返品済</StatusBadge>
-            ),
         },
       ]}
     >

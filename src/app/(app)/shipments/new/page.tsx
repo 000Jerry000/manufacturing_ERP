@@ -61,7 +61,7 @@ export default async function NewShipmentPage({ searchParams }: PageProps<"/ship
       <PageHeader
         title="出荷の登録"
         description={`受注 ${order.number} ${order.subject}(${order.customer.name})`}
-        trail={[{ label: "販売管理" }, { label: "出荷", href: "/shipments" }]}
+        trail={[{ label: "出荷", href: "/shipments" }]}
       />
       <ShipmentForm
         lines={lines}

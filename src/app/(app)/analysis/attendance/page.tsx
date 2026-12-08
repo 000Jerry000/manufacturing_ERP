@@ -59,7 +59,7 @@ export default async function AttendanceAnalysisPage({ searchParams }: PageProps
           },
         ]}
       />
-      <div className="mb-5 grid gap-5 xl:grid-cols-2">
+      <div className="mb-4 grid gap-4 xl:grid-cols-2">
         <SectionCard title="月別の残業と休日勤務">
           <ColumnChart
             title="月別の残業と休日勤務"
@@ -93,7 +93,7 @@ export default async function AttendanceAnalysisPage({ searchParams }: PageProps
           />
         </SectionCard>
       </div>
-      <div className="grid gap-5">
+      <div className="grid gap-4">
         <ReportTable table="attendance-by-month" rows={months} context={context} />
         <ReportTable table="attendance-by-department" rows={departments} context={context} />
         <ReportTable table="attendance-by-employee" rows={employees} context={context} />

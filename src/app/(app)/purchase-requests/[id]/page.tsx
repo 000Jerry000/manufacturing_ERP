@@ -4,7 +4,6 @@ import { DetailCard, RelatedLink } from "@/components/common/detail-card";
 import { Notice } from "@/components/common/notice";
 import { PageHeader } from "@/components/common/page-header";
 import { Quantity } from "@/components/common/quantity";
-import { TableCell, TableRow } from "@/components/ui/table";
 import { DocumentHistory } from "@/features/audit-logs/document-history";
 import { canViewMaterialCost } from "@/features/items/access";
 import { PurchaseOrderStatusBadge } from "@/features/purchase-orders/purchase-order-status";
@@ -31,7 +30,7 @@ export default async function PurchaseRequestDetailPage({ params }: PageProps<"/
         title={request.number}
         description={request.purpose}
         badge={<RequestProgressBadge progress={requestProgress(request)} />}
-        trail={[{ label: "購買管理" }, { label: "購買依頼", href: "/purchase-requests" }]}
+        trail={[{ label: "購買依頼", href: "/purchase-requests" }]}
         actions={<PurchaseRequestActions request={request} user={user} />}
       />
       {status === "DRAFT" && request.rejectionReason && (
@@ -42,7 +41,7 @@ export default async function PurchaseRequestDetailPage({ params }: PageProps<"/
           {status === "CANCELLED" ? "取り消しました。" : "残りの明細を打ち切りました。"}理由: {request.closeReason}
         </Notice>
       )}
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         <DetailCard
           title="依頼の内容"
           items={[
@@ -67,13 +66,13 @@ export default async function PurchaseRequestDetailPage({ params }: PageProps<"/
         />
       </div>
       <TableCard
-        className="mt-5"
+        className="mt-4"
         title={`明細(${request.lines.length}行)`}
         rows={request.lines}
         rowKey={(line) => line.id}
         empty="明細はありません。"
         columns={[
-          { label: "行", align: "right", value: (line) => line.lineNumber },
+          { label: "行", align: "index", value: (line) => line.lineNumber },
           {
             label: "品名",
             value: (line) => (
@@ -111,17 +110,7 @@ export default async function PurchaseRequestDetailPage({ params }: PageProps<"/
             },
           },
         ]}
-        footer={
-          showPrice && (
-            <TableRow>
-              <TableCell colSpan={5} className="text-right">
-                見込みの合計(税抜)
-              </TableCell>
-              <TableCell className="text-right font-bold tabular-nums">{formatYen(request.totalAmount)}</TableCell>
-              <TableCell colSpan={3} />
-            </TableRow>
-          )
-        }
+        totals={showPrice && [{ label: "見込みの合計(税抜)", value: formatYen(request.totalAmount), isStrong: true }]}
       />
       <DocumentHistory
         targets={[{ entityType: "purchaseRequest", ids: [request.id] }]}

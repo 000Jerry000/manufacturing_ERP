@@ -3,7 +3,6 @@ import Link from "next/link";
 import { TableCard } from "@/components/common/data-table";
 import { StatusBadge } from "@/components/common/status-badge";
 import { Button } from "@/components/ui/button";
-import { TableCell, TableRow } from "@/components/ui/table";
 import { getCurrentRates } from "@/features/cost-rates/queries";
 import { operationCost } from "@/features/production/cost";
 import type { RoutingStepRow } from "@/features/products/queries";
@@ -52,7 +51,7 @@ export async function RoutingCard({ productId, productUnit, steps, canEdit, show
       rowKey={(step) => step.id}
       empty="工程が登録されていません。生産計画を作るには、工程の登録が必要です。"
       columns={[
-        { label: "順", align: "right", value: (step) => step.sequence },
+        { label: "順", align: "index", value: (step) => step.sequence },
         {
           label: "工程",
           value: (step) => (
@@ -88,15 +87,10 @@ export async function RoutingCard({ productId, productUnit, steps, canEdit, show
           value: (step) => formatYen(unitCost(step).toDecimalPlaces(2)),
         },
       ]}
-      footer={
-        showCost && (
-          <TableRow>
-            <TableCell colSpan={5} className="text-right">
-              加工費の合計
-            </TableCell>
-            <TableCell className="text-right tabular-nums">{formatYen(sum(steps.map(unitCost)).toDecimalPlaces(2))}</TableCell>
-          </TableRow>
-        )
+      totals={
+        showCost && [
+          { label: "加工費の合計", value: formatYen(sum(steps.map(unitCost)).toDecimalPlaces(2)), isStrong: true },
+        ]
       }
     />
   );

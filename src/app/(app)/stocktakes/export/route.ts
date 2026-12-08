@@ -11,5 +11,6 @@ export const GET = authorizedRoute("stocktakes.view", async (context, request) =
     title: "棚卸明細",
     columns: stocktakeColumns(context.actor.permissions),
     rows: await listStocktakeLinesForExport(stocktakeListSchema.parse(searchParamsOf(request))),
+    rowKey: ({ stocktake }) => stocktake.id,
   }),
 );

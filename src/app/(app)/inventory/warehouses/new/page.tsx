@@ -11,7 +11,7 @@ export default async function NewWarehousePage() {
     <>
       <PageHeader
         title="倉庫の登録"
-        trail={[{ label: "在庫管理" }, { label: "倉庫", href: "/inventory/warehouses" }]}
+        trail={[{ label: "倉庫", href: "/inventory/warehouses" }]}
       />
       <WarehouseForm defaultValues={{ code: "", name: "", defaultItemType: "NONE" }} />
     </>

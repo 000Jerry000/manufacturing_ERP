@@ -62,7 +62,7 @@ export function DefectReportForm({
   return (
     <EntityForm
       onSubmit={onSubmit}
-      isSubmitting={formState.isSubmitting}
+      state={formState}
       submitLabel={editing ? "保存する" : "報告する"}
       cancelHref={cancelHref}
       className="max-w-5xl"

@@ -7,7 +7,7 @@ test("見積を作成し、承認を経て受注に変える", async ({ page }) 
   test.slow();
   await loginAs(page, "sales", DEMO_PASSWORD);
   await page.goto("/quotations");
-  await page.getByRole("link", { name: "見積を作成" }).click();
+  await page.getByRole("link", { name: "見積を作成" }).first().click();
 
   await page.getByRole("button", { name: "登録する" }).click();
   await expect(page.getByText("件名を入力してください")).toBeVisible();
@@ -60,7 +60,7 @@ test("見積を作成し、承認を経て受注に変える", async ({ page }) 
   // 見積の内容を引き継いで受注を登録する。新規品には製品を割り当てる
   await page.getByRole("link", { name: "受注を登録" }).click();
   await expect(page.getByText("製品マスタにない新規品が含まれています")).toBeVisible();
-  await expect(page.getByLabel("1行目の単価")).toHaveValue("1250.5");
+  await expect(page.getByLabel("1行目の単価")).toHaveValue("1,250.5");
   await page.getByLabel("得意先注文番号").fill("AO-7788");
   await page.getByLabel("1行目の納期").fill(isoDate(30));
   await page.getByLabel("2行目の納期").fill(isoDate(45));

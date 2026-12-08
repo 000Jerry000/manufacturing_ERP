@@ -51,7 +51,7 @@ export const ChartCard = ({ chart }: { chart: ReportChart }) => (
 export function ReportCharts({ charts }: { charts: ReportChart[] }) {
   if (charts.length === 0) return null;
   return (
-    <div className={`mb-5 grid items-start gap-5 ${charts.length > 1 ? "xl:grid-cols-2" : ""}`}>
+    <div className={`mb-4 grid items-start gap-4 ${charts.length > 1 ? "xl:grid-cols-2" : ""}`}>
       {charts.map((chart) => (
         <ChartCard key={chart.title} chart={chart} />
       ))}

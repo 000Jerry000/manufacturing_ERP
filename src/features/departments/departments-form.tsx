@@ -37,7 +37,7 @@ export function DepartmentsForm({ departments }: DepartmentsFormProps) {
   return (
     <EntityForm
       onSubmit={onSubmit}
-      isSubmitting={form.formState.isSubmitting}
+      state={form.formState}
       submitLabel="変更を保存"
       cancelHref="/departments"
       className="max-w-2xl"

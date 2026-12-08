@@ -51,10 +51,10 @@ export default async function PlanOrdersPage() {
   return (
     <>
       <PageHeader
-        title="生産計画"
+        title="受注の手配"
         description="確定した受注を、生産するか在庫から出荷するかを決めます。"
-        trail={[{ label: "生産管理" }]}
-      />
+      trail={[{ label: "生産計画", href: "/production-plans" }]}
+        />
       <PlanNav current="/production-plans/orders" />
       <TableCard
         title={`手配が必要な受注(${waiting.length}件)`}
@@ -112,7 +112,7 @@ export default async function PlanOrdersPage() {
         ]}
       />
       <TableCard
-        className="mt-5"
+        className="mt-4"
         title={`手配済みの受注(${arranged.length}件)`}
         rows={arranged}
         rowKey={(line) => line.id}

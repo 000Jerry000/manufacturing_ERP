@@ -33,7 +33,6 @@ export default async function EditBomPage({ params, searchParams }: PageProps<"/
           base ? `第${base.revision}版の内容をもとに、新しい版を作ります。` : ""
         }`}
         trail={[
-          { label: "マスタ管理" },
           { label: "部品構成", href: "/boms" },
           { label: item.name, href: `/boms/${item.id}` },
         ]}

@@ -17,7 +17,6 @@ export default async function EditProductPage({ params }: PageProps<"/products/[
       <PageHeader
         title="製品の編集"
         trail={[
-          { label: "マスタ管理" },
           { label: "製品", href: "/products" },
           { label: item.name, href: `/products/${item.id}` },
         ]}

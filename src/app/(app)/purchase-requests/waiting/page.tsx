@@ -34,7 +34,7 @@ export default async function WaitingRequestsPage({ searchParams }: PageProps<"/
       <PageHeader
         title="発注待ちの購買依頼"
         description="承認された依頼の明細を選び、仕入先ごとにまとめて発注書を作ります。"
-        trail={[{ label: "購買管理" }, { label: "購買依頼", href: "/purchase-requests" }]}
+        trail={[{ label: "購買依頼", href: "/purchase-requests" }]}
         actions={<ExportButtons path={`${PATH}/export`} params={params} />}
       />
       <RequestNav current={PATH} />

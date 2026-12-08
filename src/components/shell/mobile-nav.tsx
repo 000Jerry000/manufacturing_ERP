@@ -19,11 +19,11 @@ export function MobileNav({ companyName, groups }: { companyName: string; groups
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
-        <Button variant="ghost" size="icon" className="lg:hidden" aria-label="メニューを開く">
+        <Button variant="ghost" size="icon" className="-ml-2 md:hidden" aria-label="メニューを開く">
           <Menu />
         </Button>
       </SheetTrigger>
-      <SheetContent side="left" showCloseButton={false} className="w-64 gap-0 p-0">
+      <SheetContent side="left" showCloseButton={false} className="w-72 gap-0 p-0">
         <SheetHeader className="sr-only">
           <SheetTitle>メインメニュー</SheetTitle>
           <SheetDescription>移動先の画面を選択します</SheetDescription>

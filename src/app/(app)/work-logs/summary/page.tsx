@@ -86,11 +86,11 @@ export default async function WorkSummaryPage({ searchParams }: PageProps<"/work
       <PageHeader
         title="作業時間の集計"
         description={`${SUMMARY_UNITS[unit]}の作業時間を、標準時間と比べます。${rangeText(range)}`}
-        trail={[{ label: "生産管理" }, { label: "作業実績", href: "/work-logs" }]}
+        trail={[{ label: "作業実績", href: "/work-logs" }]}
         actions={<ExportButtons path={`${PATH}/export`} params={{ ...params, table: "detail" }} />}
       />
       <WorkLogNav current={PATH} />
-      <div className="mb-5 [&>form]:rounded-b-lg [&>form]:border-b">
+      <div className="mb-4 [&>form]:rounded-b-lg [&>form]:border-b">
         <FilterBar pathname={PATH} state={params} keep={[]} submitLabel="集計">
           <FilterField id="unit" label="区切り">
             <FilterSelect id="unit" name="unit" defaultValue={unit} options={optionsOf(SUMMARY_UNITS)} />
@@ -124,7 +124,7 @@ export default async function WorkSummaryPage({ searchParams }: PageProps<"/work
             : { label: "良品/時間", value: productivityOf(total) || "–", note: "工程ごとの延べ数で計算します" },
         ]}
       />
-      <div className="mb-5">
+      <div className="mb-4">
         <SectionCard title={`${SUMMARY_UNITS[unit]}の作業時間`}>
           <ColumnChart
             title={`${SUMMARY_UNITS[unit]}の作業時間`}
@@ -142,10 +142,10 @@ export default async function WorkSummaryPage({ searchParams }: PageProps<"/work
           />
         </SectionCard>
       </div>
-      <div className="grid gap-5">
+      <div className="grid gap-4">
         <TableCard
           title={`${WORK_GROUPS[group]}ごとの作業時間`}
-          aside={<ExportButtons path={`${PATH}/export`} params={{ ...params, table: "group" }} />}
+          aside={<ExportButtons size="sm" path={`${PATH}/export`} params={{ ...params, table: "group" }} />}
           rows={groups}
           rowKey={(row) => `${row.id}-${row.note}`}
           empty="この期間の作業実績はありません。"
@@ -171,7 +171,7 @@ export default async function WorkSummaryPage({ searchParams }: PageProps<"/work
         />
         <TableCard
           title={`${SUMMARY_UNITS[unit]}の作業時間`}
-          aside={<ExportButtons path={`${PATH}/export`} params={{ ...params, table: "period" }} />}
+          aside={<ExportButtons size="sm" path={`${PATH}/export`} params={{ ...params, table: "period" }} />}
           rows={periods}
           rowKey={(row) => row.bucket}
           empty="この期間の作業実績はありません。"

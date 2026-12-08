@@ -74,14 +74,17 @@ export function RequestLeaveButton({ employee, employees = [], remaining, isProx
   );
 }
 
-/** 承認・却下・取消。自分の休暇は、ほかの人が承認する */
+/** 自分の休暇と、自分が申請したものは、ほかの人が承認する(システム管理者を除く) */
+export const canApproveLeave = (row: LeaveRequestRow, user: CurrentUser) =>
+  row.status === "PENDING" &&
+  user.permissions.has("attendance.approve") &&
+  (user.isAdmin || (user.employeeId !== row.employee.id && row.requestedById !== user.id));
+
+/** 承認・却下・取消 */
 export function LeaveDecision({ row, user }: { row: LeaveRequestRow; user: CurrentUser }) {
   const input = { id: row.id, version: row.version };
   const isOwn = user.employeeId === row.employee.id;
-  const canApprove =
-    row.status === "PENDING" &&
-    user.permissions.has("attendance.approve") &&
-    (user.isAdmin || (!isOwn && row.requestedById !== user.id));
+  const canApprove = canApproveLeave(row, user);
   const canCancel =
     (row.status === "PENDING" || row.status === "APPROVED") && (isOwn || user.permissions.has("attendance.edit"));
   return (

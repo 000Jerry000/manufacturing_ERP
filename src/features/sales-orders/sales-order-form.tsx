@@ -78,7 +78,7 @@ export function SalesOrderForm({
     <FormProvider {...form}>
       <EntityForm
         onSubmit={onSubmit}
-        isSubmitting={form.formState.isSubmitting}
+        state={form.formState}
         submitLabel={editing ? "変更を保存" : "登録する"}
         cancelHref={editing ? `/sales-orders/${editing.id}` : "/sales-orders"}
         className="max-w-7xl"

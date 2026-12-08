@@ -12,5 +12,6 @@ export const GET = authorizedRoute("processes.view", async (context, request) =>
     title: "工程の進み具合",
     columns: BOARD_COLUMNS,
     rows: (await getProcessBoard(boardSchema.parse(searchParamsOf(request)), own?.id)).rows,
+    rowKey: null,
   });
 });

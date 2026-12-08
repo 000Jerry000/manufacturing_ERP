@@ -9,6 +9,7 @@ import * as service from "@/features/purchase-orders/service";
 import { reorderSchema } from "@/features/replenishment/schema";
 import { reasonInput, versionedId } from "@/lib/fields";
 import { authorizedMutation } from "@/server/authorized";
+import { bulk } from "@/server/bulk";
 
 const permission = "purchaseOrders.edit";
 
@@ -62,6 +63,10 @@ export const approvePurchaseOrderAction = authorizedMutation({
   schema: versionedId,
   handler: service.approvePurchaseOrder,
 });
+
+export const approvePurchaseOrdersAction = authorizedMutation(
+  bulk("purchaseOrders.approve", service.approvePurchaseOrder),
+);
 
 export const rejectPurchaseOrderAction = authorizedMutation({
   permission: "purchaseOrders.approve",

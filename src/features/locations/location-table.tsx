@@ -32,7 +32,7 @@ export function LocationTable({ warehouseId, rows, canEdit }: {
 }) {
   return (
     <TableCard
-      className="mt-5"
+      className="mt-4"
       title={`棚番(${rows.length}件)`}
       aside={
         canEdit && (
@@ -77,7 +77,7 @@ export function LocationTable({ warehouseId, rows, canEdit }: {
         },
         canEdit && {
           label: "操作",
-          align: "right",
+          align: "action",
           value: (row) => (
             <span className="inline-flex gap-1.5">
               {row.items.length === 0 && (

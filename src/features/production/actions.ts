@@ -12,6 +12,7 @@ import {
 import * as service from "@/features/production/service";
 import { reasonInput, versionedId } from "@/lib/fields";
 import { authorizedAction, authorizedMutation } from "@/server/authorized";
+import { bulk } from "@/server/bulk";
 
 export const createProductionOrderAction = authorizedMutation({
   permission: "productionPlans.edit",
@@ -42,6 +43,10 @@ export const releaseProductionOrderAction = authorizedMutation({
   schema: versionedId,
   handler: service.releaseProductionOrder,
 });
+
+export const releaseProductionOrdersAction = authorizedMutation(
+  bulk("productionOrders.approve", service.releaseProductionOrder),
+);
 
 export const unreleaseProductionOrderAction = authorizedMutation({
   permission: "productionOrders.approve",

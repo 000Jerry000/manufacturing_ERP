@@ -19,9 +19,8 @@ export default async function MastersPage() {
       <PageHeader
         title="マスタの一覧"
         description="業務の伝票で使う基本のデータです。登録の状況を確認し、それぞれの管理画面を開きます。"
-        trail={[{ label: "マスタ管理" }]}
       />
-      <div className="grid gap-5">
+      <div className="grid gap-4">
         {groups.map(({ label, masters }) => (
           <TableCard
             key={label}

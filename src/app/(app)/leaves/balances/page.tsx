@@ -35,7 +35,7 @@ export default async function LeaveBalancesPage({ searchParams }: PageProps<"/le
       <PageHeader
         title="有給休暇の残日数"
         description="付与した日数と、取得した日数から計算します。付与から2年で消え、期限の近いものから使います。"
-        trail={[{ label: "人事・勤怠" }, { label: "休暇", href: "/leaves" }]}
+        trail={[{ label: "休暇", href: "/leaves" }]}
         actions={
           <>
             <ExportButtons path={`${PATH}/export`} params={params} />
@@ -128,7 +128,7 @@ export default async function LeaveBalancesPage({ searchParams }: PageProps<"/le
           },
           canEdit && {
             label: "操作",
-            align: "right",
+            align: "action",
             value: ({ employee }) => (
               <ActionButton
                 action={grantLeaveAction}

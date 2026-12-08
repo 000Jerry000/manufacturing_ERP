@@ -31,12 +31,12 @@ export default async function AuditLogsPage({ searchParams }: PageProps<"/audit-
     <DataList
       title="監査ログ"
       description="ログインとデータの変更の記録です。だれが、いつ、何を、どのように変えたかを確認できます。記録の変更・削除はできません。"
-      trail={[{ label: "システム管理" }]}
       path="/audit-logs"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.id}
+      rowName={(row) => row.summary}
       empty="条件に一致する記録はありません。検索条件を変えてお試しください。"
       filters={[
         { type: "date", name: "from", label: "開始日" },
@@ -93,7 +93,7 @@ export default async function AuditLogsPage({ searchParams }: PageProps<"/audit-
                   {isDeleted && "(削除済み)"}
                 </span>
                 {href ? (
-                  <Link href={href} className="text-primary hover:underline">
+                  <Link href={href} className="text-link hover:underline">
                     {row.entityLabel || "開く"}
                   </Link>
                 ) : (

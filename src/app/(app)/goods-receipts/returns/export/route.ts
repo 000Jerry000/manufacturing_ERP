@@ -14,5 +14,6 @@ export const GET = authorizedRoute("goodsReceipts.view", async (context, request
     title: "仕入先への返品",
     columns: purchaseReturnColumns(showPrice),
     rows: await listPurchaseReturnLinesForExport(params),
+    rowKey: ({ document }) => document.id,
   });
 });

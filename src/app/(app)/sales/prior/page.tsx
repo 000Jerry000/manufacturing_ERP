@@ -36,14 +36,15 @@ export default async function PriorSalesPage({ searchParams }: PageProps<"/sales
 
   return (
     <DataList
-      title="売上"
+      title="導入前の売上"
       description="このシステムを使い始める前の、月ごとの売上です。前年との比較だけに使い、売上の一覧、請求、得意先や製品ごとの集計には含めません。"
-      trail={[{ label: "販売管理" }]}
+      trail={[{ label: "売上", href: "/sales" }]}
       path="/sales/prior"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.id}
+      rowName={(row) => monthOfSale(row)}
       empty="導入前の売上は登録されていません。登録すると、前年との比較に使えます。"
       filters={[
         {
@@ -81,7 +82,7 @@ export default async function PriorSalesPage({ searchParams }: PageProps<"/sales
         { label: "備考", className: "min-w-48 whitespace-normal", value: (row) => row.notes },
         canEdit && {
           label: "操作",
-          align: "right",
+          align: "action",
           value: (row) => (
             <span className="inline-flex gap-1.5">
               <ActionButton

@@ -21,7 +21,6 @@ export default async function AllocatePaymentPage({ params }: PageProps<"/paymen
         title="入金の消込"
         description={`${payment.number} ${payment.customer.name}(未消込 ${formatYen(unappliedOf(payment))})`}
         trail={[
-          { label: "請求・入金" },
           { label: "入金", href: "/payments" },
           { label: payment.number, href: `/payments/${payment.id}` },
         ]}

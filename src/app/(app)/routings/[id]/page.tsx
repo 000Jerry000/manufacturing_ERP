@@ -40,7 +40,7 @@ export default async function RoutingDetailPage({ params, searchParams }: PagePr
       <PageHeader
         title={item.name}
         description={`${item.code}${drawingNumber && ` / 図番 ${drawingNumber}`} の工程順序`}
-        trail={[{ label: "マスタ管理" }, { label: "工程順序", href: "/routings" }]}
+        trail={[{ label: "工程順序", href: "/routings" }]}
         actions={
           <>
             <Button variant="outline" asChild>
@@ -57,13 +57,13 @@ export default async function RoutingDetailPage({ params, searchParams }: PagePr
           </>
         }
       />
-      <div className="space-y-5">
+      <div className="space-y-4">
         <TableCard
           title="版"
           rows={versions}
           rowKey={(row) => row.id}
           empty="工程が登録されていません。生産計画を作るには、工程の登録が必要です。"
-          rowClassName={(row) => (row.id === routing?.id ? "bg-accent/60 hover:bg-accent/60" : undefined)}
+          rowClassName={(row) => (row.id === routing?.id ? "bg-accent hover:bg-accent" : undefined)}
           columns={[
             {
               label: "版",
@@ -71,7 +71,7 @@ export default async function RoutingDetailPage({ params, searchParams }: PagePr
                 <Link
                   href={`/routings/${item.id}?version=${row.revision}`}
                   aria-current={row.id === routing?.id || undefined}
-                  className={cn("text-primary hover:underline", row.id === routing?.id && "font-bold")}
+                  className={cn("text-link hover:underline", row.id === routing?.id && "font-bold")}
                 >
                   第{row.revision}版
                 </Link>
@@ -144,14 +144,14 @@ export default async function RoutingDetailPage({ params, searchParams }: PagePr
               title={`工程(第${routing.revision}版、${amount})`}
               aside={
                 <span className="flex flex-wrap gap-2">
-                  <ExportButtons path={`/routings/${item.id}/export`} params={condition} />
+                  <ExportButtons size="sm" path={`/routings/${item.id}/export`} params={condition} />
                 </span>
               }
               rows={rows}
               rowKey={(row) => row.id}
               empty="この版には工程がありません。"
               columns={[
-                { label: "順", align: "right", value: (row) => row.sequence },
+                { label: "順", align: "index", value: (row) => row.sequence },
                 {
                   label: "工程",
                   value: (row) => (

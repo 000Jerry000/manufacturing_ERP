@@ -36,7 +36,7 @@ export default async function NewPurchaseRequestPage({ searchParams }: PageProps
     <>
       <PageHeader
         title="購買依頼の登録"
-        trail={[{ label: "購買管理" }, { label: "購買依頼", href: "/purchase-requests" }]}
+        trail={[{ label: "購買依頼", href: "/purchase-requests" }]}
       />
       <PurchaseRequestForm
         departments={departments}

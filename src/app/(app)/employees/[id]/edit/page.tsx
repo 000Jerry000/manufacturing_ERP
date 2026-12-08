@@ -19,7 +19,6 @@ export default async function EditEmployeePage({ params }: PageProps<"/employees
       <PageHeader
         title="社員の編集"
         trail={[
-          { label: "人事・勤怠" },
           { label: "社員", href: "/employees" },
           { label: employee.name, href: `/employees/${employee.id}` },
         ]}

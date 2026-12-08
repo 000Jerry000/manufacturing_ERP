@@ -11,6 +11,7 @@ export const GET = authorizedRoute("inventory.view", async (context, request) =>
     entityType: "stock",
     title: "材料の在庫",
     columns: materialStockColumns(permissions),
+    rowKey: (row) => row.position.itemId,
     rows: await listMaterialStock(materialStockListSchema.parse(searchParamsOf(request)), permissions),
   });
 });

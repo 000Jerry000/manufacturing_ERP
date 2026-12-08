@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { DEMO_PASSWORD } from "../support/test-env";
-import { login, submitLogin } from "./helpers";
+import { login, openFromMenu, submitLogin } from "./helpers";
 
 test("利用者の登録から初回ログイン、権限変更、利用停止まで", async ({ page, browser }) => {
   const email = "okubo@arctech.example";
@@ -41,7 +41,8 @@ test("利用者の登録から初回ログイン、権限変更、利用停止�
   await page.getByRole("button", { name: "変更を保存" }).click();
   await expect(page).toHaveURL(detailUrl);
   await userPage.reload();
-  await expect(userPage.getByRole("button", { name: "マスタ管理" })).toBeVisible();
+  await openFromMenu(userPage, "購買管理", "仕入先");
+  await expect(userPage.getByRole("heading", { level: 1 })).toHaveText("仕入先");
   await userPage.getByRole("button", { name: "通知(未読 1 件)" }).click();
   await userPage.getByRole("button", { name: /ロールが変更されました/ }).click();
   await expect(userPage.getByRole("button", { name: "通知", exact: true })).toBeAttached();
@@ -61,7 +62,7 @@ test("権限・自社情報の変更、検索、CSV出力、ログアウト", as
   await login(page, "admin@arctech.example", DEMO_PASSWORD);
 
   // 権限変更: 登録・更新を付けると参照も付く
-  await page.getByRole("link", { name: "ロール・権限" }).first().click();
+  await openFromMenu(page, "システム管理", "ロール・権限");
   await page.getByRole("button", { name: /^製造作業者/ }).click();
   // 同じ権限で開く画面が複数あっても、権限の行は 1 つだけ表示する
   await expect(page.getByRole("checkbox", { name: "工程管理の参照" })).toHaveCount(1);

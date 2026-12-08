@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronsUpDown, X } from "lucide-react";
-import { useState } from "react";
+import { type Ref, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Command, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -12,6 +12,8 @@ import { cn } from "@/lib/utils";
 
 type LookupSelectProps<T extends LookupOption> = {
   id?: string;
+  /** 入力エラーのときに、この欄へ移動できるようにする */
+  ref?: Ref<HTMLButtonElement>;
   /** 読み上げ用の項目名。表の中など、見出しと関連づけられない場合に指定する */
   "aria-label"?: string;
   "aria-invalid"?: boolean;
@@ -66,7 +68,7 @@ export function LookupSelect<T extends LookupOption>({
             variant="outline"
             role="combobox"
             aria-expanded={open}
-            className="min-w-0 flex-1 justify-between border-input bg-transparent font-normal"
+            className="min-w-0 flex-1 justify-between border-input px-2.5 font-normal shadow-none hover:border-input hover:bg-card"
             {...triggerProps}
           >
             {value ? (

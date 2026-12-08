@@ -14,15 +14,15 @@ const SCREENS: { path: string; title: string; permission: Permission | readonly 
   { path: "/sales-orders", title: "受注", permission: "salesOrders.view" },
   { path: "/sales-orders/new", title: "受注の登録", permission: "salesOrders.edit" },
   { path: "/shipments", title: "出荷", permission: "shipments.view" },
-  { path: "/shipments/waiting", title: "出荷", permission: "shipments.view" },
+  { path: "/shipments/waiting", title: "出荷予定", permission: "shipments.view" },
   { path: "/sales", title: "売上", permission: "sales.view" },
-  { path: "/sales/acceptance", title: "売上", permission: "sales.view" },
-  { path: "/sales/summary", title: "売上", permission: "sales.view" },
-  { path: "/sales/prior", title: "売上", permission: "sales.view" },
+  { path: "/sales/acceptance", title: "検収待ち", permission: "sales.view" },
+  { path: "/sales/summary", title: "売上の集計", permission: "sales.view" },
+  { path: "/sales/prior", title: "導入前の売上", permission: "sales.view" },
   { path: "/invoices", title: "請求", permission: "invoices.view" },
-  { path: "/invoices/closing", title: "請求", permission: "invoices.view" },
-  { path: "/invoices/individual", title: "請求", permission: "invoices.edit" },
-  { path: "/invoices/receivables", title: "請求", permission: "invoices.view" },
+  { path: "/invoices/closing", title: "締め処理", permission: "invoices.view" },
+  { path: "/invoices/individual", title: "都度請求", permission: "invoices.edit" },
+  { path: "/invoices/receivables", title: "売掛金", permission: "invoices.view" },
   { path: "/payments", title: "入金", permission: "payments.view" },
   { path: "/payments/new", title: "入金の登録", permission: "payments.edit" },
   { path: "/customers", title: "得意先", permission: "customers.view" },
@@ -42,14 +42,14 @@ const SCREENS: { path: string; title: string; permission: Permission | readonly 
   { path: "/process-master/new", title: "工程の登録", permission: "processes.edit" },
   { path: "/calendar", title: "稼働日カレンダー", permission: "productionPlans.view" },
   { path: "/production-plans", title: "生産計画", permission: "productionPlans.view" },
-  { path: "/production-plans/capacity", title: "生産計画", permission: "productionPlans.view" },
-  { path: "/production-plans/requirements", title: "生産計画", permission: "productionPlans.view" },
+  { path: "/production-plans/capacity", title: "工程の能力と、生産の遅れ", permission: "productionPlans.view" },
+  { path: "/production-plans/requirements", title: "材料と半製品の所要", permission: "productionPlans.view" },
   { path: "/production-plans/new", title: "生産計画の作成", permission: "productionPlans.edit" },
   { path: "/production-orders", title: "製造指示", permission: "productionOrders.view" },
   { path: "/production-progress", title: "生産進捗", permission: "productionOrders.view" },
-  { path: "/production-progress/orders", title: "生産進捗", permission: "productionOrders.view" },
-  { path: "/production-progress/board", title: "生産進捗", permission: "productionOrders.view" },
-  { path: "/production-progress/schedule", title: "生産進捗", permission: "productionOrders.view" },
+  { path: "/production-progress/orders", title: "製造指示ごとの進み具合", permission: "productionOrders.view" },
+  { path: "/production-progress/board", title: "生産のカンバン", permission: "productionOrders.view" },
+  { path: "/production-progress/schedule", title: "予定と実績の日程", permission: "productionOrders.view" },
   { path: "/production-completions", title: "生産の完成", permission: "productionOrders.view" },
   { path: "/processes", title: "工程管理", permission: "processes.view" },
   { path: "/work-logs", title: "作業実績", permission: "workLogs.view" },
@@ -61,7 +61,7 @@ const SCREENS: { path: string; title: string; permission: Permission | readonly 
   { path: "/costs/rates", title: "単価と配賦", permission: "costs.view" },
   { path: "/costs/rates/history", title: "単価の履歴", permission: "costs.view" },
   { path: "/inspections", title: "品質検査", permission: "inspections.view" },
-  { path: "/inspections/waiting", title: "品質検査", permission: "inspections.view" },
+  { path: "/inspections/waiting", title: "検査待ち", permission: "inspections.view" },
   { path: "/inspections/history", title: "測定の記録", permission: "inspections.view" },
   { path: "/inspection-standards", title: "検査基準", permission: "inspections.view" },
   { path: "/inspection-standards/new", title: "検査基準の登録", permission: "inspections.edit" },
@@ -220,9 +220,12 @@ for (const account of DEMO_ACCOUNTS) {
     await login(page, account.email, DEMO_PASSWORD);
 
     const menu = page.getByRole("navigation", { name: "メインメニュー" });
-    const expected = visibleNavigation(permissions).flatMap((g) => g.items.map((item) => item.label));
-    const shown = await menu.getByRole("listitem").allInnerTexts();
-    expect(shown.map((text) => text.trim())).toEqual(expected);
+    const groups = visibleNavigation(permissions);
+    await expect(menu.getByRole("button")).toHaveText(groups.map((group) => group.label));
+    // はじめに開いているのは、ホームのあるグループだけ
+    await expect(menu.getByRole("button", { expanded: true })).toHaveText(["ダッシュボード"]);
+    for (const { label } of groups.slice(1)) await menu.getByRole("button", { name: label, exact: true }).click();
+    await expect(menu.getByRole("listitem")).toHaveText(groups.flatMap((group) => group.items.map((item) => item.label)));
 
     for (const screen of SCREENS) {
       const allowed = can(screen.permission);
@@ -290,5 +293,5 @@ test("誤ったパスワードではログインできず、監査ログに残�
 
   await login(page, "admin@arctech.example", DEMO_PASSWORD);
   await page.goto("/audit-logs?action=LOGIN_FAILED");
-  await expect(page.getByRole("cell", { name: "ログインに失敗しました(sales@arctech.example)" })).toBeVisible();
+  await expect(page.getByRole("row", { name: /ログインに失敗しました\(sales@arctech\.example\)/ })).toBeVisible();
 });

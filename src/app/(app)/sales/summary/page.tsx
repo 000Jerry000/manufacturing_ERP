@@ -14,10 +14,10 @@ export default async function SalesSummaryPage({ searchParams }: PageProps<"/sal
   return (
     <>
       <PageHeader
-        title="売上"
+        title="売上の集計"
         description="計上した売上を、月・年度・得意先・製品ごとに集計します。金額は税抜です。"
-        trail={[{ label: "販売管理" }]}
-      />
+      trail={[{ label: "売上", href: "/sales" }]}
+        />
       <SalesNav current="/sales/summary" />
       <PeriodFilter pathname="/sales/summary" context={context} />
       <SalesReport context={context} />

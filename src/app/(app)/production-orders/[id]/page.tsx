@@ -93,7 +93,7 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
             <PriorityBadge priority={order.priority} />
           </>
         }
-        trail={[{ label: "生産管理" }, { label: "製造指示", href: "/production-orders" }]}
+        trail={[{ label: "製造指示", href: "/production-orders" }]}
         actions={
           <ProductionOrderActions
             order={order}
@@ -130,7 +130,7 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
       {status === "INSPECTION" && isShortOfIssue && (
         <Notice>出庫が必要数より少ない部材は、完成を登録するときに、使った数を確かめて在庫から引きます。</Notice>
       )}
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         <DetailCard
           title="製造の内容"
           items={[
@@ -227,13 +227,13 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
         />
       </div>
       <TableCard
-        className="mt-5"
+        className="mt-4"
         title="工程"
         rows={order.operations}
         rowKey={(row) => row.id}
         empty="工程はありません。"
         columns={[
-          { label: "順", align: "right", value: (row) => row.sequence },
+          { label: "順", align: "index", value: (row) => row.sequence },
           {
             label: "工程",
             value: (row) => (
@@ -318,12 +318,13 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
           isOnFloor &&
             (canWork || permissions.has("inspections.edit")) && {
               label: "操作",
+              align: "action",
               value: (row) => {
                 const label = `${order.number} ${row.process.name}`;
                 const processed = toDecimal(row.goodQuantity).add(toDecimal(row.defectQuantity));
                 const isProcessed = row.status === "IN_PROGRESS" && processed.gte(inputQuantityOf(order, row.id));
                 return (
-                  <span className="flex flex-wrap gap-1.5">
+                  <span className="inline-flex flex-wrap gap-1.5 sm:justify-end">
                     {canWork && !row.isOutsourced && (
                       <>
                         {row.status === "COMPLETED" && <ReopenOperationButton operationId={row.id} label={label} />}
@@ -352,7 +353,7 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
         ]}
       />
       <TableCard
-        className="mt-5"
+        className="mt-4"
         title="部材"
         rows={order.materials}
         rowKey={(line) => line.id}
@@ -408,7 +409,7 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
       />
       {permissions.has("inspections.view") && inspections.length > 0 && (
         <TableCard
-          className="mt-5"
+          className="mt-4"
           title="検査"
           rows={inspections}
           rowKey={(row) => row.id}
@@ -438,11 +439,11 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
         />
       )}
       {permissions.has("inspections.view") && (
-        <DefectReportsCard className="mt-5" where={{ productionOrderId: order.id }} />
+        <DefectReportsCard className="mt-4" where={{ productionOrderId: order.id }} />
       )}
       {permissions.has("workLogs.view") && status !== "PLANNED" && (
         <TableCard
-          className="mt-5"
+          className="mt-4"
           title="作業実績"
           rows={workLogs}
           rowKey={(row) => row.id}
@@ -486,6 +487,7 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
             },
             canWork && {
               label: "操作",
+              align: "action",
               value: (row) => canChangeWork(row, permissions, own?.id) && <CancelWorkButton log={row} />,
             },
           ]}

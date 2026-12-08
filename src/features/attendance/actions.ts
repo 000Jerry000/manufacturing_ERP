@@ -8,6 +8,7 @@ import { correctionSchema, leaveGrantSchema, leaveRequestSchema } from "@/featur
 import * as service from "@/features/attendance/service";
 import { idInput, reasonInput, versionedId } from "@/lib/fields";
 import { authorizedMutation } from "@/server/authorized";
+import { bulk } from "@/server/bulk";
 
 // 打刻と申請は、すべての利用者が自分の勤怠に対して行える。
 // ほかの社員の分を申請できるかどうかは、サービス側で attendance.edit を確認する。
@@ -60,6 +61,8 @@ export const approveCorrectionAction = authorizedMutation({
   handler: correction.approveCorrection,
 });
 
+export const approveCorrectionsAction = authorizedMutation(bulk("attendance.approve", correction.approveCorrection));
+
 export const rejectCorrectionAction = authorizedMutation({
   permission: "attendance.approve",
   schema: reasonInput,
@@ -84,6 +87,8 @@ export const approveAttendanceAction = authorizedMutation({
   handler: service.approveAttendance,
 });
 
+export const approveAttendancesAction = authorizedMutation(bulk("attendance.approve", service.approveAttendance));
+
 export const returnAttendanceAction = authorizedMutation({
   permission: "attendance.approve",
   schema: reasonInput,
@@ -101,6 +106,8 @@ export const approveLeaveAction = authorizedMutation({
   schema: versionedId,
   handler: leave.approveLeave,
 });
+
+export const approveLeavesAction = authorizedMutation(bulk("attendance.approve", leave.approveLeave));
 
 export const rejectLeaveAction = authorizedMutation({
   permission: "attendance.approve",

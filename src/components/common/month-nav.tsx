@@ -1,8 +1,8 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
-import { listHref } from "@/components/common/list-controls";
 import { Button } from "@/components/ui/button";
 import { businessToday } from "@/lib/format";
+import { listHref } from "@/lib/list-href";
 import { addMonths, monthLabel } from "@/lib/work-calendar";
 
 type MonthNavProps = {
@@ -19,7 +19,7 @@ export function MonthNav({ path, month, params = {} }: MonthNavProps) {
   const step = (count: 1 | -1) => {
     const target = addMonths(month, count);
     return (
-      <Button variant="outline" size="icon-sm" asChild>
+      <Button variant="outline" size="icon" asChild>
         <Link href={listHref(path, params, { month: target })} aria-label={`${monthLabel(target)}を表示`}>
           {count < 0 ? <ChevronLeft /> : <ChevronRight />}
         </Link>
@@ -27,12 +27,12 @@ export function MonthNav({ path, month, params = {} }: MonthNavProps) {
     );
   };
   return (
-    <nav aria-label="対象の月" className="flex items-center gap-2">
+    <nav aria-label="対象の月" className="flex items-center gap-1.5">
       {step(-1)}
       <span className="min-w-24 text-center font-bold tabular-nums">{monthLabel(month)}</span>
       {step(1)}
       {month !== current && (
-        <Button variant="ghost" size="sm" asChild>
+        <Button variant="ghost" asChild>
           <Link href={listHref(path, params, { month: current })}>今月</Link>
         </Button>
       )}

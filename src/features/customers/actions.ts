@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { createCustomerSchema, updateCustomerSchema } from "@/features/customers/schema";
 import { createCustomer, customerLifecycle, updateCustomer } from "@/features/customers/service";
 import { idInput, setActiveInput } from "@/lib/fields";
-import { authorizedAction } from "@/server/authorized";
+import { authorizedAction, authorizedMutation } from "@/server/authorized";
+import { bulk } from "@/server/bulk";
 
 const permission = "customers.edit";
 
@@ -35,6 +36,14 @@ export const setCustomerActiveAction = authorizedAction({
     revalidatePath("/customers", "layout");
   },
 });
+
+export const stopCustomersAction = authorizedMutation(
+  bulk(permission, (context, { id }) => customerLifecycle.setActive(context, id, false)),
+);
+
+export const resumeCustomersAction = authorizedMutation(
+  bulk(permission, (context, { id }) => customerLifecycle.setActive(context, id, true)),
+);
 
 export const removeCustomerAction = authorizedAction({
   permission,

@@ -19,12 +19,13 @@ export default async function RateHistoryPage({ searchParams }: PageProps<"/cost
     <DataList
       title="単価の履歴"
       description="工程と社員の時間単価の、これまでの改定です。"
-      trail={[{ label: "生産管理" }, { label: "製造原価", href: "/costs" }]}
+      trail={[{ label: "製造原価", href: "/costs" }]}
       path="/costs/rates/history"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.id}
+      rowName={(row) => `${row.code} ${row.name}`}
       empty="条件に一致する単価はありません。検索条件を変えてお試しください。"
       filters={[
         { type: "text", name: "q", label: "コード・名称" },

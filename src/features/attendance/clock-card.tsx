@@ -29,11 +29,11 @@ export async function ClockCard({ employeeId, showLink = false }: { employeeId: 
   return (
     <section
       aria-label="打刻"
-      className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3"
+      className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border bg-card px-4 py-2.5 shadow-panel"
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <StatusBadge tone={state.tone}>{state.label}</StatusBadge>
-        <p className="text-sm tabular-nums">
+        <p className="text-[13px] tabular-nums">
           {record?.clockInAt && workDate ? (
             <>
               {isOvernight && `${formatDate(open.workDate)} `}
@@ -60,7 +60,7 @@ export async function ClockCard({ employeeId, showLink = false }: { employeeId: 
       </div>
       <div className="flex items-center gap-2">
         {showLink && (
-          <Link href="/my-attendance" className="px-2 text-sm text-primary hover:underline">
+          <Link href="/my-attendance" className="px-2 text-[13px] text-link hover:underline">
             自分の勤怠
           </Link>
         )}

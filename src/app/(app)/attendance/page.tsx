@@ -1,17 +1,13 @@
+import { Check } from "lucide-react";
 import type { Metadata } from "next";
-import { PrimaryLink } from "@/components/common/data-list";
-import { TableCard } from "@/components/common/data-table";
-import { ExportButtons } from "@/components/common/export-buttons";
-import { FilterSelect } from "@/components/common/filter-select";
-import { FilterBar, FilterField } from "@/components/common/list-controls";
+import { DataList, PrimaryLink } from "@/components/common/data-list";
+import { ListTotals } from "@/components/common/list-totals";
 import { MonthNav } from "@/components/common/month-nav";
-import { PageHeader } from "@/components/common/page-header";
 import { StatusBadge, type StatusTone } from "@/components/common/status-badge";
-import { Input } from "@/components/ui/input";
-import { TableCell, TableRow } from "@/components/ui/table";
+import { approveAttendancesAction } from "@/features/attendance/actions";
 import { AttendanceNav } from "@/features/attendance/attendance-nav";
 import { sumTotals } from "@/features/attendance/calc";
-import { AttendanceMonthBadge } from "@/features/attendance/month-view";
+import { AttendanceMonthBadge, canApproveAttendance } from "@/features/attendance/month-view";
 import { type MonthlyAttendance, listMonthlyAttendance } from "@/features/attendance/queries";
 import {
   ATTENDANCE_MONTH_STATUS,
@@ -20,7 +16,7 @@ import {
   hasTimes,
 } from "@/features/attendance/schema";
 import { listDepartments } from "@/features/departments/service";
-import { statusFilterOptions } from "@/lib/fields";
+import { recordFilterOptions, statusFilterOptions } from "@/lib/fields";
 import { businessToday, formatMinutes } from "@/lib/format";
 import { requirePermission } from "@/server/auth/session";
 
@@ -40,114 +36,96 @@ function todayState(row: MonthlyAttendance, today: string): { label: string; ton
 }
 
 export default async function AttendancePage({ searchParams }: PageProps<"/attendance">) {
-  await requirePermission("attendance.view");
+  const user = await requirePermission("attendance.view");
   const params = attendanceListSchema.parse(await searchParams);
   const [rows, departments] = await Promise.all([listMonthlyAttendance(params), listDepartments()]);
   const today = businessToday();
-  const isCurrentMonth = params.month === today.slice(0, 7);
   const total = sumTotals(rows.map((row) => row.totals));
   const missingCount = (row: MonthlyAttendance) => row.missingDates.filter((date) => date < today).length;
   const pending = rows.filter((row) => row.status === "PENDING").length;
+  const start = (params.page - 1) * params.size;
 
   return (
-    <>
-      <PageHeader
-        title="勤怠"
-        description="社員の勤務時間と休暇を月ごとに集計し、承認します。"
-        trail={[{ label: "人事・勤怠" }]}
-        actions={
-          <>
-            <MonthNav path="/attendance" month={params.month} params={params} />
-            <ExportButtons path="/attendance/export" params={params} />
-          </>
-        }
-      />
+    <DataList
+      title="勤怠"
+      description="社員の勤務時間と休暇を月ごとに集計し、承認します。"
+      path="/attendance"
+      params={params}
+      total={rows.length}
+      rows={rows.slice(start, start + params.size)}
+      rowKey={(row) => row.employee.id}
+      rowName={(row) => `${row.employee.code} ${row.employee.name}`}
+      empty="条件に一致する社員はいません。"
+      actions={<MonthNav path="/attendance" month={params.month} params={params} />}
+      filters={[
+        { type: "month", name: "month", label: "対象の月" },
+        { type: "text", name: "q", label: "社員番号・氏名" },
+        { type: "select", name: "department", label: "部署", options: recordFilterOptions(departments) },
+        { type: "select", name: "status", label: "状態", options: statusFilterOptions(ATTENDANCE_MONTH_STATUS) },
+      ]}
+      summary={
+        <ListTotals
+          items={[
+            pending > 0 && ["承認待ち", `${pending}名`],
+            ["勤務時間", formatMinutes(total.workedMinutes)],
+            ["残業", formatMinutes(total.overtimeMinutes)],
+            ["休日勤務", formatMinutes(total.holidayMinutes)],
+            ["深夜", formatMinutes(total.lateNightMinutes)],
+          ]}
+        />
+      }
+      bulkActions={[
+        user.permissions.has("attendance.approve") && {
+          label: "承認",
+          icon: <Check />,
+          action: approveAttendancesAction,
+          description: "承認した月の勤怠は変更できなくなります。結果は、それぞれの社員に通知します。",
+          target: (row) =>
+            row.sheet?.status === "PENDING" && canApproveAttendance(row, user)
+              ? { id: row.sheet.id, version: row.sheet.version }
+              : null,
+        },
+      ]}
+      columns={[
+        { label: "社員番号", sortKey: "code", value: (row) => row.employee.code },
+        {
+          label: "氏名",
+          value: (row) => (
+            <PrimaryLink href={`/attendance/${row.employee.id}?month=${params.month}`}>{row.employee.name}</PrimaryLink>
+          ),
+        },
+        { label: "状態", value: (row) => <AttendanceMonthBadge status={row.status} /> },
+        { label: "部署", value: (row) => row.employee.department.name },
+        params.month === today.slice(0, 7) && {
+          label: "今日",
+          value: (row) => {
+            const state = todayState(row, today);
+            return state && <StatusBadge tone={state.tone}>{state.label}</StatusBadge>;
+          },
+        },
+        { label: "出勤", align: "right", value: (row) => `${row.totals.workDays}日` },
+        { label: "休暇", align: "right", value: (row) => `${row.totals.leaveDays}日` },
+        { label: "欠勤", align: "right", value: (row) => `${row.totals.absenceDays}日` },
+        { label: "遅刻", align: "right", value: (row) => `${row.totals.lateCount}回` },
+        { label: "早退", align: "right", value: (row) => `${row.totals.earlyCount}回` },
+        {
+          label: "勤務時間",
+          sortKey: "worked",
+          align: "right",
+          value: (row) => formatMinutes(row.totals.workedMinutes),
+        },
+        { label: "残業", sortKey: "overtime", align: "right", value: (row) => formatMinutes(row.totals.overtimeMinutes) },
+        { label: "休日勤務", align: "right", value: (row) => formatMinutes(row.totals.holidayMinutes) },
+        { label: "深夜", align: "right", value: (row) => formatMinutes(row.totals.lateNightMinutes) },
+        {
+          label: "記録もれ",
+          align: "right",
+          value: (row) =>
+            missingCount(row) > 0 ? <span className="font-bold text-warning">{missingCount(row)}日</span> : "–",
+        },
+      ]}
+    >
       <AttendanceNav current="/attendance" />
-      <FilterBar pathname="/attendance" state={params} keep={["month"]}>
-        <FilterField id="q" label="社員番号・氏名">
-          <Input id="q" name="q" defaultValue={params.q} className="w-56" />
-        </FilterField>
-        <FilterField id="department" label="部署">
-          <FilterSelect
-            id="department"
-            name="department"
-            defaultValue={params.department}
-            options={[
-              { value: "ALL", label: "すべて" },
-              ...departments.map((row) => ({ value: row.id, label: row.name })),
-            ]}
-          />
-        </FilterField>
-        <FilterField id="status" label="状態">
-          <FilterSelect
-            id="status"
-            name="status"
-            defaultValue={params.status}
-            options={statusFilterOptions(ATTENDANCE_MONTH_STATUS)}
-          />
-        </FilterField>
-      </FilterBar>
-      <TableCard
-        className="rounded-t-none"
-        title={`${rows.length}名${pending > 0 ? `(承認待ち ${pending}名)` : ""}`}
-        rows={rows}
-        rowKey={(row) => row.employee.id}
-        empty="条件に一致する社員はいません。"
-        columns={[
-          { label: "社員番号", value: (row) => row.employee.code },
-          {
-            label: "氏名",
-            value: (row) => (
-              <PrimaryLink href={`/attendance/${row.employee.id}?month=${params.month}`}>{row.employee.name}</PrimaryLink>
-            ),
-          },
-          { label: "部署", value: (row) => row.employee.department.name },
-          isCurrentMonth && {
-            label: "今日",
-            value: (row) => {
-              const state = todayState(row, today);
-              return state && <StatusBadge tone={state.tone}>{state.label}</StatusBadge>;
-            },
-          },
-          { label: "出勤", align: "right", value: (row) => `${row.totals.workDays}日` },
-          { label: "休暇", align: "right", value: (row) => `${row.totals.leaveDays}日` },
-          { label: "欠勤", align: "right", value: (row) => `${row.totals.absenceDays}日` },
-          { label: "遅刻", align: "right", value: (row) => `${row.totals.lateCount}回` },
-          { label: "早退", align: "right", value: (row) => `${row.totals.earlyCount}回` },
-          { label: "勤務時間", align: "right", value: (row) => formatMinutes(row.totals.workedMinutes) },
-          { label: "残業", align: "right", value: (row) => formatMinutes(row.totals.overtimeMinutes) },
-          { label: "休日勤務", align: "right", value: (row) => formatMinutes(row.totals.holidayMinutes) },
-          { label: "深夜", align: "right", value: (row) => formatMinutes(row.totals.lateNightMinutes) },
-          {
-            label: "記録もれ",
-            align: "right",
-            value: (row) =>
-              missingCount(row) > 0 ? <span className="font-bold text-[#805600]">{missingCount(row)}日</span> : "–",
-          },
-          { label: "状態", value: (row) => <AttendanceMonthBadge status={row.status} /> },
-        ]}
-        footer={
-          <TableRow>
-            <TableCell colSpan={isCurrentMonth ? 4 : 3}>合計</TableCell>
-            {[
-              `${total.workDays}日`,
-              `${total.leaveDays}日`,
-              `${total.absenceDays}日`,
-              `${total.lateCount}回`,
-              `${total.earlyCount}回`,
-              formatMinutes(total.workedMinutes),
-              formatMinutes(total.overtimeMinutes),
-              formatMinutes(total.holidayMinutes),
-              formatMinutes(total.lateNightMinutes),
-            ].map((value, index) => (
-              <TableCell key={index} className="text-right tabular-nums">
-                {value}
-              </TableCell>
-            ))}
-            <TableCell colSpan={2} />
-          </TableRow>
-        }
-      />
-    </>
+    </DataList>
   );
 }

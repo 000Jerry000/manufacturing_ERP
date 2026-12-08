@@ -18,12 +18,12 @@ export default async function BomsPage({ searchParams }: PageProps<"/boms">) {
     <DataList
       title="部品構成"
       description="製品ごとの部品構成表(BOM)の版と、適用する期間を管理します。"
-      trail={[{ label: "マスタ管理" }]}
       path="/boms"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.itemId}
+      rowName={(row) => `${row.item.code} ${row.item.name}`}
       empty="条件に一致する製品はありません。検索条件を変えてお試しください。"
       filters={[
         { type: "text", name: "q", label: "製品コード・品名・図番・部材コード" },

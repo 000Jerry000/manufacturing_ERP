@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { DataList, PrimaryLink } from "@/components/common/data-list";
 import { RelatedLink } from "@/components/common/detail-card";
+import { ListTotals } from "@/components/common/list-totals";
 import { Quantity } from "@/components/common/quantity";
 import { categoryFilterOptions, listProductCategories } from "@/features/categories/queries";
 import { InventoryNav } from "@/features/inventory/inventory-nav";
@@ -30,12 +31,13 @@ export default async function ProductStockPage({ searchParams }: PageProps<"/inv
     <DataList
       title="製品の在庫"
       description="製品と半製品の在庫を、製造したロットごとに確認します。"
-      trail={[{ label: "在庫管理" }, { label: "在庫照会", href: "/inventory" }]}
+      trail={[{ label: "在庫照会", href: "/inventory" }]}
       path="/inventory/products"
       params={params}
       total={rows.length}
       rows={rows.slice(start, start + params.size)}
       rowKey={(row) => `${row.lot.id}:${row.warehouse.id}`}
+      rowName={(row) => `${row.item.code} ${row.lot.number}`}
       empty="条件に一致する製品の在庫はありません。検索条件を変えてお試しください。"
       filters={[
         { type: "text", name: "q", label: "製品コード・製品名・ロット・指示・受注番号" },
@@ -106,17 +108,11 @@ export default async function ProductStockPage({ searchParams }: PageProps<"/inv
           value: (row) => formatYen(row.value!),
         },
       ]}
+      summary={
+        showCost && <ListTotals items={[["在庫金額(移動平均)", formatYen(sum(rows.map((row) => row.value!)))]]} />
+      }
     >
       <InventoryNav current="/inventory/products" />
-      {showCost && (
-        <p className="mb-3 text-sm text-muted-foreground">
-          表示条件に一致する製品の金額:{" "}
-          <span className="font-bold text-foreground tabular-nums">
-            {formatYen(sum(rows.map((row) => row.value!)))}
-          </span>
-          (移動平均法による評価)
-        </p>
-      )}
     </DataList>
   );
 }

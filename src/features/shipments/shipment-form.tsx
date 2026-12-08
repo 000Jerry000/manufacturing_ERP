@@ -6,8 +6,9 @@ import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { CellInput, CellSelect } from "@/components/common/cell-input";
 import { EntityForm, FormSection, SelectField, TextField, TextareaField } from "@/components/common/form-controls";
+import { FormBody, FormCell, FormHead, FormRow, FormTable } from "@/components/common/form-table";
 import { Quantity } from "@/components/common/quantity";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableHead } from "@/components/ui/table";
 import { createShipmentAction } from "@/features/shipments/actions";
 import { type ShipmentFormValues, shipmentSchema } from "@/features/shipments/schema";
 import { NOT_SELECTED } from "@/lib/fields";
@@ -65,7 +66,7 @@ export function ShipmentForm({ defaultValues, lines, warehouses }: ShipmentFormP
   return (
     <EntityForm
       onSubmit={onSubmit}
-      isSubmitting={formState.isSubmitting}
+      state={formState}
       submitLabel="出荷を登録"
       cancelHref={`/sales-orders/${defaultValues.salesOrderId}`}
       className="max-w-6xl"
@@ -78,53 +79,51 @@ export function ShipmentForm({ defaultValues, lines, warehouses }: ShipmentFormP
         <TextField control={control} name="trackingNumber" label="送り状番号" />
       </FormSection>
       <section className="border-b">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="min-w-48">製品</TableHead>
-              <TableHead>納期</TableHead>
-              <TableHead className="text-right">受注残</TableHead>
-              <TableHead className="text-right">倉庫の在庫</TableHead>
-              <TableHead className="w-64 min-w-56">ロット</TableHead>
-              <TableHead className="w-36 min-w-36">出荷数</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
+        <FormTable>
+          <FormHead>
+            <TableHead className="min-w-48">製品</TableHead>
+            <TableHead>納期</TableHead>
+            <TableHead className="text-right">受注残</TableHead>
+            <TableHead className="text-right">倉庫の在庫</TableHead>
+            <TableHead className="w-64 min-w-56">ロット</TableHead>
+            <TableHead className="w-36 min-w-36">出荷数</TableHead>
+          </FormHead>
+          <FormBody>
             {lines.map((line, index) => {
               const stock = line.stocks[warehouseId] ?? "0";
               const isShort = toDecimal(stock).lt(toDecimal(line.remaining));
               return (
-                <TableRow key={line.id} className="hover:bg-transparent">
-                  <TableCell className="pt-3.5 align-top whitespace-normal">
+                <FormRow key={line.id}>
+                  <FormCell span="main" className="pt-3.5 whitespace-normal">
                     <span className="mr-2 tabular-nums">{line.code}</span>
                     {line.name}
                     {line.specification && (
                       <span className="block text-xs text-muted-foreground">{line.specification}</span>
                     )}
-                  </TableCell>
-                  <TableCell className="pt-3.5 align-top">{line.dueDate}</TableCell>
-                  <TableCell className="pt-3.5 text-right align-top">
+                  </FormCell>
+                  <FormCell label="納期" className="pt-3.5">{line.dueDate}</FormCell>
+                  <FormCell label="受注残" className="pt-3.5 text-right">
                     <Quantity value={line.remaining} unit={line.unit} />
-                  </TableCell>
-                  <TableCell className="pt-3.5 text-right align-top">
+                  </FormCell>
+                  <FormCell label="倉庫の在庫" span="wide" className="pt-3.5 text-right">
                     <Quantity value={stock} unit={line.unit} className={isShort ? "text-destructive" : undefined} />
-                  </TableCell>
-                  <TableCell className="align-top">
+                  </FormCell>
+                  <FormCell label="ロット" span="wide">
                     <CellSelect
                       control={control}
                       name={`lines.${index}.lotId`}
                       label={`${line.name}のロット`}
                       options={lotOptionsOf(line, warehouseId)}
                     />
-                  </TableCell>
-                  <TableCell className="align-top">
+                  </FormCell>
+                  <FormCell label="出荷数">
                     <CellInput control={control} name={`lines.${index}.quantity`} label={`${line.name}の出荷数`} numeric />
-                  </TableCell>
-                </TableRow>
+                  </FormCell>
+                </FormRow>
               );
             })}
-          </TableBody>
-        </Table>
+          </FormBody>
+        </FormTable>
         <div className="border-t px-6 py-3 text-sm text-muted-foreground">
           今回出荷しない明細は、出荷数を空欄か0にしてください。残りは、あとから別の出荷として登録できます。
           ロットを「自動」にすると、この受注のために製造したもの、製造日の古いものの順に出荷します。

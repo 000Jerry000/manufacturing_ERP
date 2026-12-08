@@ -20,12 +20,13 @@ export default async function CorrectiveActionsPage({ searchParams }: PageProps<
     <DataList
       title="対策の一覧"
       description="不適合への応急処置、是正処置、予防処置です。実施と効果の確認は、不適合の詳細で記録します。"
-      trail={[{ label: "品質管理" }, { label: "不適合と対策", href: "/defect-reports" }]}
+      trail={[{ label: "不適合と対策", href: "/defect-reports" }]}
       path="/defect-reports/actions"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.id}
+      rowName={(row) => `${row.defectReport.number} ${row.description}`}
       empty="条件に一致する対策はありません。検索条件を変えてお試しください。"
       filters={[
         { type: "text", name: "q", label: "番号・品目・担当・内容" },
@@ -47,6 +48,7 @@ export default async function CorrectiveActionsPage({ searchParams }: PageProps<
             <PrimaryLink href={`/defect-reports/${defectReport.id}`}>{defectReport.number}</PrimaryLink>
           ),
         },
+        { label: "状態", value: (row) => <ActionStatusBadge status={row.status} overdue={isOverdue(row)} /> },
         {
           label: "品目",
           className: "max-w-56 truncate",
@@ -69,7 +71,6 @@ export default async function CorrectiveActionsPage({ searchParams }: PageProps<
           value: (row) => (row.completedOn ? formatDate(row.completedOn) : "–"),
         },
         { label: "確認した人", value: (row) => row.verifiedBy?.name ?? "–" },
-        { label: "状態", value: (row) => <ActionStatusBadge status={row.status} overdue={isOverdue(row)} /> },
       ]}
     >
       <DefectNav current="/defect-reports/actions" />

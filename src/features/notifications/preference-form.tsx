@@ -1,9 +1,9 @@
 "use client";
 
-import { Loader2 } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { SaveBar } from "@/components/common/form-controls";
+import { Panel } from "@/components/common/panel";
 import { Checkbox } from "@/components/ui/checkbox";
 import { saveNotificationPreferencesAction } from "@/features/notifications/actions";
 import { NOTIFICATION_CATEGORIES } from "@/features/notifications/schema";
@@ -29,13 +29,13 @@ export function PreferenceForm({ preferences }: { preferences: Preference[] }) {
     });
 
   return (
-    <div className="max-w-3xl rounded-lg border bg-card">
+    <Panel className="max-w-3xl">
       <ul className="divide-y">
         {rows.map((row, index) => {
           const { label, description } = NOTIFICATION_CATEGORIES[row.category];
           return (
             <li key={row.category}>
-              <label className="flex items-start gap-3 px-6 py-3.5 text-sm has-enabled:cursor-pointer has-enabled:hover:bg-muted/60">
+              <label className="flex items-start gap-3 px-4 py-3.5 sm:px-6 text-sm has-enabled:cursor-pointer has-enabled:hover:bg-muted/60">
                 <Checkbox
                   className="mt-0.5"
                   checked={row.isEnabled}
@@ -54,15 +54,7 @@ export function PreferenceForm({ preferences }: { preferences: Preference[] }) {
           );
         })}
       </ul>
-      <div className="flex justify-end gap-2 border-t bg-muted/40 px-6 py-3">
-        <Button variant="outline" disabled={!isDirty || isPending} onClick={() => setRows(preferences)}>
-          元に戻す
-        </Button>
-        <Button disabled={!isDirty || isPending} onClick={save}>
-          {isPending && <Loader2 className="animate-spin" />}
-          変更を保存
-        </Button>
-      </div>
-    </div>
+      <SaveBar isDirty={isDirty} isPending={isPending} onReset={() => setRows(preferences)} onSave={save} />
+    </Panel>
   );
 }

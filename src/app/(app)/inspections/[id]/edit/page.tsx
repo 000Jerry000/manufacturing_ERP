@@ -31,7 +31,6 @@ export default async function EditInspectionPage({ params }: PageProps<"/inspect
         title={`${INSPECTION_TYPE_LABELS[inspection.type]}の編集`}
         description={`${inspectionTarget(inspection)} / ${inspection.item.code} ${inspection.item.name}`}
         trail={[
-          { label: "品質管理" },
           { label: "品質検査", href: "/inspections" },
           { label: inspection.number, href: path },
         ]}

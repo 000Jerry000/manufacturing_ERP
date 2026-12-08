@@ -6,8 +6,9 @@ import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { CellInput } from "@/components/common/cell-input";
 import { EntityForm, FormSection, SelectField, TextField, TextareaField } from "@/components/common/form-controls";
+import { FormBody, FormCell, FormHead, FormRow, FormTable } from "@/components/common/form-table";
 import { Quantity } from "@/components/common/quantity";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableHead } from "@/components/ui/table";
 import { createGoodsReceiptAction } from "@/features/goods-receipts/actions";
 import { type GoodsReceiptFormValues, goodsReceiptSchema } from "@/features/goods-receipts/schema";
 import { applyActionErrors } from "@/lib/form-errors";
@@ -51,7 +52,7 @@ export function GoodsReceiptForm({ defaultValues, lines, warehouses, isSubcontra
   return (
     <EntityForm
       onSubmit={onSubmit}
-      isSubmitting={formState.isSubmitting}
+      state={formState}
       submitLabel="入荷を登録"
       cancelHref={`/purchase-orders/${defaultValues.purchaseOrderId}`}
       className="max-w-6xl"
@@ -68,65 +69,63 @@ export function GoodsReceiptForm({ defaultValues, lines, warehouses, isSubcontra
         />
       </FormSection>
       <section className="border-b">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="min-w-56">品名</TableHead>
-              {!isSubcontract && <TableHead>棚番</TableHead>}
-              <TableHead>納期</TableHead>
-              <TableHead className="text-right">発注数</TableHead>
-              <TableHead className="text-right">発注残</TableHead>
-              <TableHead className="w-32 min-w-32">納品数</TableHead>
-              <TableHead className="w-32 min-w-32">うち返品</TableHead>
-              <TableHead className="min-w-52">返品の理由</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
+        <FormTable>
+          <FormHead>
+            <TableHead className="min-w-56">品名</TableHead>
+            {!isSubcontract && <TableHead>棚番</TableHead>}
+            <TableHead>納期</TableHead>
+            <TableHead className="text-right">発注数</TableHead>
+            <TableHead className="text-right">発注残</TableHead>
+            <TableHead className="w-32 min-w-32">納品数</TableHead>
+            <TableHead className="w-32 min-w-32">うち返品</TableHead>
+            <TableHead className="min-w-52">返品の理由</TableHead>
+          </FormHead>
+          <FormBody>
             {lines.map((line, index) => (
-              <TableRow key={line.id} className="hover:bg-transparent">
-                <TableCell className="align-top whitespace-normal">
+              <FormRow key={line.id}>
+                <FormCell span="main" className="whitespace-normal">
                   {line.name}
                   {line.specification && (
                     <span className="block text-xs text-muted-foreground">{line.specification}</span>
                   )}
-                </TableCell>
+                </FormCell>
                 {!isSubcontract && (
-                  <TableCell className="pt-3.5 align-top">{line.locations[warehouseId] ?? "–"}</TableCell>
+                  <FormCell label="棚番" className="pt-3.5">{line.locations[warehouseId] ?? "–"}</FormCell>
                 )}
-                <TableCell className="pt-3.5 align-top">{line.dueDate}</TableCell>
-                <TableCell className="pt-3.5 text-right align-top">
+                <FormCell label="納期" className="pt-3.5">{line.dueDate}</FormCell>
+                <FormCell label="発注数" className="pt-3.5 text-right">
                   <Quantity value={line.ordered} unit={line.unit} />
-                </TableCell>
-                <TableCell className="pt-3.5 text-right align-top">
+                </FormCell>
+                <FormCell label="発注残" className="pt-3.5 text-right">
                   <Quantity value={line.remaining} unit={line.unit} />
-                </TableCell>
-                <TableCell className="align-top">
+                </FormCell>
+                <FormCell label="納品数">
                   <CellInput
                     control={control}
                     name={`lines.${index}.deliveredQuantity`}
                     label={`${line.name}の納品数`}
                     numeric
                   />
-                </TableCell>
-                <TableCell className="align-top">
+                </FormCell>
+                <FormCell label="うち返品">
                   <CellInput
                     control={control}
                     name={`lines.${index}.rejectedQuantity`}
                     label={`${line.name}の返品数`}
                     numeric
                   />
-                </TableCell>
-                <TableCell className="align-top">
+                </FormCell>
+                <FormCell label="返品の理由" span="wide">
                   <CellInput
                     control={control}
                     name={`lines.${index}.rejectReason`}
                     label={`${line.name}の返品の理由`}
                   />
-                </TableCell>
-              </TableRow>
+                </FormCell>
+              </FormRow>
             ))}
-          </TableBody>
-        </Table>
+          </FormBody>
+        </FormTable>
         <div className="border-t px-6 py-3 text-sm text-muted-foreground">
           届いていない明細は、納品数を空欄か0にしてください。返品した分は、発注残として残ります。
           {listError && (

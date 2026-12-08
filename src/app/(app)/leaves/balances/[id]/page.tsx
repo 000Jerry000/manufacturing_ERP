@@ -34,13 +34,12 @@ export default async function LeaveLedgerPage({ params }: PageProps<"/leaves/bal
         title={`${employee.name}さんの有給休暇`}
         description={`${employee.code} ${employee.department.name} / ${EMPLOYMENT_TYPE_LABELS[employee.employmentType]}`}
         trail={[
-          { label: "人事・勤怠" },
           { label: "休暇", href: "/leaves" },
           { label: "有給休暇の残日数", href: "/leaves/balances" },
         ]}
         actions={<ExportButtons path={`/leaves/balances/${employee.id}/export`} params={{}} />}
       />
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         <DetailCard
           title="残日数と取得の状況"
           items={[
@@ -98,7 +97,7 @@ export default async function LeaveLedgerPage({ params }: PageProps<"/leaves/bal
             },
             canEdit && {
               label: "操作",
-              align: "right",
+              align: "action",
               value: (row) =>
                 row.used === 0 &&
                 !row.isExpired && (
@@ -124,7 +123,7 @@ export default async function LeaveLedgerPage({ params }: PageProps<"/leaves/bal
         />
       </div>
       <TableCard
-        className="mt-5"
+        className="mt-4"
         title="年次有給休暇管理簿"
         aside={<span className="text-xs text-muted-foreground">新しい順。承認された、これから取る休暇も含みます</span>}
         rows={ledger}

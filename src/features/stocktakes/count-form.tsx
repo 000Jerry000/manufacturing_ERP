@@ -6,12 +6,14 @@ import { useState, useTransition } from "react";
 import { type Control, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { CellInput } from "@/components/common/cell-input";
+import { FormBody, FormCell, FormHead, FormRow, FormTable } from "@/components/common/form-table";
+import { UnsavedGuard } from "@/components/common/unsaved-guard";
 import { LookupSelect } from "@/components/common/lookup-select";
 import { Quantity } from "@/components/common/quantity";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableHead } from "@/components/ui/table";
 import { lookupStocktakeItemsAction } from "@/features/lookup/actions";
 import type { LookupOption } from "@/features/lookup/types";
 import { addStocktakeItemAction, saveStocktakeCountsAction } from "@/features/stocktakes/actions";
@@ -57,7 +59,8 @@ export function CountForm({ values, rows }: CountFormProps) {
   });
 
   return (
-    <Card className="mt-5 gap-0 overflow-hidden py-0">
+    <Card className="mt-4 gap-0 overflow-hidden py-0">
+      <UnsavedGuard when={formState.isDirty && !formState.isSubmitting} />
       <form onSubmit={onSubmit} noValidate>
         <CardHeader className="flex flex-wrap items-center justify-between gap-3 py-3">
           <CardTitle>
@@ -79,54 +82,51 @@ export function CountForm({ values, rows }: CountFormProps) {
             </Button>
           </div>
         </CardHeader>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>棚番</TableHead>
-              <TableHead className="min-w-52">品目</TableHead>
-              <TableHead className="text-right">帳簿数</TableHead>
-              <TableHead className="w-36 min-w-32">実棚数</TableHead>
-              <TableHead className="text-right">差異</TableHead>
-              <TableHead className="min-w-56">差異の理由</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
+        <FormTable>
+          <FormHead>
+            <TableHead>棚番</TableHead>
+            <TableHead className="min-w-52">品目</TableHead>
+            <TableHead className="text-right">帳簿数</TableHead>
+            <TableHead className="w-36 min-w-32">実棚数</TableHead>
+            <TableHead className="text-right">差異</TableHead>
+            <TableHead className="min-w-56">差異の理由</TableHead>
+          </FormHead>
+          <FormBody>
             {rows.map((row, index) => (
-              <TableRow
+              <FormRow
                 key={row.id}
                 className={cn(
-                  "hover:bg-transparent",
                   // 入力した内容を失わないよう、絞り込みでは行を隠すだけにする
-                  text && !searchTextOf(row).includes(text) && "hidden",
+                  text && !searchTextOf(row).includes(text) && "hidden!",
                 )}
               >
-                <TableCell className="pt-3.5 align-top tabular-nums">{row.location || "–"}</TableCell>
-                <TableCell className="pt-3.5 align-top whitespace-normal">
+                <FormCell label="棚番" className="pt-3.5 tabular-nums">{row.location || "–"}</FormCell>
+                <FormCell span="main" className="pt-3.5 whitespace-normal">
                   <span className="mr-2 tabular-nums">{row.code}</span>
                   {row.name}
                   {row.lot && <span className="block text-xs text-muted-foreground">ロット {row.lot}</span>}
-                </TableCell>
-                <TableCell className="pt-3.5 text-right align-top">
+                </FormCell>
+                <FormCell label="帳簿数" className="pt-3.5 text-right">
                   <Quantity value={row.book} unit={row.unit} />
-                </TableCell>
-                <TableCell className="align-top">
+                </FormCell>
+                <FormCell label="実棚数">
                   <CellInput
                     control={control}
                     name={`lines.${index}.countedQuantity`}
                     label={`${labelOf(row)}の実棚数`}
                     numeric
                   />
-                </TableCell>
-                <TableCell className="pt-3.5 text-right align-top">
+                </FormCell>
+                <FormCell label="差異" className="pt-3.5 text-right">
                   <Difference control={control} index={index} row={row} />
-                </TableCell>
-                <TableCell className="align-top">
+                </FormCell>
+                <FormCell label="差異の理由" span="wide">
                   <CellInput control={control} name={`lines.${index}.reason`} label={`${labelOf(row)}の差異の理由`} />
-                </TableCell>
-              </TableRow>
+                </FormCell>
+              </FormRow>
             ))}
-          </TableBody>
-        </Table>
+          </FormBody>
+        </FormTable>
       </form>
       <AddItem id={values.id} version={values.version} isDirty={formState.isDirty} />
     </Card>

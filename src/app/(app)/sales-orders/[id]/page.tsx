@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { PrimaryLink } from "@/components/common/data-list";
 import { TableCard } from "@/components/common/data-table";
 import { DetailCard, RelatedLink } from "@/components/common/detail-card";
-import { DocumentTotals } from "@/components/common/document-totals";
+import { documentTotals } from "@/components/common/document-totals";
 import { Notice } from "@/components/common/notice";
 import { PageHeader } from "@/components/common/page-header";
 import { Quantity } from "@/components/common/quantity";
@@ -43,7 +43,7 @@ export default async function SalesOrderDetailPage({ params }: PageProps<"/sales
         title={order.number}
         description={order.subject}
         badge={<SalesOrderStatusBadge status={status} />}
-        trail={[{ label: "販売管理" }, { label: "受注", href: "/sales-orders" }]}
+        trail={[{ label: "受注", href: "/sales-orders" }]}
         actions={<SalesOrderActions order={order} user={user} />}
       />
       {status === "DRAFT" && order.rejectionReason && (
@@ -59,7 +59,7 @@ export default async function SalesOrderDetailPage({ params }: PageProps<"/sales
           {formatYen(order.totalAmount)})。確定には承認者の確認が必要です。
         </Notice>
       )}
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         <DetailCard
           title="受注の内容"
           items={[
@@ -107,13 +107,13 @@ export default async function SalesOrderDetailPage({ params }: PageProps<"/sales
         />
       </div>
       <TableCard
-        className="mt-5"
+        className="mt-4"
         title={`明細(${order.lines.length}行)`}
         rows={order.lines}
         rowKey={(line) => line.id}
         empty="明細はありません。"
         columns={[
-          { label: "行", align: "right", value: (line) => line.lineNumber },
+          { label: "行", align: "index", value: (line) => line.lineNumber },
           {
             label: "製品",
             value: (line) => (
@@ -142,19 +142,13 @@ export default async function SalesOrderDetailPage({ params }: PageProps<"/sales
           showPrice && { label: "消費税", align: "right", value: (line) => taxRateLabel(line.taxRate) },
           showPrice && { label: "金額", align: "right", value: (line) => formatYen(line.amount) },
         ]}
-        footer={
-          showPrice && (
-            <DocumentTotals
-              tax={summarizeTax(order.lines, order.taxRounding)}
-              discount={discountTotal(order.lines)}
-              colSpan={8}
-            />
-          )
+        totals={
+          showPrice && documentTotals(summarizeTax(order.lines, order.taxRounding), discountTotal(order.lines))
         }
       />
       {!isUnconfirmed && status !== "CANCELLED" && (
         <TableCard
-          className="mt-5"
+          className="mt-4"
           title="生産と出荷の進み具合"
           aside={
             showPrice &&
@@ -169,7 +163,7 @@ export default async function SalesOrderDetailPage({ params }: PageProps<"/sales
           rowKey={(line) => line.id}
           empty="明細はありません。"
           columns={[
-            { label: "行", align: "right", value: (line) => line.lineNumber },
+            { label: "行", align: "index", value: (line) => line.lineNumber },
             { label: "製品", value: (line) => line.name },
             {
               label: "手配",
@@ -216,7 +210,7 @@ export default async function SalesOrderDetailPage({ params }: PageProps<"/sales
       )}
       {can("shipments.view") && order.shipments.length > 0 && (
         <TableCard
-          className="mt-5"
+          className="mt-4"
           title={`出荷(${order.shipments.length}件)`}
           rows={order.shipments}
           rowKey={(row) => row.id}

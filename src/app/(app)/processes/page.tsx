@@ -6,7 +6,7 @@ import { PrimaryLink } from "@/components/common/data-list";
 import { DueDate } from "@/components/common/due-date";
 import { ExportButtons } from "@/components/common/export-buttons";
 import { FilterSelect } from "@/components/common/filter-select";
-import { FilterBar, FilterField, listHref } from "@/components/common/list-controls";
+import { FilterBar, FilterField } from "@/components/common/list-controls";
 import { PageHeader } from "@/components/common/page-header";
 import { ProgressBar } from "@/components/common/progress-bar";
 import { StatusBadge } from "@/components/common/status-badge";
@@ -17,6 +17,7 @@ import { workOrderNumber } from "@/features/production/schema";
 import { getOwnEmployee, getRunningWork } from "@/features/work-logs/queries";
 import { CompleteOperationButton, CurrentWork, StartWorkButton } from "@/features/work-logs/work-actions";
 import { formatDecimal } from "@/lib/format";
+import { listHref } from "@/lib/list-href";
 import { toDecimal } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { requirePermission } from "@/server/auth/session";
@@ -38,7 +39,6 @@ export default async function ProcessesPage({ searchParams }: PageProps<"/proces
       <PageHeader
         title="工程管理"
         description="製造指示の工程ごとに、作業の進み具合と遅れを確認します。"
-        trail={[{ label: "生産管理" }]}
         actions={
           <>
             <ExportButtons path="/processes/export" params={params} />
@@ -54,7 +54,8 @@ export default async function ProcessesPage({ searchParams }: PageProps<"/proces
         }
       />
       <CurrentWork log={current} />
-      <ul className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {/* スマートフォンでは、作業の一覧がすぐ見えるように、横に並べて指で送る */}
+      <ul className="mb-4 grid gap-3 max-sm:-mx-4 max-sm:auto-cols-[13rem] max-sm:grid-flow-col max-sm:overflow-x-auto max-sm:px-4 max-sm:py-0.5 sm:grid-cols-2 lg:grid-cols-4">
         {summaries.map(({ process, ...summary }) => {
           const isSelected = params.process === process.id;
           return (
@@ -63,7 +64,7 @@ export default async function ProcessesPage({ searchParams }: PageProps<"/proces
                 href={listHref("/processes", params, { process: isSelected ? "ALL" : process.id })}
                 aria-current={isSelected || undefined}
                 className={cn(
-                  "block h-full rounded-lg border bg-card px-4 py-3 text-sm hover:border-primary",
+                  "block h-full rounded-lg border bg-card shadow-panel px-4 py-3 text-sm hover:border-primary",
                   isSelected && "border-primary ring-1 ring-primary",
                 )}
               >
@@ -126,7 +127,7 @@ export default async function ProcessesPage({ searchParams }: PageProps<"/proces
           />
         </FilterField>
       </FilterBar>
-      <div className="overflow-hidden rounded-b-lg border bg-card">
+      <div className="overflow-hidden rounded-lg border bg-card shadow-panel">
         <DataTable
           rows={rows}
           rowKey={(row) => row.operation.id}
@@ -204,11 +205,12 @@ export default async function ProcessesPage({ searchParams }: PageProps<"/proces
             },
             canWork && {
               label: "操作",
+              align: "action",
               value: ({ order, operation, state }) => {
                 if (operation.isOutsourced) return null;
                 const label = `${order.number} ${operation.process.name}`;
                 return (
-                  <span className="flex gap-1.5">
+                  <span className="inline-flex gap-1.5">
                     {state === "DONE" && operation.status === "IN_PROGRESS" ? (
                       <CompleteOperationButton operationId={operation.id} label={label} />
                     ) : (
@@ -217,6 +219,7 @@ export default async function ProcessesPage({ searchParams }: PageProps<"/proces
                           operationId={operation.id}
                           label={label}
                           hasStarted={operation.status === "IN_PROGRESS"}
+                          isReady={state === "READY" || state === "RUNNING"}
                         />
                       )
                     )}

@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
+import { bulkApproval } from "@/components/common/bulk-actions";
 import { DataList, PrimaryLink } from "@/components/common/data-list";
 import { listDepartments } from "@/features/departments/service";
 import { canViewMaterialCost, withPriceSort } from "@/features/items/access";
+import { approvePurchaseRequestsAction } from "@/features/purchase-requests/actions";
 import { listPurchaseRequests, requestProgress } from "@/features/purchase-requests/queries";
 import { RequestNav } from "@/features/purchase-requests/request-nav";
 import { RequestProgressBadge } from "@/features/purchase-requests/request-progress-badge";
@@ -22,7 +24,8 @@ const STATUS_FILTERS = {
 };
 
 export default async function PurchaseRequestsPage({ searchParams }: PageProps<"/purchase-requests">) {
-  const { permissions } = await requirePermission("purchaseRequests.view");
+  const user = await requirePermission("purchaseRequests.view");
+  const { permissions } = user;
   const showPrice = canViewMaterialCost(permissions);
   const params = withPriceSort(purchaseRequestListSchema.parse(await searchParams), showPrice, "number");
   const [{ total, rows }, departments] = await Promise.all([listPurchaseRequests(params), listDepartments()]);
@@ -31,12 +34,18 @@ export default async function PurchaseRequestsPage({ searchParams }: PageProps<"
     <DataList
       title="購買依頼"
       description="材料や消耗品の購入を依頼します。承認されると、購買の担当者が発注します。"
-      trail={[{ label: "購買管理" }]}
       path="/purchase-requests"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.id}
+      rowName={(row) => `${row.number} ${row.purpose}`}
+      bulkActions={[
+        bulkApproval(user, "purchaseRequests.approve", {
+          action: approvePurchaseRequestsAction,
+          description: "承認した依頼は、発注できるようになります。申請した人と購買の担当者に通知します。",
+        }),
+      ]}
       create={
         permissions.has("purchaseRequests.edit") && { href: "/purchase-requests/new", label: "購買依頼を登録" }
       }
@@ -60,6 +69,7 @@ export default async function PurchaseRequestsPage({ searchParams }: PageProps<"
           sortKey: "number",
           value: (row) => <PrimaryLink href={`/purchase-requests/${row.id}`}>{row.number}</PrimaryLink>,
         },
+        { label: "状態", value: (row) => <RequestProgressBadge progress={requestProgress(row)} /> },
         { label: "依頼日", sortKey: "requestDate", value: (row) => formatDate(row.requestDate) },
         { label: "使い道・理由", value: (row) => row.purpose },
         {
@@ -74,7 +84,6 @@ export default async function PurchaseRequestsPage({ searchParams }: PageProps<"
           align: "right",
           value: (row) => formatYen(row.totalAmount),
         },
-        { label: "状態", value: (row) => <RequestProgressBadge progress={requestProgress(row)} /> },
       ]}
     >
       <RequestNav current="/purchase-requests" />

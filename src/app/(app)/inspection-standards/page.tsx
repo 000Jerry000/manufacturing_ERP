@@ -20,12 +20,12 @@ export default async function InspectionStandardsPage({ searchParams }: PageProp
     <DataList
       title="検査基準"
       description="品目と検査の種類ごとに決めた、検査項目と合格の基準です。検査を登録すると、使用中の版の項目を使います。"
-      trail={[{ label: "品質管理" }]}
       path="/inspection-standards"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.id}
+      rowName={(row) => `${row.item.code} ${row.item.name}`}
       rowClassName={(row) => (row.retiredAt ? "text-muted-foreground" : undefined)}
       create={permissions.has("inspections.edit") && { href: "/inspection-standards/new", label: "検査基準を登録" }}
       empty="条件に一致する検査基準はありません。"
@@ -52,6 +52,14 @@ export default async function InspectionStandardsPage({ searchParams }: PageProp
         { label: "検査", value: standardTarget },
         { label: "版", align: "right", value: (row) => `第${row.revision}版` },
         {
+          label: "状態",
+          value: (row) => (
+            <StatusBadge tone={row.retiredAt ? "neutral" : "success"}>
+              {STANDARD_STATES[row.retiredAt ? "RETIRED" : "CURRENT"]}
+            </StatusBadge>
+          ),
+        },
+        {
           label: "検査の方法",
           value: (row) => (
             <>
@@ -72,14 +80,6 @@ export default async function InspectionStandardsPage({ searchParams }: PageProp
           label: "登録日",
           sortKey: "createdAt",
           value: (row) => businessToday(row.createdAt).replaceAll("-", "/"),
-        },
-        {
-          label: "状態",
-          value: (row) => (
-            <StatusBadge tone={row.retiredAt ? "neutral" : "success"}>
-              {STANDARD_STATES[row.retiredAt ? "RETIRED" : "CURRENT"]}
-            </StatusBadge>
-          ),
         },
       ]}
     />

@@ -8,6 +8,7 @@ import {
 import * as service from "@/features/quotations/service";
 import { idInput, reasonInput, versionedId } from "@/lib/fields";
 import { authorizedMutation } from "@/server/authorized";
+import { bulk } from "@/server/bulk";
 
 const permission = "quotations.edit";
 
@@ -55,6 +56,8 @@ export const approveQuotationAction = authorizedMutation({
   schema: versionedId,
   handler: service.approveQuotation,
 });
+
+export const approveQuotationsAction = authorizedMutation(bulk("quotations.approve", service.approveQuotation));
 
 export const rejectQuotationAction = authorizedMutation({
   permission: "quotations.approve",

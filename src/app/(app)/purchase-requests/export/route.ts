@@ -14,5 +14,6 @@ export const GET = authorizedRoute("purchaseRequests.view", async (context, requ
     title: "購買依頼一覧",
     columns: purchaseRequestColumns(showPrice),
     rows: await listPurchaseRequestLinesForExport(params),
+    rowKey: ({ request }) => request.id,
   });
 });

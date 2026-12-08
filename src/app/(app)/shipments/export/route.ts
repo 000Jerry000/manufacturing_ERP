@@ -12,5 +12,6 @@ export const GET = authorizedRoute("shipments.view", async (context, request) =>
     title: "出荷明細",
     columns: shipmentColumns(canViewSalesPrice(context.actor.permissions)),
     rows: await listShipmentLinesForExport(shipmentListSchema.parse(searchParamsOf(request))),
+    rowKey: ({ shipment }) => shipment.id,
   }),
 );

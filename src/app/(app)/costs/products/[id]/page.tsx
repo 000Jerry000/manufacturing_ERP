@@ -42,7 +42,6 @@ export default async function ProductCostPage({ params }: PageProps<"/costs/prod
         title={`${item.code} ${item.name}`}
         description={`完成した${product.orders}件の製造の原価です。単位あたりの金額は、完成数${formatDecimal(quantity)}${item.unit}で割っています。`}
         trail={[
-          { label: "生産管理" },
           { label: "製造原価", href: "/costs" },
           { label: "製品ごと", href: "/costs/products" },
         ]}
@@ -75,7 +74,7 @@ export default async function ProductCostPage({ params }: PageProps<"/costs/prod
         ]}
       />
       {recent.length > 0 && (
-        <div className="mb-5">
+        <div className="mb-4">
           <SectionCard
             title={`${item.unit}あたり原価の推移`}
             description={`直近${recent.length}件の製造を、完成した順に並べています。`}
@@ -131,7 +130,7 @@ export default async function ProductCostPage({ params }: PageProps<"/costs/prod
         }
       />
       <TableCard
-        className="mt-5"
+        className="mt-4"
         title="製造ごとの原価"
         rows={history}
         rowKey={(row) => row.id}

@@ -14,7 +14,7 @@ export default async function NewProductPage() {
       <PageHeader
         title="製品の登録"
         description="部品構成は、製品を登録したあとに詳細画面から設定します。"
-        trail={[{ label: "マスタ管理" }, { label: "製品", href: "/products" }]}
+        trail={[{ label: "製品", href: "/products" }]}
       />
       <ProductForm
         categories={categories}

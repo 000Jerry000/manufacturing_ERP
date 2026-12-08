@@ -17,5 +17,6 @@ export const GET = authorizedRoute("products.view", async (context, request, { i
     title: `必要数_${item.code}_${params.quantity}${item.unit}`,
     columns: requirementColumns(canViewProductCost(context.actor.permissions)),
     rows: totals,
+    rowKey: null,
   });
 });

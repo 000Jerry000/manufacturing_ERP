@@ -11,7 +11,7 @@ export default async function NewSupplierPage() {
     <>
       <PageHeader
         title="仕入先の登録"
-        trail={[{ label: "マスタ管理" }, { label: "仕入先", href: "/suppliers" }]}
+        trail={[{ label: "仕入先", href: "/suppliers" }]}
       />
       <SupplierForm
         defaultValues={{

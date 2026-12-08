@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { createSupplierSchema, updateSupplierSchema } from "@/features/suppliers/schema";
 import { createSupplier, supplierLifecycle, updateSupplier } from "@/features/suppliers/service";
 import { idInput, setActiveInput } from "@/lib/fields";
-import { authorizedAction } from "@/server/authorized";
+import { authorizedAction, authorizedMutation } from "@/server/authorized";
+import { bulk } from "@/server/bulk";
 
 const permission = "suppliers.edit";
 
@@ -35,6 +36,14 @@ export const setSupplierActiveAction = authorizedAction({
     revalidatePath("/suppliers", "layout");
   },
 });
+
+export const stopSuppliersAction = authorizedMutation(
+  bulk(permission, (context, { id }) => supplierLifecycle.setActive(context, id, false)),
+);
+
+export const resumeSuppliersAction = authorizedMutation(
+  bulk(permission, (context, { id }) => supplierLifecycle.setActive(context, id, true)),
+);
 
 export const removeSupplierAction = authorizedAction({
   permission,

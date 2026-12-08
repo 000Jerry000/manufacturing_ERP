@@ -23,7 +23,6 @@ export default async function EditRoutingPage({ params }: PageProps<"/products/[
         title="工程の編集"
         description={`${item.code} ${item.name} を作る工程を、作業する順に登録します。`}
         trail={[
-          { label: "マスタ管理" },
           { label: "工程順序", href: "/routings" },
           { label: item.name, href: `/routings/${item.id}` },
         ]}

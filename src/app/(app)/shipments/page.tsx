@@ -20,12 +20,12 @@ export default async function ShipmentsPage({ searchParams }: PageProps<"/shipme
     <DataList
       title="出荷"
       description="得意先に出荷した製品の記録です。納品書と受領書を印刷できます。"
-      trail={[{ label: "販売管理" }]}
       path="/shipments"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.id}
+      rowName={(row) => row.number}
       create={permissions.has("shipments.edit") && { href: "/shipments/waiting", label: "出荷を登録" }}
       empty="条件に一致する出荷はありません。検索条件を変えてお試しください。"
       filters={[
@@ -40,6 +40,7 @@ export default async function ShipmentsPage({ searchParams }: PageProps<"/shipme
           sortKey: "number",
           value: (row) => <PrimaryLink href={`/shipments/${row.id}`}>{row.number}</PrimaryLink>,
         },
+        { label: "状態", value: (row) => <ShipmentStatusBadge shipment={row} /> },
         { label: "出荷日", sortKey: "shippedOn", value: (row) => formatDate(row.shippedOn) },
         { label: "得意先", value: (row) => row.customer.name },
         {
@@ -58,7 +59,6 @@ export default async function ShipmentsPage({ searchParams }: PageProps<"/shipme
         },
         { label: "運送会社", value: (row) => row.carrier || "–" },
         { label: "送り状番号", value: (row) => row.trackingNumber || "–" },
-        { label: "状態", value: (row) => <ShipmentStatusBadge shipment={row} /> },
       ]}
     >
       <ShipmentNav current="/shipments" />

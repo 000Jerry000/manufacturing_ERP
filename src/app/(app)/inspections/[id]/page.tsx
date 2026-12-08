@@ -32,14 +32,14 @@ export default async function InspectionDetailPage({ params }: PageProps<"/inspe
         title={inspection.number}
         description={`${INSPECTION_TYPE_LABELS[type]} ${item.code} ${item.name}`}
         badge={<InspectionStatusBadge status={inspection.status} />}
-        trail={[{ label: "品質管理" }, { label: "品質検査", href: "/inspections" }]}
+        trail={[{ label: "品質検査", href: "/inspections" }]}
         actions={<InspectionActions inspection={inspection} user={user} />}
       />
       {inspection.status === "DRAFT" && inspection.rejectionReason && (
         <Notice tone="warning">差し戻されました。理由: {inspection.rejectionReason}</Notice>
       )}
       {inspection.status === "CANCELLED" && <Notice>取り消しました。理由: {inspection.cancelReason}</Notice>}
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         <DetailCard
           title="検査の内容"
           items={[
@@ -118,7 +118,7 @@ export default async function InspectionDetailPage({ params }: PageProps<"/inspe
         />
       </div>
       <TableCard
-        className="mt-5"
+        className="mt-4"
         title="測定の結果"
         rows={inspection.measurements}
         rowKey={(line) => line.id}
@@ -154,7 +154,7 @@ export default async function InspectionDetailPage({ params }: PageProps<"/inspe
       />
       {inspection.defects.length > 0 && (
         <TableCard
-          className="mt-5"
+          className="mt-4"
           title="不合格の内訳"
           rows={inspection.defects}
           rowKey={(line) => line.id}
@@ -167,7 +167,7 @@ export default async function InspectionDetailPage({ params }: PageProps<"/inspe
         />
       )}
       <DefectReportsCard
-        className="mt-5"
+        className="mt-4"
         where={{ inspectionId: inspection.id }}
         create={
           permissions.has("inspections.edit") && inspection.status !== "CANCELLED" && inspection.result !== "PASSED"

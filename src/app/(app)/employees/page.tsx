@@ -22,12 +22,12 @@ export default async function EmployeesPage({ searchParams }: PageProps<"/employ
     <DataList
       title="社員"
       description="社員の所属と在籍状況を管理します。作業実績と勤怠の記録にも使います。"
-      trail={[{ label: "人事・勤怠" }]}
       path="/employees"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.id}
+      rowName={(row) => `${row.code} ${row.name}`}
       create={canEdit && { href: "/employees/new", label: "社員を登録" }}
       actions={
         <Button variant="outline" asChild>
@@ -72,16 +72,16 @@ export default async function EmployeesPage({ searchParams }: PageProps<"/employ
             </>
           ),
         },
-        { label: "部署", value: (row) => row.department.name },
-        { label: "役職", value: (row) => row.position || "–" },
-        { label: "雇用形態", value: (row) => EMPLOYMENT_TYPE_LABELS[row.employmentType] },
-        { label: "入社日", sortKey: "hireDate", value: (row) => formatDate(row.hireDate) },
         {
           label: "在籍状況",
           value: (row) => (
             <ActiveBadge isActive={!row.retirementDate} activeLabel="在籍中" inactiveLabel="退職" />
           ),
         },
+        { label: "部署", value: (row) => row.department.name },
+        { label: "役職", value: (row) => row.position || "–" },
+        { label: "雇用形態", value: (row) => EMPLOYMENT_TYPE_LABELS[row.employmentType] },
+        { label: "入社日", sortKey: "hireDate", value: (row) => formatDate(row.hireDate) },
       ]}
     />
   );

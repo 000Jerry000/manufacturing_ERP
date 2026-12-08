@@ -43,13 +43,16 @@ export function AttendanceMonthBadge({ status }: { status: AttendanceMonthStatus
 const canChange = (attendance: MonthlyAttendance, user: CurrentUser) =>
   user.employeeId === attendance.employee.id || user.permissions.has("attendance.edit");
 
+/** 自分の勤怠と、自分が申請した勤怠は、ほかの人が承認する(システム管理者を除く) */
+export const canApproveAttendance = ({ sheet, employee }: MonthlyAttendance, user: CurrentUser) =>
+  user.permissions.has("attendance.approve") &&
+  (user.isAdmin || (user.employeeId !== employee.id && sheet?.requestedById !== user.id));
+
 export function AttendanceMonthActions({ attendance, user }: { attendance: MonthlyAttendance; user: CurrentUser }) {
   const { sheet, status, missingDates } = attendance;
   if (!sheet) return null;
   const target = { id: sheet.id, version: sheet.version };
-  const isOwn = user.employeeId === attendance.employee.id;
-  const canApprove =
-    user.permissions.has("attendance.approve") && (user.isAdmin || (!isOwn && sheet.requestedById !== user.id));
+  const canApprove = canApproveAttendance(attendance, user);
   const hasRecords = attendance.days.some((day) => day.record);
 
   return (
@@ -158,7 +161,7 @@ export async function AttendanceMonthView({ attendance, user, setting }: Attenda
           {isDirect ? "「修正」から" : "「修正を申請」から"}登録すると、この月の承認を申請できます。
         </Notice>
       )}
-      <dl className="mb-5 grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-5">
+      <dl className="mb-4 grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-5">
         {(
           [
             ["出勤", `${totals.workDays}日`],
@@ -195,7 +198,7 @@ export async function AttendanceMonthView({ attendance, user, setting }: Attenda
           rows={days}
           rowKey={(day) => day.date}
           empty="記録はありません。"
-          rowClassName={(day) => cn(!day.schedule.isWorking && "bg-muted/40", day.date === today && "bg-accent/60")}
+          rowClassName={(day) => cn(!day.schedule.isWorking && "bg-surface", day.date === today && "bg-accent")}
           columns={[
             {
               label: "日付",
@@ -266,10 +269,10 @@ export async function AttendanceMonthView({ attendance, user, setting }: Attenda
               value: (day) => (
                 <>
                   {day.totals.lateCount > 0 && (
-                    <span className="mr-2 text-xs font-bold text-[#805600]">遅刻{day.totals.lateMinutes}分</span>
+                    <span className="mr-2 text-xs font-bold text-warning">遅刻{day.totals.lateMinutes}分</span>
                   )}
                   {day.totals.earlyCount > 0 && (
-                    <span className="mr-2 text-xs font-bold text-[#805600]">早退{day.totals.earlyMinutes}分</span>
+                    <span className="mr-2 text-xs font-bold text-warning">早退{day.totals.earlyMinutes}分</span>
                   )}
                   {day.record?.notes || day.schedule.notes}
                   {day.record?.isManual && <span className="ml-1 text-xs text-muted-foreground">(修正あり)</span>}
@@ -278,7 +281,7 @@ export async function AttendanceMonthView({ attendance, user, setting }: Attenda
             },
             isEditable && {
               label: "操作",
-              align: "right",
+              align: "action",
               value: (day) =>
                 day.correction ? (
                   <StatusBadge tone="warning">修正の承認待ち</StatusBadge>
@@ -298,7 +301,7 @@ export async function AttendanceMonthView({ attendance, user, setting }: Attenda
       </p>
       {corrections.length > 0 && (
         <TableCard
-          className="mt-5"
+          className="mt-4"
           title="勤怠の修正"
           rows={corrections}
           rowKey={(row) => row.id}
@@ -321,13 +324,13 @@ export async function AttendanceMonthView({ attendance, user, setting }: Attenda
             },
             { label: "申請・修正した人", value: (row) => row.requestedBy?.name ?? "システム" },
             { label: "状態", value: (row) => <CorrectionBadge status={row.status} /> },
-            { label: "操作", align: "right", value: (row) => <CorrectionDecision row={row} user={user} /> },
+            { label: "操作", align: "action", value: (row) => <CorrectionDecision row={row} user={user} /> },
           ]}
         />
       )}
       {leaves.length > 0 && (
         <TableCard
-          className="mt-5"
+          className="mt-4"
           title="休暇の申請"
           rows={leaves}
           rowKey={(row) => row.id}
@@ -343,7 +346,7 @@ export async function AttendanceMonthView({ attendance, user, setting }: Attenda
             },
             { label: "承認した人", value: (row) => row.approvedBy?.name ?? "–" },
             { label: "状態", value: (row) => <LeaveBadge status={row.status} /> },
-            { label: "操作", align: "right", value: (row) => <LeaveDecision row={row} user={user} /> },
+            { label: "操作", align: "action", value: (row) => <LeaveDecision row={row} user={user} /> },
           ]}
         />
       )}

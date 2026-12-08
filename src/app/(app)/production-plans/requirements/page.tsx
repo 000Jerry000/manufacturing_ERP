@@ -27,10 +27,10 @@ export default async function RequirementsPage() {
   return (
     <>
       <PageHeader
-        title="生産計画"
+        title="材料と半製品の所要"
         description="生産計画と製造指示に必要な材料と半製品のうち、在庫と入荷の予定では足りないものです。"
-        trail={[{ label: "生産管理" }]}
-      />
+      trail={[{ label: "生産計画", href: "/production-plans" }]}
+        />
       <PlanNav current="/production-plans/requirements" />
       <SuggestionForm
         title="不足する材料"
@@ -40,7 +40,7 @@ export default async function RequirementsPage() {
         canOrder={permissions.has("purchaseOrders.edit")}
       />
       <TableCard
-        className="mt-5"
+        className="mt-4"
         title={`不足する製品と半製品(${products.length}件)`}
         rows={products}
         rowKey={(row) => row.itemId}

@@ -11,5 +11,6 @@ export const GET = authorizedRoute("attendance.view", async (context, request) =
     title: "有給休暇の残日数",
     columns: LEAVE_BALANCE_COLUMNS,
     rows: await listLeaveAccounts(leaveBalanceListSchema.parse(searchParamsOf(request))),
+    rowKey: null,
   }),
 );

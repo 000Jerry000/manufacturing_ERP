@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import { ActiveBadge } from "@/components/common/active-badge";
+import { bulkActivation } from "@/components/common/bulk-actions";
 import { DataList, PrimaryLink } from "@/components/common/data-list";
 import { Quantity } from "@/components/common/quantity";
 import { categoryFilterOptions, listMaterialCategories } from "@/features/categories/queries";
 import { canViewMaterialCost } from "@/features/items/access";
+import { resumeMaterialsAction, stopMaterialsAction } from "@/features/materials/actions";
 import { listMaterials } from "@/features/materials/queries";
 import { materialListSchema } from "@/features/materials/schema";
 import { requirePermission } from "@/server/auth/session";
@@ -19,12 +21,16 @@ export default async function MaterialsPage({ searchParams }: PageProps<"/materi
     <DataList
       title="材料"
       description="製造に使う素材・購入部品・副資材と、調達条件を管理します。"
-      trail={[{ label: "マスタ管理" }]}
       path="/materials"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.itemId}
+      rowName={(row) => `${row.item.code} ${row.item.name}`}
+      bulkActions={bulkActivation(permissions.has("materials.edit"), {
+        stop: stopMaterialsAction,
+        resume: resumeMaterialsAction,
+      })}
       create={permissions.has("materials.edit") && { href: "/materials/new", label: "材料を登録" }}
       empty="条件に一致する材料はありません。検索条件を変えてお試しください。"
       filters={[
@@ -53,6 +59,12 @@ export default async function MaterialsPage({ searchParams }: PageProps<"/materi
           sortKey: "name",
           value: (row) => <PrimaryLink href={`/materials/${row.itemId}`}>{row.item.name}</PrimaryLink>,
         },
+        {
+          label: "状態",
+          value: (row) => (
+            <ActiveBadge isActive={row.item.isActive} activeLabel="使用中" inactiveLabel="使用停止" />
+          ),
+        },
         { label: "区分", value: (row) => row.category.name },
         { label: "材質", value: (row) => row.grade || "–" },
         { label: "形状・寸法", value: (row) => row.dimensions || "–" },
@@ -66,12 +78,6 @@ export default async function MaterialsPage({ searchParams }: PageProps<"/materi
           label: "安全在庫",
           align: "right",
           value: (row) => <Quantity value={row.item.safetyStock} unit={row.item.unit} />,
-        },
-        {
-          label: "状態",
-          value: (row) => (
-            <ActiveBadge isActive={row.item.isActive} activeLabel="使用中" inactiveLabel="使用停止" />
-          ),
         },
       ]}
     />

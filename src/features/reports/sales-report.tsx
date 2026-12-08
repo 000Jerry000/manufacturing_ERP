@@ -62,7 +62,7 @@ export async function SalesReport({ context }: { context: ReportContext }) {
         ]}
       />
       <ReportCharts charts={charts.filter((chart) => !!chart)} />
-      <div className="grid gap-5">
+      <div className="grid gap-4">
         <ReportTable table="sales-by-month" rows={months} context={context} />
         <ReportTable table="sales-year-over-year" rows={comparison} context={context} />
         <ReportTable table="sales-by-year" rows={years} context={context} />

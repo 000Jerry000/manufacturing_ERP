@@ -24,12 +24,13 @@ export default async function MeasurementHistoryPage({ searchParams }: PageProps
     <DataList
       title="測定の記録"
       description="これまでの検査の結果を、検査項目ごとに探せます。取り消した検査は含みません。"
-      trail={[{ label: "品質管理" }, { label: "品質検査", href: "/inspections" }]}
+      trail={[{ label: "品質検査", href: "/inspections" }]}
       path="/inspections/history"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.id}
+      rowName={(row) => `${row.inspection.number} ${row.name}`}
       empty="条件に一致する記録はありません。検索条件を変えてお試しください。"
       filters={[
         { type: "text", name: "q", label: "検査番号・品目・製造番号" },
@@ -77,14 +78,16 @@ export default async function MeasurementHistoryPage({ searchParams }: PageProps
         },
         { label: "検査した人", value: (row) => row.inspection.inspector.name },
       ]}
+      summary={
+        <ListTotals
+          items={[
+            ["測定", `${formatCount(total)}件`],
+            ["不合格", `${formatCount(failed)}件(${formatPercent(percentOf(failed, total))})`],
+          ]}
+        />
+      }
     >
       <InspectionNav current="/inspections/history" />
-      <ListTotals
-        items={[
-          ["測定", `${formatCount(total)}件`],
-          ["不合格", `${formatCount(failed)}件(${formatPercent(percentOf(failed, total))})`],
-        ]}
-      />
     </DataList>
   );
 }

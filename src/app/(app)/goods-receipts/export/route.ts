@@ -14,5 +14,6 @@ export const GET = authorizedRoute("goodsReceipts.view", async (context, request
     title: "入荷明細",
     columns: goodsReceiptColumns(showPrice),
     rows: await listGoodsReceiptLinesForExport(params),
+    rowKey: ({ receipt }) => receipt.id,
   });
 });

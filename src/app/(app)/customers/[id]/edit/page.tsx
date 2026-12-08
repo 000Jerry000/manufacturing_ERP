@@ -15,7 +15,6 @@ export default async function EditCustomerPage({ params }: PageProps<"/customers
       <PageHeader
         title="得意先の編集"
         trail={[
-          { label: "マスタ管理" },
           { label: "得意先", href: "/customers" },
           { label: customer.name, href: `/customers/${customer.id}` },
         ]}

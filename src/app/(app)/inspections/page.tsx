@@ -26,12 +26,12 @@ export default async function InspectionsPage({ searchParams }: PageProps<"/insp
     <DataList
       title="品質検査"
       description="受入検査、工程内検査、最終検査の結果です。最終検査を承認すると、完成品を入庫します。"
-      trail={[{ label: "品質管理" }]}
       path="/inspections"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.id}
+      rowName={(row) => row.number}
       create={permissions.has("inspections.edit") && { href: "/inspections/waiting", label: "検査を登録" }}
       empty="条件に一致する検査はありません。検索条件を変えてお試しください。"
       filters={[
@@ -53,6 +53,7 @@ export default async function InspectionsPage({ searchParams }: PageProps<"/insp
           sortKey: "number",
           value: (row) => <PrimaryLink href={`/inspections/${row.id}`}>{row.number}</PrimaryLink>,
         },
+        { label: "状態", value: (row) => <InspectionStatusBadge status={row.status} /> },
         { label: "検査日", sortKey: "inspectionDate", value: (row) => formatDate(row.inspectionDate) },
         { label: "種類", value: (row) => INSPECTION_TYPE_LABELS[row.type] },
         { label: "品名", className: "max-w-52 truncate", value: (row) => `${row.item.code} ${row.item.name}` },
@@ -72,7 +73,6 @@ export default async function InspectionsPage({ searchParams }: PageProps<"/insp
         },
         { label: "判定", value: (row) => <InspectionResultBadge result={row.result} /> },
         { label: "検査した人", value: (row) => row.inspector.name },
-        { label: "状態", value: (row) => <InspectionStatusBadge status={row.status} /> },
       ]}
     >
       <InspectionNav current="/inspections" />

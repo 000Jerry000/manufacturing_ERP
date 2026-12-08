@@ -1,6 +1,7 @@
 import { CalendarCog } from "lucide-react";
 import Link from "next/link";
 import { ActionButton, type ActionField } from "@/components/common/action-button";
+import { ALIGN_CLASS, PINNED } from "@/components/common/table-layout";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ATTENDANCE_TYPE_LABELS } from "@/features/attendance/schema";
 import { setShiftsAction } from "@/features/schedules/actions";
@@ -47,11 +48,11 @@ export function ScheduleGrid({ rows, dates, calendar, patterns, today, canEdit }
   canEdit: boolean;
 }) {
   return (
-    <div className="rounded-b-lg border bg-card">
+    <div className="rounded-lg border bg-card shadow-panel">
       <Table className="text-xs">
         <TableHeader>
           <TableRow>
-            <TableHead className="sticky left-0 z-10 min-w-32 bg-card">社員</TableHead>
+            <TableHead className={cn(PINNED.cell, "min-w-32")}>社員</TableHead>
             {dates.map((date) => (
               <TableHead
                 key={date}
@@ -62,7 +63,7 @@ export function ScheduleGrid({ rows, dates, calendar, patterns, today, canEdit }
               </TableHead>
             ))}
             <TableHead className="text-right">予定</TableHead>
-            {canEdit && <TableHead className="text-right">操作</TableHead>}
+            {canEdit && <TableHead className={ALIGN_CLASS.action}>操作</TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -75,8 +76,8 @@ export function ScheduleGrid({ rows, dates, calendar, patterns, today, canEdit }
           )}
           {rows.map((row) => (
             <TableRow key={row.id}>
-              <TableCell className="sticky left-0 z-10 bg-card">
-                <Link href={`/attendance/${row.id}?month=${dates[0]!.slice(0, 7)}`} className="font-medium text-primary hover:underline">
+              <TableCell className={PINNED.cell}>
+                <Link href={`/attendance/${row.id}?month=${dates[0]!.slice(0, 7)}`} className="font-medium text-link hover:underline">
                   {row.name}
                 </Link>
                 <span className="block text-[11px] text-muted-foreground">{row.department.name}</span>
@@ -90,7 +91,7 @@ export function ScheduleGrid({ rows, dates, calendar, patterns, today, canEdit }
                     day.date === today && "bg-accent/60",
                     !day.isWorking && "bg-muted/60 text-muted-foreground",
                     day.isShift && "font-bold text-primary",
-                    day.leave && "bg-[#eaf2fb] font-bold text-[#1d4f87]",
+                    day.leave && "bg-info-surface font-bold text-info",
                   )}
                 >
                   {day.isEmployed && markOf(day)}
@@ -107,7 +108,7 @@ export function ScheduleGrid({ rows, dates, calendar, patterns, today, canEdit }
                 )}
               </TableCell>
               {canEdit && (
-                <TableCell className="text-right">
+                <TableCell className={ALIGN_CLASS.action}>
                   <SetShiftsButton
                     target={{ value: row.id, label: row.name }}
                     patterns={patterns}

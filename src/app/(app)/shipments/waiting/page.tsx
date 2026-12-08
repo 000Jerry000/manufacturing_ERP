@@ -24,9 +24,8 @@ export default async function WaitingShipmentsPage() {
   return (
     <>
       <PageHeader
-        title="出荷"
+        title="出荷予定"
         description="確定した受注のうち、出荷が残っている製品です。納期の早い順に並んでいます。"
-        trail={[{ label: "販売管理" }]}
       />
       <ShipmentNav current="/shipments/waiting" />
       <TableCard
@@ -85,8 +84,8 @@ export default async function WaitingShipmentsPage() {
               ),
           },
           permissions.has("shipments.edit") && {
-            label: "登録",
-            align: "right",
+            label: "操作",
+            align: "action",
             value: (line) => (
               // 在庫がない受注は目立たせず、一部だけ出荷する場合に使えるようにしておく
               <Button size="sm" variant={line.isReady ? "default" : "outline"} asChild>

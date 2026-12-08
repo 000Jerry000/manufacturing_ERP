@@ -61,7 +61,7 @@ export default async function InventoryItemPage({ params }: PageProps<"/inventor
         title={item.name}
         description={item.code}
         badge={<StockStatus position={position!} />}
-        trail={[{ label: "在庫管理" }, { label: "在庫照会", href: "/inventory" }]}
+        trail={[{ label: "在庫照会", href: "/inventory" }]}
         actions={
           canEdit && (
             <StockActions
@@ -80,7 +80,7 @@ export default async function InventoryItemPage({ params }: PageProps<"/inventor
           )
         }
       />
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         <DetailCard
           title="在庫の見通し"
           items={[
@@ -99,7 +99,7 @@ export default async function InventoryItemPage({ params }: PageProps<"/inventor
             ...(isMaterial ? ([["発注点", quantity(position!.reorderPoint)]] as const) : []),
           ]}
         />
-        <div className="grid gap-5">
+        <div className="grid gap-4">
           <DetailCard
             title="品目"
             items={[
@@ -181,7 +181,7 @@ export default async function InventoryItemPage({ params }: PageProps<"/inventor
       </div>
       {lots && (
         <TableCard
-          className="mt-5"
+          className="mt-4"
           title={`ロットごとの在庫(${lots.length}件)`}
           rows={lots}
           rowKey={(row) => `${row.lot.id}:${row.warehouse.id}`}
@@ -226,7 +226,7 @@ export default async function InventoryItemPage({ params }: PageProps<"/inventor
         />
       )}
       <TableCard
-        className="mt-5"
+        className="mt-4"
         title="入出庫の予定"
         rows={upcoming}
         rowKey={(row) => row.id}
@@ -255,7 +255,7 @@ export default async function InventoryItemPage({ params }: PageProps<"/inventor
         ]}
       />
       <TableCard
-        className="mt-5"
+        className="mt-4"
         title={`入出庫の履歴(新しい順に${ITEM_MOVEMENT_LIMIT}件まで)`}
         aside={
           <RelatedLink href={`/inventory/movements?q=${encodeURIComponent(item.code)}`} allowed>

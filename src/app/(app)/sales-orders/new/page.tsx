@@ -34,7 +34,7 @@ export default async function NewSalesOrderPage({ searchParams }: PageProps<"/sa
     <>
       <PageHeader
         title="受注の登録"
-        trail={[{ label: "販売管理" }, { label: "受注", href: "/sales-orders" }]}
+        trail={[{ label: "受注", href: "/sales-orders" }]}
       />
       {isExpired && (
         <Notice tone="warning">

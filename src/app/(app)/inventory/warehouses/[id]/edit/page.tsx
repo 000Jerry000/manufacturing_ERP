@@ -16,7 +16,6 @@ export default async function EditWarehousePage({ params }: PageProps<"/inventor
         title="倉庫の編集"
         description={`${warehouse.code} ${warehouse.name}`}
         trail={[
-          { label: "在庫管理" },
           { label: "倉庫", href: "/inventory/warehouses" },
           { label: warehouse.name, href: `/inventory/warehouses/${warehouse.id}` },
         ]}

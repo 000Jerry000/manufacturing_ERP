@@ -13,6 +13,7 @@ import {
 import { createProduct, updateProduct } from "@/features/products/service";
 import { idInput, setActiveInput } from "@/lib/fields";
 import { authorizedAction, authorizedMutation } from "@/server/authorized";
+import { bulk } from "@/server/bulk";
 
 const permission = "products.edit";
 
@@ -43,6 +44,14 @@ export const setProductActiveAction = authorizedAction({
     revalidatePath("/products", "layout");
   },
 });
+
+export const stopProductsAction = authorizedMutation(
+  bulk(permission, (context, { id }) => productLifecycle.setActive(context, id, false)),
+);
+
+export const resumeProductsAction = authorizedMutation(
+  bulk(permission, (context, { id }) => productLifecycle.setActive(context, id, true)),
+);
 
 export const removeProductAction = authorizedAction({
   permission,

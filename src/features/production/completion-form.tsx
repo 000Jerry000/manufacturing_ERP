@@ -5,8 +5,10 @@ import { useRouter } from "next/navigation";
 import { type Control, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { EntityForm } from "@/components/common/form-controls";
+import { FormBody, FormCell, FormHead, FormRow, FormTable } from "@/components/common/form-table";
+import { EmptyRow } from "@/components/common/list-controls";
 import { Quantity } from "@/components/common/quantity";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableHead } from "@/components/ui/table";
 import { completeProductionAction } from "@/features/inspections/actions";
 import { MaterialCells, type MaterialLines, type MovableMaterial } from "@/features/production/material-form";
 import { type CompletionFormValues, completionSchema } from "@/features/production/material-schema";
@@ -35,56 +37,52 @@ export function CompletionForm({ orderId, defaultValues, materials }: Completion
   return (
     <EntityForm
       onSubmit={onSubmit}
-      isSubmitting={formState.isSubmitting}
+      state={formState}
       submitLabel="完成を登録"
       cancelHref={back}
-      className="mt-5 max-w-none"
+      className="mt-4 max-w-none"
     >
       <section className="border-b">
         <h2 className="px-6 pt-6 font-bold">完成で消費する部材</h2>
         <p className="mt-1 mb-4 px-6 text-sm text-muted-foreground">
           まだ出庫していない部材を、完成と同時に在庫から引きます。実際に使った数が必要数と違うときは、数を直してください。出庫が済んだ部材は空欄のままにします。
         </p>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="min-w-36 sm:min-w-56">部材</TableHead>
-              <TableHead className="text-right">必要数</TableHead>
-              <TableHead className="text-right">出庫済</TableHead>
-              <TableHead className="min-w-52">出庫元の倉庫</TableHead>
-              <TableHead className="w-44 min-w-44">完成で消費する数</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
+        <FormTable>
+          <FormHead>
+            <TableHead className="min-w-36 sm:min-w-56">部材</TableHead>
+            <TableHead className="text-right">必要数</TableHead>
+            <TableHead className="text-right">出庫済</TableHead>
+            <TableHead className="min-w-52">出庫元の倉庫</TableHead>
+            <TableHead className="w-44 min-w-44">完成で消費する数</TableHead>
+          </FormHead>
+          <FormBody>
             {materials.length === 0 && (
-              <TableRow className="hover:bg-transparent">
-                <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
-                  使う部材はありません。
-                </TableCell>
-              </TableRow>
+              <EmptyRow colSpan={5}>使う部材はありません。</EmptyRow>
             )}
             {materials.map((material, index) => (
-              <TableRow key={material.id} className="hover:bg-transparent">
-                <TableCell className="pt-3.5 align-top whitespace-normal">
+              <FormRow key={material.id}>
+                <FormCell span="main" className="pt-3.5 whitespace-normal">
                   <span className="mr-2 tabular-nums">{material.code}</span>
                   {material.name}
-                </TableCell>
-                <TableCell className="pt-3.5 text-right align-top">
+                </FormCell>
+                <FormCell label="必要数" className="pt-3.5 text-right">
                   <Quantity value={material.required} unit={material.unit} />
-                </TableCell>
-                <TableCell className="pt-3.5 text-right align-top">
+                </FormCell>
+                <FormCell label="出庫済" className="pt-3.5 text-right">
                   <Quantity value={material.issued} unit={material.unit} />
-                </TableCell>
+                </FormCell>
                 <MaterialCells
                   control={control as unknown as Control<MaterialLines>}
                   index={index}
                   material={material}
                   quantityLabel="消費数"
+                  warehouseHead="出庫元の倉庫"
+                  quantityHead="完成で消費する数"
                 />
-              </TableRow>
+              </FormRow>
             ))}
-          </TableBody>
-        </Table>
+          </FormBody>
+        </FormTable>
       </section>
     </EntityForm>
   );

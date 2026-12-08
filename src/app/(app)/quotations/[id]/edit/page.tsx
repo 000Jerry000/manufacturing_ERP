@@ -19,7 +19,6 @@ export default async function EditQuotationPage({ params }: PageProps<"/quotatio
       <PageHeader
         title="見積の編集"
         trail={[
-          { label: "販売管理" },
           { label: "見積", href: "/quotations" },
           { label: quotation.number, href: `/quotations/${quotation.id}` },
         ]}

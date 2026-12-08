@@ -6,9 +6,9 @@ import type { GanttOrder } from "@/features/production-progress/queries";
 import { formatDate, formatDecimal, toIsoDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-const PLANNED = "border border-[#5f83ad] bg-[#e3ecf6] text-[#1d3f66]";
-const ACTUAL = "bg-[#1c3a66] text-white";
-const ACTUAL_LATE = "bg-[#b3372e] text-white";
+const PLANNED = "border border-chart-1/60 bg-info-surface text-info";
+const ACTUAL = "bg-sidebar-accent text-white";
+const ACTUAL_LATE = "bg-destructive text-white";
 
 /** 予定(上)と実績(下)を並べた日程。予定の日を過ぎた実績は、色を変える */
 export function ProgressGantt({ orders, ...timeline }: TimelineProps & { orders: GanttOrder[] }) {
@@ -58,7 +58,7 @@ export function ProgressGantt({ orders, ...timeline }: TimelineProps & { orders:
                 style={{ gridColumn: 1, gridRow: "1 / span 2" }}
               >
                 <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-                  <Link href={`/production-orders/${order.id}`} className="font-medium text-primary hover:underline">
+                  <Link href={`/production-orders/${order.id}`} className="font-medium text-link hover:underline">
                     {order.number}
                   </Link>
                   <ProductionStatusBadge status={order.status} />

@@ -26,14 +26,15 @@ export default async function ProgressOrdersPage({ searchParams }: PageProps<"/p
 
   return (
     <DataList
-      title="生産進捗"
+      title="製造指示ごとの進み具合"
       description="発行した製造指示の、工程ごとの進み具合を、予定と比べて確認します。"
-      trail={[{ label: "生産管理" }]}
+      trail={[{ label: "生産進捗", href: "/production-progress" }]}
       path="/production-progress/orders"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.id}
+      rowName={(row) => row.number}
       empty="条件に一致する製造指示はありません。製造指示を発行すると、ここに表示されます。"
       filters={[
         { type: "text", name: "q", label: "製造番号・製品・得意先" },
@@ -66,6 +67,15 @@ export default async function ProgressOrdersPage({ searchParams }: PageProps<"/p
           ),
         },
         {
+          label: "状態",
+          value: (row) => (
+            <>
+              <ProductionStatusBadge status={row.status} />
+              <span className="mt-0.5 block text-xs text-muted-foreground">{row.department?.name}</span>
+            </>
+          ),
+        },
+        {
           label: "必要日",
           sortKey: "dueDate",
           value: (row) => (
@@ -93,15 +103,6 @@ export default async function ProgressOrdersPage({ searchParams }: PageProps<"/p
           ),
         },
         { label: "工程(処理した数)", className: "min-w-96 whitespace-normal", value: (row) => <ProcessSteps order={row} /> },
-        {
-          label: "状態",
-          value: (row) => (
-            <>
-              <ProductionStatusBadge status={row.status} />
-              <span className="mt-0.5 block text-xs text-muted-foreground">{row.department?.name}</span>
-            </>
-          ),
-        },
       ]}
     >
       <ProgressNav current="/production-progress/orders" department={params.department} />

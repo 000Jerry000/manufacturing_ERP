@@ -42,7 +42,6 @@ export default async function NewPurchaseReturnPage({ searchParams }: PageProps<
         title="返品の登録"
         description={`入荷 ${receipt.number}(${receipt.supplier.name})`}
         trail={[
-          { label: "購買管理" },
           { label: "入荷", href: "/goods-receipts" },
           { label: receipt.number, href: `/goods-receipts/${receipt.id}` },
         ]}

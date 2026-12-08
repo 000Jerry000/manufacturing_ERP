@@ -13,7 +13,7 @@ type DocumentHistoryProps = {
 export async function DocumentHistory({ targets, showChanges = false }: DocumentHistoryProps) {
   const rows = await listDocumentHistory(targets);
   return (
-    <div className="mt-5">
+    <div className="mt-4">
       <SectionCard title="履歴">
         <ActivityList
           activities={rows.map(({ changes, ...row }) => ({

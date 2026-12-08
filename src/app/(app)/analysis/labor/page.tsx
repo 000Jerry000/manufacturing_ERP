@@ -75,7 +75,7 @@ export default async function LaborAnalysisPage({ searchParams }: PageProps<"/an
           },
         ]}
       />
-      <div className="mb-5 grid gap-5 xl:grid-cols-2">
+      <div className="mb-4 grid gap-4 xl:grid-cols-2">
         <SectionCard title="月別の作業時間" description="所定の勤務時間の内と外">
           <ColumnChart
             title="月別の作業時間"
@@ -129,7 +129,7 @@ export default async function LaborAnalysisPage({ searchParams }: PageProps<"/an
           />
         </SectionCard>
       </div>
-      <div className="grid gap-5">
+      <div className="grid gap-4">
         <ReportTable table="labor-by-month" rows={months} context={context} />
         <ReportTable table="labor-by-department" rows={departments} context={context} />
         <ReportTable table="labor-by-employee" rows={employees} context={context} />

@@ -7,11 +7,13 @@ import { useState } from "react";
 import { type Control, useController, useFieldArray, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { EntityForm, FormSection, TextField } from "@/components/common/form-controls";
+import { FormBody, FormCell, FormHead, FormRow, FormTable } from "@/components/common/form-table";
 import { CellError } from "@/components/common/lines-editor";
+import { EmptyRow } from "@/components/common/list-controls";
 import { LookupSelect } from "@/components/common/lookup-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableHead } from "@/components/ui/table";
 import { lookupComponentsAction } from "@/features/lookup/actions";
 import type { ItemLookupOption } from "@/features/lookup/types";
 import { updateBomAction } from "@/features/products/actions";
@@ -49,7 +51,7 @@ export function BomForm({ product, isFirst, today, defaultValues, components }: 
   return (
     <EntityForm
       onSubmit={onSubmit}
-      isSubmitting={form.formState.isSubmitting}
+      state={form.formState}
       submitLabel="構成を保存"
       cancelHref={`/boms/${product.id}`}
       className="max-w-6xl"
@@ -74,26 +76,20 @@ export function BomForm({ product, isFirst, today, defaultValues, components }: 
         />
         <TextField control={form.control} name="notes" label="変更の理由" hint="設計変更の番号や、変えた理由" />
       </FormSection>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead className="w-12 min-w-12 text-right">行</TableHead>
-            <TableHead className="min-w-80">部材</TableHead>
-            <TableHead className="w-44 min-w-44">数量(製品1{product.unit}あたり)</TableHead>
-            <TableHead className="w-28 min-w-28">ロス率</TableHead>
-            <TableHead className="min-w-40">備考</TableHead>
-            <TableHead className="w-32 min-w-32">
-              <span className="sr-only">行の操作</span>
-            </TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
+      <FormTable>
+        <FormHead>
+          <TableHead className="w-12 min-w-12 text-right">行</TableHead>
+          <TableHead className="min-w-80">部材</TableHead>
+          <TableHead className="w-44 min-w-44">数量(製品1{product.unit}あたり)</TableHead>
+          <TableHead className="w-28 min-w-28">ロス率</TableHead>
+          <TableHead className="min-w-40">備考</TableHead>
+          <TableHead className="w-32 min-w-32">
+            <span className="sr-only">行の操作</span>
+          </TableHead>
+        </FormHead>
+        <FormBody>
           {fields.length === 0 && (
-            <TableRow className="hover:bg-transparent">
-              <TableCell colSpan={6} className="py-10 text-center text-muted-foreground">
-                部材が登録されていません。「部材を追加」から登録してください。
-              </TableCell>
-            </TableRow>
+            <EmptyRow colSpan={6}>部材が登録されていません。「部材を追加」から登録してください。</EmptyRow>
           )}
           {fields.map((field, index) => (
             <BomLineFields
@@ -107,8 +103,8 @@ export function BomForm({ product, isFirst, today, defaultValues, components }: 
               onRemove={() => remove(index)}
             />
           ))}
-        </TableBody>
-      </Table>
+        </FormBody>
+      </FormTable>
       <div className="border-y p-4">
         <Button
           type="button"
@@ -150,9 +146,12 @@ function BomLineFields({
   const [selected, setSelected] = useState(initialComponent);
 
   return (
-    <TableRow className="align-top hover:bg-transparent">
-      <TableCell className="pt-4 text-right align-top tabular-nums">{row}</TableCell>
-      <TableCell className="align-top">
+    <FormRow>
+      <FormCell span="main" className="pt-3.5 text-right tabular-nums">
+        {row}
+        <span className="hidden @max-[52rem]:inline">行目</span>
+      </FormCell>
+      <FormCell label="部材" span="wide">
         <LookupSelect
           aria-label={`${row}行目の部材`}
           aria-invalid={component.fieldState.invalid || undefined}
@@ -164,8 +163,8 @@ function BomLineFields({
           }}
         />
         <CellError message={component.fieldState.error?.message} />
-      </TableCell>
-      <TableCell className="align-top">
+      </FormCell>
+      <FormCell label="数量">
         <div className="flex items-center gap-2">
           <Input
             aria-label={`${row}行目の数量`}
@@ -177,8 +176,8 @@ function BomLineFields({
           <span className="w-8 shrink-0 text-muted-foreground">{selected?.unit}</span>
         </div>
         <CellError message={quantity.fieldState.error?.message} />
-      </TableCell>
-      <TableCell className="align-top">
+      </FormCell>
+      <FormCell label="ロス率">
         <div className="flex items-center gap-2">
           <Input
             aria-label={`${row}行目のロス率`}
@@ -190,12 +189,12 @@ function BomLineFields({
           <span className="text-muted-foreground">%</span>
         </div>
         <CellError message={lossRate.fieldState.error?.message} />
-      </TableCell>
-      <TableCell className="align-top">
+      </FormCell>
+      <FormCell label="備考" span="wide">
         <Input aria-label={`${row}行目の備考`} {...notes.field} />
         <CellError message={notes.fieldState.error?.message} />
-      </TableCell>
-      <TableCell className="align-top">
+      </FormCell>
+      <FormCell span="corner">
         <div className="flex justify-end">
           <Button
             type="button"
@@ -221,7 +220,7 @@ function BomLineFields({
             <Trash2 />
           </Button>
         </div>
-      </TableCell>
-    </TableRow>
+      </FormCell>
+    </FormRow>
   );
 }

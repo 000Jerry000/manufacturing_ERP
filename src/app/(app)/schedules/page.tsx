@@ -36,7 +36,6 @@ export default async function SchedulesPage({ searchParams }: PageProps<"/schedu
       <PageHeader
         title="勤務予定"
         description="社員ごとの出勤日と勤務時間です。遅刻・早退・時間外と、休暇の日数は、この予定で計算します。"
-        trail={[{ label: "人事・勤怠" }]}
         actions={
           <>
             <MonthNav path="/schedules" month={params.month} params={params} />

@@ -20,7 +20,6 @@ export default async function EditPurchaseRequestPage({ params }: PageProps<"/pu
       <PageHeader
         title="購買依頼の編集"
         trail={[
-          { label: "購買管理" },
           { label: "購買依頼", href: "/purchase-requests" },
           { label: request.number, href: `/purchase-requests/${request.id}` },
         ]}

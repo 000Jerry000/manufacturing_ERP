@@ -11,7 +11,7 @@ export default async function NewProcessPage() {
     <>
       <PageHeader
         title="工程の登録"
-        trail={[{ label: "マスタ管理" }, { label: "工程マスタ", href: "/process-master" }]}
+        trail={[{ label: "工程マスタ", href: "/process-master" }]}
       />
       <ProcessForm
         supplier={null}

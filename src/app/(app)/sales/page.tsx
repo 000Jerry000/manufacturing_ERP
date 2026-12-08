@@ -24,12 +24,12 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
     <DataList
       title="売上"
       description="出荷または検収によって計上した売上です。返品と値引、取消はマイナスの記録として残ります。"
-      trail={[{ label: "販売管理" }]}
       path="/sales"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.id}
+      rowName={(row) => row.number}
       empty="条件に一致する売上はありません。検索条件を変えてお試しください。"
       filters={[
         { type: "text", name: "q", label: "売上番号・受注番号・出荷番号・得意先・品名" },
@@ -44,6 +44,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
           sortKey: "number",
           value: (row) => <PrimaryLink href={`/sales/${row.id}`}>{row.number}</PrimaryLink>,
         },
+        { label: "状態", value: (row) => <SaleStatusBadge sale={row} /> },
         { label: "計上日", sortKey: "salesDate", value: (row) => formatDate(row.salesDate) },
         { label: "種類", value: saleTypeLabel },
         { label: "得意先", value: (row) => row.customer.name },
@@ -66,16 +67,17 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
           align: "right",
           value: (row) => <GrossMargin amount={row.amount} cost={row.cost} />,
         },
-        { label: "状態", value: (row) => <SaleStatusBadge sale={row} /> },
       ]}
+      summary={
+        <ListTotals
+          items={[
+            ["売上(税抜)", formatYen(amount)],
+            showCost && ["粗利", <GrossMargin key="margin" amount={amount} cost={cost} />],
+          ]}
+        />
+      }
     >
       <SalesNav current="/sales" />
-      <ListTotals
-        items={[
-          ["売上(税抜)", formatYen(amount)],
-          showCost && ["粗利", <GrossMargin key="margin" amount={amount} cost={cost} />],
-        ]}
-      />
     </DataList>
   );
 }

@@ -1,17 +1,13 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Loader2 } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
-import { LookupField } from "@/components/common/form-controls";
-import { FormField, RequiredMark, fieldAria } from "@/components/common/form-field";
-import { Button } from "@/components/ui/button";
+import { EntityForm, FormSection, LookupField, TextField } from "@/components/common/form-controls";
+import { RequiredMark } from "@/components/common/form-field";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import { lookupEmployeesAction } from "@/features/lookup/actions";
 import type { LookupOption } from "@/features/lookup/types";
 import { createUserAction, updateUserAction } from "@/features/users/actions";
@@ -34,7 +30,7 @@ export function UserForm({ userId, defaultValues, employee, roles }: UserFormPro
     resolver: zodResolver(userInputSchema, undefined, { raw: true }),
     defaultValues,
   });
-  const { errors, isSubmitting } = form.formState;
+  const { errors } = form.formState;
 
   const onSubmit = form.handleSubmit(async (values) => {
     if (userId) {
@@ -53,36 +49,16 @@ export function UserForm({ userId, defaultValues, employee, roles }: UserFormPro
 
   return (
     <>
-      <form onSubmit={onSubmit} noValidate className="max-w-3xl rounded-lg border bg-card">
-        <div className="grid gap-5 p-6 sm:grid-cols-2">
-          <FormField id="name" label="氏名" required error={errors.name?.message}>
-            <Input
-              placeholder="例: 山田 太郎"
-              {...fieldAria("name", errors.name?.message)}
-              {...form.register("name")}
-            />
-          </FormField>
-          <FormField id="nameKana" label="フリガナ" required error={errors.nameKana?.message}>
-            <Input
-              placeholder="例: ヤマダ タロウ"
-              {...fieldAria("nameKana", errors.nameKana?.message)}
-              {...form.register("nameKana")}
-            />
-          </FormField>
-          <FormField
-            id="email"
-            label="ログインID(メールアドレス)"
-            required
-            error={errors.email?.message}
-          >
-            <Input
-              type="email"
-              autoComplete="off"
-              {...fieldAria("email", errors.email?.message)}
-              {...form.register("email")}
-            />
-          </FormField>
-
+      <EntityForm
+        onSubmit={onSubmit}
+        state={form.formState}
+        submitLabel={userId ? "変更を保存" : "登録する"}
+        cancelHref={userId ? `/users/${userId}` : "/users"}
+      >
+        <FormSection title="利用者">
+          <TextField control={form.control} name="name" label="氏名" required placeholder="例: 山田 太郎" />
+          <TextField control={form.control} name="nameKana" label="フリガナ" required placeholder="例: ヤマダ タロウ" />
+          <TextField control={form.control} name="email" label="ログインID(メールアドレス)" required type="email" />
           <LookupField
             control={form.control}
             name="employeeId"
@@ -139,17 +115,8 @@ export function UserForm({ userId, defaultValues, employee, roles }: UserFormPro
               </fieldset>
             )}
           />
-        </div>
-        <div className="flex justify-end gap-2 border-t bg-muted/40 px-6 py-3">
-          <Button variant="outline" asChild>
-            <Link href={userId ? `/users/${userId}` : "/users"}>キャンセル</Link>
-          </Button>
-          <Button type="submit" disabled={isSubmitting}>
-            {isSubmitting && <Loader2 className="animate-spin" />}
-            {userId ? "変更を保存" : "登録する"}
-          </Button>
-        </div>
-      </form>
+        </FormSection>
+      </EntityForm>
       <TemporaryPasswordDialog
         password={issued?.password ?? null}
         title="利用者を登録しました"

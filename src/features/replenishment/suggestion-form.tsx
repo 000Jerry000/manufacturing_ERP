@@ -4,13 +4,14 @@ import { ClipboardList, Loader2, ShoppingCart } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
+import { FormBody, FormCell, FormHead, FormRow, FormTable } from "@/components/common/form-table";
 import { EmptyRow, SortableHead } from "@/components/common/list-controls";
 import { Quantity } from "@/components/common/quantity";
 import { StatusBadge } from "@/components/common/status-badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableHead } from "@/components/ui/table";
 import { orderShortagesAction } from "@/features/purchase-orders/actions";
 import { requestReorderAction } from "@/features/purchase-requests/actions";
 import { URGENCY, type Urgency } from "@/features/replenishment/calc";
@@ -125,7 +126,7 @@ export function SuggestionForm({ title, rows, empty, canRequest, canOrder, sorti
     );
 
   return (
-    <section className={cn("overflow-hidden rounded-lg border bg-card", className)}>
+    <section className={cn("overflow-hidden rounded-lg border bg-card shadow-panel", className)}>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
         <h2 className="font-bold">
           {title}({rows.length}件)
@@ -160,67 +161,65 @@ export function SuggestionForm({ title, rows, empty, canRequest, canOrder, sorti
           </div>
         )}
       </div>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            {canSelect && (
-              <TableHead className="w-10 min-w-10">
-                <Checkbox
-                  aria-label="すべての材料を選択"
-                  checked={targets.length > 0 && targets.length === selectable.length}
-                  onCheckedChange={(checked) =>
-                    setSelected(new Set(checked === true ? selectable.map((row) => row.itemId) : []))
-                  }
-                />
-              </TableHead>
-            )}
-            {head("材料と標準仕入先", "code")}
-            <TableHead className="text-right">手持ち・引当</TableHead>
-            <TableHead className="text-right">入荷・計画の予定</TableHead>
-            <TableHead className="text-right">見込み・発注点</TableHead>
-            {head("発注の期限", "orderBy")}
-            <TableHead className={cn("text-right", canSelect && "w-32 min-w-32")}>手配する数</TableHead>
-            {showPrice && head("見込みの金額", "amount", "right")}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
+      <FormTable>
+        <FormHead>
+          {canSelect && (
+            <TableHead className="w-10 min-w-10">
+              <Checkbox
+                aria-label="すべての材料を選択"
+                checked={targets.length > 0 && targets.length === selectable.length}
+                onCheckedChange={(checked) =>
+                  setSelected(new Set(checked === true ? selectable.map((row) => row.itemId) : []))
+                }
+              />
+            </TableHead>
+          )}
+          {head("材料と標準仕入先", "code")}
+          <TableHead className="text-right">手持ち・引当</TableHead>
+          <TableHead className="text-right">入荷・計画の予定</TableHead>
+          <TableHead className="text-right">見込み・発注点</TableHead>
+          {head("発注の期限", "orderBy")}
+          <TableHead className={cn("text-right", canSelect && "w-32 min-w-32")}>手配する数</TableHead>
+          {showPrice && head("見込みの金額", "amount", "right")}
+        </FormHead>
+        <FormBody>
           {rows.length === 0 && <EmptyRow colSpan={8}>{empty}</EmptyRow>}
           {rows.map((row) => {
             const { label, tone } = URGENCY[row.urgency];
             const amount = amountOf(row);
             return (
-              <TableRow key={row.itemId}>
+              <FormRow key={row.itemId}>
                 {canSelect && (
-                  <TableCell>
+                  <FormCell span="corner">
                     <Checkbox
                       aria-label={`${row.code} ${row.name}を選択`}
                       checked={targets.includes(row)}
                       disabled={!selectable.includes(row)}
                       onCheckedChange={() => toggle(row.itemId)}
                     />
-                  </TableCell>
+                  </FormCell>
                 )}
-                <TableCell>
+                <FormCell span="main">
                   <span className="mr-2 tabular-nums">{row.code}</span>
                   {row.name}
                   <p className="text-xs text-muted-foreground">
                     {row.supplier ?? <span className="text-destructive">標準仕入先が未登録</span>}(調達 {row.leadTimeDays}
                     日)
                   </p>
-                </TableCell>
-                <TableCell className="text-right">
+                </FormCell>
+                <FormCell label="手持ち・引当" className="text-right">
                   <Quantity value={row.onHand} unit={row.unit} />
                   <p className="text-xs text-muted-foreground">
                     引当 <Quantity value={row.allocated} unit={row.unit} />
                   </p>
-                </TableCell>
-                <TableCell className="text-right">
+                </FormCell>
+                <FormCell label="入荷・計画の予定" className="text-right">
                   <Quantity value={row.incoming} unit={row.unit} />
                   <p className="text-xs text-muted-foreground">
                     計画で使う <Quantity value={row.planned} unit={row.unit} />
                   </p>
-                </TableCell>
-                <TableCell className="text-right">
+                </FormCell>
+                <FormCell label="見込み・発注点" className="text-right">
                   <Quantity value={row.projected} unit={row.unit} className="font-bold" />
                   <p className="text-xs text-muted-foreground">
                     発注点 <Quantity value={row.reorderPoint} unit={row.unit} />
@@ -228,8 +227,8 @@ export function SuggestionForm({ title, rows, empty, canRequest, canOrder, sorti
                   <p className="text-xs text-muted-foreground">
                     安全在庫 <Quantity value={row.safetyStock} unit={row.unit} />
                   </p>
-                </TableCell>
-                <TableCell>
+                </FormCell>
+                <FormCell label="発注の期限">
                   <span className="inline-flex items-center gap-2">
                     {row.orderBy}
                     <StatusBadge tone={tone}>{label}</StatusBadge>
@@ -238,8 +237,8 @@ export function SuggestionForm({ title, rows, empty, canRequest, canOrder, sorti
                   {row.urgency === "LATE" && (
                     <p className="text-xs text-muted-foreground">いま発注すると{row.arrival}に入荷</p>
                   )}
-                </TableCell>
-                <TableCell className="text-right">
+                </FormCell>
+                <FormCell label="手配する数" className="text-right">
                   {canSelect ? (
                     <div className="flex items-center gap-1.5">
                       <Input
@@ -255,15 +254,17 @@ export function SuggestionForm({ title, rows, empty, canRequest, canOrder, sorti
                   ) : (
                     <Quantity value={row.quantity} unit={row.unit} className="font-bold" />
                   )}
-                </TableCell>
+                </FormCell>
                 {showPrice && (
-                  <TableCell className="text-right tabular-nums">{amount ? formatYen(amount) : "–"}</TableCell>
+                  <FormCell label="見込みの金額" className="text-right tabular-nums">
+                    {amount ? formatYen(amount) : "–"}
+                  </FormCell>
                 )}
-              </TableRow>
+              </FormRow>
             );
           })}
-        </TableBody>
-      </Table>
+        </FormBody>
+      </FormTable>
     </section>
   );
 }

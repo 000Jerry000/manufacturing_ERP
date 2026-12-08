@@ -1,12 +1,10 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Loader2 } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
-import { FormField, fieldAria } from "@/components/common/form-field";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { FormSection, NumberField, SaveBar } from "@/components/common/form-controls";
+import { Panel } from "@/components/common/panel";
 import { updateSystemSettingAction } from "@/features/settings/actions";
 import { SYSTEM_SETTING_LABELS, type SystemSettingInput, systemSettingSchema } from "@/features/settings/system-schema";
 import { applyActionErrors } from "@/lib/form-errors";
@@ -46,35 +44,26 @@ export function SystemSettingForm({ setting, canEdit }: { setting: SystemSetting
   });
 
   return (
-    <form onSubmit={onSubmit} noValidate className="max-w-4xl rounded-lg border bg-card">
-      {SECTIONS.map(({ title, fields }) => (
-        <section key={title} className="border-b p-6">
-          <h2 className="mb-4 font-bold">{title}</h2>
-          <div className="grid gap-5 sm:grid-cols-2">
-            {fields.map(({ name, hint }) => (
-              <FormField key={name} id={name} label={SYSTEM_SETTING_LABELS[name]} required hint={hint} error={errors[name]?.message}>
-                <Input
-                  type="number"
-                  min={1}
-                  {...fieldAria(name, errors[name]?.message, hint)}
-                  {...form.register(name, { valueAsNumber: true })}
+    <form onSubmit={onSubmit} noValidate className="max-w-4xl">
+      <Panel>
+        <div>
+          {SECTIONS.map(({ title, fields }) => (
+            <FormSection key={title} title={title}>
+              {fields.map(({ name, hint }) => (
+                <NumberField
+                  key={name}
+                  control={form.control}
+                  name={name}
+                  label={SYSTEM_SETTING_LABELS[name]}
+                  required
+                  hint={hint}
                 />
-              </FormField>
-            ))}
-          </div>
-        </section>
-      ))}
-      {canEdit && (
-        <div className="flex justify-end gap-2 bg-muted/40 px-6 py-3">
-          <Button type="button" variant="outline" disabled={!isDirty || isSubmitting} onClick={() => form.reset()}>
-            元に戻す
-          </Button>
-          <Button type="submit" disabled={!isDirty || isSubmitting}>
-            {isSubmitting && <Loader2 className="animate-spin" />}
-            変更を保存
-          </Button>
+              ))}
+            </FormSection>
+          ))}
         </div>
-      )}
+        {canEdit && <SaveBar isDirty={isDirty} isPending={isSubmitting} errors={errors} onReset={() => form.reset()} />}
+      </Panel>
     </form>
   );
 }

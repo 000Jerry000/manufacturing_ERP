@@ -45,7 +45,7 @@ export default async function WorkPatternsPage() {
       <PageHeader
         title="勤務パターン"
         description="早番や遅番など、勤務時間の型です。社員のいつもの勤務と、日ごとの予定で選びます。"
-        trail={[{ label: "人事・勤怠" }, { label: "勤務予定", href: "/schedules" }]}
+        trail={[{ label: "勤務予定", href: "/schedules" }]}
         actions={
           <>
             <ExportButtons path="/schedules/patterns/export" params={{}} />
@@ -84,7 +84,7 @@ export default async function WorkPatternsPage() {
           },
           canEdit && {
             label: "操作",
-            align: "right",
+            align: "action",
             value: (row) => (
               <span className="inline-flex gap-1.5">
                 {row._count.employees === 0 && (

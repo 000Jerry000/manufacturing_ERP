@@ -55,7 +55,7 @@ export default async function NewProductionPlanPage({ searchParams }: PageProps<
             ? `受注 ${line.salesOrder.number}(${line.salesOrder.customer.name}、納期 ${toIsoDate(line.dueDate).replaceAll("-", "/")})のための生産です。受注数 ${formatDecimal(line.quantity)}${line.unit}のうち、${formatDecimal(line.unplanned)}${line.unit}が未手配です。分けて作るときは、数量を減らして登録してください。`
             : "在庫の補充や、半製品の生産を計画します。"
         }
-        trail={[{ label: "生産管理" }, { label: "生産計画", href: "/production-plans" }]}
+        trail={[{ label: "生産計画", href: "/production-plans" }]}
       />
       <PlanForm
         defaultValues={defaultValues}

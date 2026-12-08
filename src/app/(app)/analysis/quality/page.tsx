@@ -69,7 +69,7 @@ export default async function QualityAnalysisPage({ searchParams }: PageProps<"/
           },
         ]}
       />
-      <div className="mb-5 grid gap-5 xl:grid-cols-2">
+      <div className="mb-4 grid gap-4 xl:grid-cols-2">
         <SectionCard title="検査での不良率の推移" description="不合格数 ÷ 検査数">
           <LevelChart
             title="検査での不良率の推移"
@@ -130,7 +130,7 @@ export default async function QualityAnalysisPage({ searchParams }: PageProps<"/
           />
         </SectionCard>
       </div>
-      <div className="grid gap-5">
+      <div className="grid gap-4">
         <ReportTable table="quality-by-month" rows={months} context={context} />
         <ReportTable table="quality-by-type" rows={types} context={context} />
         <ReportTable table="quality-by-category" rows={categories} context={context} />

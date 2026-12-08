@@ -17,7 +17,6 @@ export default async function DefectCategoriesPage() {
     <CategoryPage
       title="不良の分類"
       description="作業実績、検査、不適合で選ぶ不良の種類です。品質の分析では、この分類ごとに集計します。"
-      trail={[{ label: "品質管理" }]}
       path="/defect-categories"
       rows={await listDefectCategories()}
       usages={[

@@ -58,7 +58,7 @@ export function PurchaseOrderForm({ editing, defaultValues, supplier, items }: P
     <FormProvider {...form}>
       <EntityForm
         onSubmit={onSubmit}
-        isSubmitting={form.formState.isSubmitting}
+        state={form.formState}
         submitLabel={editing ? "変更を保存" : "登録する"}
         cancelHref={editing ? `/purchase-orders/${editing.id}` : "/purchase-orders"}
         className="max-w-7xl"

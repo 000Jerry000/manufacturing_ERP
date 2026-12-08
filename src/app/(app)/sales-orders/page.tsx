@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
+import { bulkApproval } from "@/components/common/bulk-actions";
 import { DataList, PrimaryLink } from "@/components/common/data-list";
 import { StatusBadge } from "@/components/common/status-badge";
 import { canViewSalesPrice } from "@/features/items/access";
+import { approveSalesOrdersAction } from "@/features/sales-orders/actions";
 import { backlogAmountOf, producedPercent, shipmentProgress } from "@/features/sales-orders/progress";
 import { listSalesOrders } from "@/features/sales-orders/queries";
 import { SalesOrderStatusBadge } from "@/features/sales-orders/sales-order-status";
@@ -14,7 +16,8 @@ import { requirePermission } from "@/server/auth/session";
 export const metadata: Metadata = { title: "受注" };
 
 export default async function SalesOrdersPage({ searchParams }: PageProps<"/sales-orders">) {
-  const { permissions } = await requirePermission("salesOrders.view");
+  const user = await requirePermission("salesOrders.view");
+  const { permissions } = user;
   const showPrice = canViewSalesPrice(permissions);
   const params = salesOrderListSchema.parse(await searchParams);
   const { total, rows } = await listSalesOrders(params);
@@ -24,12 +27,18 @@ export default async function SalesOrdersPage({ searchParams }: PageProps<"/sale
     <DataList
       title="受注"
       description="得意先からの注文を登録し、納期、生産と出荷の進み具合、受注残を確認します。"
-      trail={[{ label: "販売管理" }]}
       path="/sales-orders"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.id}
+      rowName={(row) => `${row.number} ${row.customer.name}`}
+      bulkActions={[
+        bulkApproval(user, "salesOrders.approve", {
+          action: approveSalesOrdersAction,
+          description: "受注を確定し、生産と出荷の手配を始められるようにします。申請した人に通知します。",
+        }),
+      ]}
       create={permissions.has("salesOrders.edit") && { href: "/sales-orders/new", label: "受注を登録" }}
       empty="条件に一致する受注はありません。検索条件を変えてお試しください。"
       filters={[
@@ -49,6 +58,7 @@ export default async function SalesOrdersPage({ searchParams }: PageProps<"/sale
           sortKey: "number",
           value: (row) => <PrimaryLink href={`/sales-orders/${row.id}`}>{row.number}</PrimaryLink>,
         },
+        { label: "状態", value: (row) => <SalesOrderStatusBadge status={row.status} /> },
         { label: "受注日", sortKey: "orderDate", value: (row) => formatDate(row.orderDate) },
         { label: "得意先", value: (row) => row.customer.name, className: "max-w-40 truncate" },
         { label: "件名", value: (row) => row.subject, className: "max-w-40 truncate" },
@@ -88,7 +98,6 @@ export default async function SalesOrdersPage({ searchParams }: PageProps<"/sale
         },
         { label: "出荷", align: "right", value: (row) => `${progressPercent(shipmentProgress(row.lines))}%` },
         { label: "営業担当", value: (row) => row.salesRep?.name ?? "–" },
-        { label: "状態", value: (row) => <SalesOrderStatusBadge status={row.status} /> },
       ]}
     />
   );

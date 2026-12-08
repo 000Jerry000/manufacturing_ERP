@@ -71,7 +71,7 @@ export default async function InventoryReportPage({ searchParams }: PageProps<"/
           },
         ]}
       />
-      <div className="mb-5 grid items-start gap-5 xl:grid-cols-2">
+      <div className="mb-4 grid items-start gap-4 xl:grid-cols-2">
         <SectionCard title="在庫金額の推移" description="各月末の金額。今月は現在の金額">
           <TrendChart
             title="在庫金額の推移"
@@ -96,7 +96,7 @@ export default async function InventoryReportPage({ searchParams }: PageProps<"/
           />
         </SectionCard>
       </div>
-      <div className="grid gap-5">
+      <div className="grid gap-4">
         <ReportTable table="stock-turnover" rows={turnover} context={context} />
         <ReportTable table="material-usage-by-month" rows={usage} context={context} />
         <ReportTable table="material-usage-by-item" rows={materials} context={context} />

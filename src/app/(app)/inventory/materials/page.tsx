@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { DataList, PrimaryLink } from "@/components/common/data-list";
+import { ListTotals } from "@/components/common/list-totals";
 import { Quantity } from "@/components/common/quantity";
 import { categoryFilterOptions, listMaterialCategories } from "@/features/categories/queries";
 import { InventoryNav } from "@/features/inventory/inventory-nav";
@@ -30,12 +31,13 @@ export default async function MaterialStockPage({ searchParams }: PageProps<"/in
     <DataList
       title="材料の在庫"
       description="材料ごとに、置き場と、引当や発注点を反映した在庫の状況を確認します。"
-      trail={[{ label: "在庫管理" }, { label: "在庫照会", href: "/inventory" }]}
+      trail={[{ label: "在庫照会", href: "/inventory" }]}
       path="/inventory/materials"
       params={params}
       total={rows.length}
       rows={rows.slice(start, start + params.size)}
       rowKey={(row) => row.position.itemId}
+      rowName={(row) => `${row.position.code} ${row.position.name}`}
       empty="条件に一致する材料はありません。検索条件を変えてお試しください。"
       filters={[
         { type: "text", name: "q", label: "材料コード・材料名・材質・棚番" },
@@ -57,6 +59,7 @@ export default async function MaterialStockPage({ searchParams }: PageProps<"/in
             </>
           ),
         },
+        { label: "状況", value: ({ position }) => <StockStatus position={position} /> },
         {
           label: "倉庫・棚番",
           value: ({ places, position }) =>
@@ -101,19 +104,12 @@ export default async function MaterialStockPage({ searchParams }: PageProps<"/in
           align: "right",
           value: (row) => formatYen(row.value!),
         },
-        { label: "状況", value: ({ position }) => <StockStatus position={position} /> },
       ]}
+      summary={
+        showCost && <ListTotals items={[["在庫金額(移動平均)", formatYen(sum(rows.map((row) => row.value!)))]]} />
+      }
     >
       <InventoryNav current="/inventory/materials" />
-      {showCost && (
-        <p className="mb-3 text-sm text-muted-foreground">
-          表示条件に一致する材料の金額:{" "}
-          <span className="font-bold text-foreground tabular-nums">
-            {formatYen(sum(rows.map((row) => row.value!)))}
-          </span>
-          (移動平均法による評価)
-        </p>
-      )}
     </DataList>
   );
 }

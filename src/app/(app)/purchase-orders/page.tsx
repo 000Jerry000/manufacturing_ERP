@@ -1,10 +1,12 @@
 import { PackageSearch } from "lucide-react";
+import { bulkApproval } from "@/components/common/bulk-actions";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { DataList, PrimaryLink } from "@/components/common/data-list";
 import { StatusBadge } from "@/components/common/status-badge";
 import { Button } from "@/components/ui/button";
 import { canViewMaterialCost, withPriceSort } from "@/features/items/access";
+import { approvePurchaseOrdersAction } from "@/features/purchase-orders/actions";
 import { PurchaseNav } from "@/features/purchase-orders/purchase-nav";
 import { PurchaseOrderStatusBadge } from "@/features/purchase-orders/purchase-order-status";
 import { listPurchaseOrders, receiptProgress } from "@/features/purchase-orders/queries";
@@ -23,7 +25,8 @@ import { requirePermission } from "@/server/auth/session";
 export const metadata: Metadata = { title: "発注" };
 
 export default async function PurchaseOrdersPage({ searchParams }: PageProps<"/purchase-orders">) {
-  const { permissions } = await requirePermission("purchaseOrders.view");
+  const user = await requirePermission("purchaseOrders.view");
+  const { permissions } = user;
   const showPrice = canViewMaterialCost(permissions);
   const params = withPriceSort(purchaseOrderListSchema.parse(await searchParams), showPrice, "number");
   const [{ total, rows }, suppliers] = await Promise.all([listPurchaseOrders(params), listSupplierOptions()]);
@@ -34,12 +37,18 @@ export default async function PurchaseOrdersPage({ searchParams }: PageProps<"/p
     <DataList
       title="発注"
       description="仕入先への発注を登録し、承認と入荷の進み具合を確認します。"
-      trail={[{ label: "購買管理" }]}
       path="/purchase-orders"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.id}
+      rowName={(row) => `${row.number} ${row.supplier.name}`}
+      bulkActions={[
+        bulkApproval(user, "purchaseOrders.approve", {
+          action: approvePurchaseOrdersAction,
+          description: "承認すると発注済になり、注文書を出力できるようになります。申請した人に通知します。",
+        }),
+      ]}
       create={canEdit && { href: "/purchase-orders/new", label: "発注を登録" }}
       actions={
         canEdit &&
@@ -75,6 +84,7 @@ export default async function PurchaseOrdersPage({ searchParams }: PageProps<"/p
           sortKey: "number",
           value: (row) => <PrimaryLink href={`/purchase-orders/${row.id}`}>{row.number}</PrimaryLink>,
         },
+        { label: "状態", value: (row) => <PurchaseOrderStatusBadge order={row} /> },
         { label: "発注日", sortKey: "orderDate", value: (row) => formatDate(row.orderDate) },
         { label: "区分", value: (row) => PURCHASE_ORDER_TYPE_LABELS[row.type] },
         { label: "仕入先", value: (row) => row.supplier.name },
@@ -102,7 +112,6 @@ export default async function PurchaseOrdersPage({ searchParams }: PageProps<"/p
         },
         { label: "入荷", align: "right", value: (row) => `${progressPercent(receiptProgress(row.lines))}%` },
         { label: "作成者", value: (row) => row.createdBy?.name ?? "–" },
-        { label: "状態", value: (row) => <PurchaseOrderStatusBadge order={row} /> },
       ]}
     >
       <PurchaseNav current="/purchase-orders" />

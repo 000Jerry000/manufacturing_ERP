@@ -35,7 +35,7 @@ export default async function ProductDetailPage({ params }: PageProps<"/products
           product.drawingNumber &&
           `図番 ${product.drawingNumber}${product.revision && `(改訂${product.revision})`}`
         }
-        trail={[{ label: "マスタ管理" }, { label: "製品", href: "/products" }]}
+        trail={[{ label: "製品", href: "/products" }]}
         actions={
           permissions.has("products.edit") && (
             <MasterActions
@@ -51,8 +51,8 @@ export default async function ProductDetailPage({ params }: PageProps<"/products
           )
         }
       />
-      <div className="space-y-5">
-        <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="space-y-4">
+        <div className="grid items-start gap-4 xl:grid-cols-2">
           <DetailCard
             title="基本情報"
             aside={<ActiveBadge isActive={item.isActive} activeLabel="使用中" inactiveLabel="使用停止" />}
@@ -75,7 +75,7 @@ export default async function ProductDetailPage({ params }: PageProps<"/products
               ["最終更新", formatDateTime(item.updatedAt)],
             ]}
           />
-          <div className="space-y-5">
+          <div className="space-y-4">
             <DetailCard
               title={showCost || showPrice ? "価格・製造" : "製造・在庫"}
               items={[

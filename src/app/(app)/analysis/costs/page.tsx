@@ -52,7 +52,7 @@ export default async function CostAnalysisPage({ searchParams }: PageProps<"/ana
           { label: "粗利率", value: percentText(percentOf(profit, sales)), note: "粗利 ÷ 販売金額" },
         ]}
       />
-      <div className="mb-5 grid gap-5 xl:grid-cols-2">
+      <div className="mb-4 grid gap-4 xl:grid-cols-2">
         <SectionCard title="見込みと実際の原価" description="完成した月ごとの合計">
           <ColumnChart
             title="見込みと実際の原価"
@@ -91,7 +91,7 @@ export default async function CostAnalysisPage({ searchParams }: PageProps<"/ana
           />
         </SectionCard>
       </div>
-      <div className="grid gap-5">
+      <div className="grid gap-4">
         <ReportTable table="costs-by-month" rows={months} context={context} />
         <ReportTable table="costs-by-element" rows={elements} context={context} />
         <ReportTable table="costs-by-product" rows={products} context={context} />

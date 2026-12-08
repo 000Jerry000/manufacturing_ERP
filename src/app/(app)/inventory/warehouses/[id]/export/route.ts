@@ -14,5 +14,6 @@ export const GET = authorizedRoute("inventory.view", async (context, request, pa
     title: `${warehouse.name}の棚番一覧`,
     columns: LOCATION_ITEM_COLUMNS,
     rows: await listLocationItemsForExport(warehouse.id),
+    rowKey: null,
   });
 });

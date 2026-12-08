@@ -47,7 +47,7 @@ const needDateColumn = {
 
 function MoreLink({ href, children }: { href: string; children: string }) {
   return (
-    <Link href={href} className="text-sm whitespace-nowrap text-primary hover:underline">
+    <Link href={href} className="text-sm whitespace-nowrap text-link hover:underline">
       {children}
     </Link>
   );
@@ -68,7 +68,6 @@ export default async function StockOverviewPage() {
       <PageHeader
         title="在庫の概況"
         description="在庫の金額、不足や手配が必要な品目、入荷の予定、最近の入出庫をまとめて確認します。"
-        trail={[{ label: "在庫管理" }]}
       />
       <StatTiles
         stats={[
@@ -105,8 +104,8 @@ export default async function StockOverviewPage() {
           },
         ]}
       />
-      <div className="grid items-start gap-5 xl:grid-cols-2">
-        <div className="grid min-w-0 gap-5">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
+        <div className="grid min-w-0 gap-4">
           {values && total && (
             <SectionCard title="区分ごとの在庫金額" aside={<MoreLink href="/inventory">在庫一覧</MoreLink>}>
               <RankedBars
@@ -167,7 +166,7 @@ export default async function StockOverviewPage() {
             />
           )}
         </div>
-        <div className="grid min-w-0 gap-5">
+        <div className="grid min-w-0 gap-4">
           {values && total && (
             <SectionCard title="倉庫ごとの在庫金額" aside={<MoreLink href="/inventory/warehouses">倉庫</MoreLink>}>
               <RankedBars

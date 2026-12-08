@@ -20,7 +20,6 @@ export default async function EditMaterialPage({ params }: PageProps<"/materials
       <PageHeader
         title="材料の編集"
         trail={[
-          { label: "マスタ管理" },
           { label: "材料", href: "/materials" },
           { label: item.name, href: `/materials/${item.id}` },
         ]}

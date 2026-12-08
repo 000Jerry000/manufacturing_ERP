@@ -19,7 +19,6 @@ export default async function DepartmentsPage() {
       <PageHeader
         title="部署"
         description="社員の所属、製造指示の担当、購買依頼で使う部署です。選択肢には、この順に表示します。"
-        trail={[{ label: "人事・勤怠" }]}
         actions={
           <>
             <ExportButtons path="/departments/export" />

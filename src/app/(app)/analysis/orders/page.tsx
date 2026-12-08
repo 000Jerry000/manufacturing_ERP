@@ -42,7 +42,7 @@ export default async function OrderReportPage({ searchParams }: PageProps<"/anal
           },
         ]}
       />
-      <div className="mb-5 grid gap-5 xl:grid-cols-2">
+      <div className="mb-4 grid gap-4 xl:grid-cols-2">
         <SectionCard title="月別の受注高" description="受注日の月で集計">
           <ColumnChart
             title="月別の受注高"
@@ -60,7 +60,7 @@ export default async function OrderReportPage({ searchParams }: PageProps<"/anal
           />
         </SectionCard>
       </div>
-      <div className="grid items-start gap-5">
+      <div className="grid items-start gap-4">
         <ReportTable table="backlog-by-customer" rows={customers} context={context} />
         <ReportTable table="orders-by-month" rows={months} context={context} />
       </div>

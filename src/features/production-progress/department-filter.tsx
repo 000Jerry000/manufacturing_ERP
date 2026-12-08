@@ -15,7 +15,7 @@ type DepartmentFilterProps = {
 export async function DepartmentFilter({ path, params, keep = [], children }: DepartmentFilterProps) {
   const departments = await listDepartments();
   return (
-    <div className="mb-5 [&>form]:rounded-b-lg [&>form]:border-b">
+    <div className="mb-4 [&>form]:rounded-b-lg [&>form]:border-b">
       <FilterBar pathname={path} state={params} keep={keep} submitLabel="表示">
         <FilterField id="department" label="担当部署">
           <FilterSelect

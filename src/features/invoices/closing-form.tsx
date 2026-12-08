@@ -6,11 +6,13 @@ import { useRouter } from "next/navigation";
 import { type FormEvent, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { FormField, fieldAria } from "@/components/common/form-field";
+import { FormBody, FormCell, FormHead, FormRow, FormTable } from "@/components/common/form-table";
+import { EmptyRow } from "@/components/common/list-controls";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableCell, TableFooter, TableHead, TableRow } from "@/components/ui/table";
 import { createInvoicesAction } from "@/features/invoices/actions";
 import { formatYen } from "@/lib/format";
 import { sum } from "@/lib/money";
@@ -73,51 +75,45 @@ export function ClosingForm({ rows, canCreate, today }: { rows: ClosingRow[]; ca
         <CardHeader className="py-3">
           <CardTitle>請求する得意先({rows.length}件)</CardTitle>
         </CardHeader>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              {canCreate && (
-                <TableHead className="w-10 min-w-10">
-                  <Checkbox
-                    aria-label="すべての得意先を選択"
-                    checked={targets.length > 0 && targets.length === billable.length}
-                    disabled={billable.length === 0}
-                    onCheckedChange={(checked) =>
-                      setExcluded(new Set(checked === true ? [] : billable.map((row) => row.customerId)))
-                    }
-                  />
-                </TableHead>
-              )}
-              <TableHead>得意先</TableHead>
-              <TableHead>締日</TableHead>
-              <TableHead>支払期限</TableHead>
-              <TableHead className="text-right">売上の件数</TableHead>
-              <TableHead className="text-right">小計(税抜)</TableHead>
-              <TableHead className="text-right">消費税</TableHead>
-              <TableHead className="text-right">請求額(税込)</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
+        <FormTable>
+          <FormHead>
+            {canCreate && (
+              <TableHead className="w-10 min-w-10">
+                <Checkbox
+                  aria-label="すべての得意先を選択"
+                  checked={targets.length > 0 && targets.length === billable.length}
+                  disabled={billable.length === 0}
+                  onCheckedChange={(checked) =>
+                    setExcluded(new Set(checked === true ? [] : billable.map((row) => row.customerId)))
+                  }
+                />
+              </TableHead>
+            )}
+            <TableHead>得意先</TableHead>
+            <TableHead>締日</TableHead>
+            <TableHead>支払期限</TableHead>
+            <TableHead className="text-right">売上の件数</TableHead>
+            <TableHead className="text-right">小計(税抜)</TableHead>
+            <TableHead className="text-right">消費税</TableHead>
+            <TableHead className="text-right">請求額(税込)</TableHead>
+          </FormHead>
+          <FormBody>
             {rows.length === 0 && (
-              <TableRow className="hover:bg-transparent">
-                <TableCell colSpan={8} className="h-24 text-center text-muted-foreground">
-                  締日が来ていて、まだ請求していない売上はありません。
-                </TableCell>
-              </TableRow>
+              <EmptyRow colSpan={8}>締日が来ていて、まだ請求していない売上はありません。</EmptyRow>
             )}
             {rows.map((row) => (
-              <TableRow key={row.customerId}>
+              <FormRow key={row.customerId}>
                 {canCreate && (
-                  <TableCell>
+                  <FormCell span="corner">
                     <Checkbox
                       aria-label={`${row.name}を選択`}
                       checked={!row.isNegative && !excluded.has(row.customerId)}
                       disabled={row.isNegative}
                       onCheckedChange={() => toggle(row.customerId)}
                     />
-                  </TableCell>
+                  </FormCell>
                 )}
-                <TableCell>
+                <FormCell span="main">
                   <span className="mr-2 tabular-nums">{row.code}</span>
                   {row.name}
                   {row.isNegative && (
@@ -125,27 +121,29 @@ export function ClosingForm({ rows, canCreate, today }: { rows: ClosingRow[]; ca
                       返品や値引が売上を上回るため、次の締日に繰り越します
                     </span>
                   )}
-                </TableCell>
-                <TableCell>{slashed(row.closingDate)}</TableCell>
-                <TableCell>{slashed(row.dueDate)}</TableCell>
-                <TableCell className="text-right tabular-nums">
+                </FormCell>
+                <FormCell label="締日">{slashed(row.closingDate)}</FormCell>
+                <FormCell label="支払期限">{slashed(row.dueDate)}</FormCell>
+                <FormCell label="売上の件数" className="text-right tabular-nums">
                   {row.salesHref ? (
-                    <Link href={row.salesHref} className="text-primary hover:underline">
+                    <Link href={row.salesHref} className="text-link hover:underline">
                       {row.saleCount}件
                     </Link>
                   ) : (
                     `${row.saleCount}件`
                   )}
-                </TableCell>
-                <TableCell className="text-right tabular-nums">{formatYen(row.subtotal)}</TableCell>
-                <TableCell className="text-right tabular-nums">{formatYen(row.taxAmount)}</TableCell>
-                <TableCell className="text-right font-bold tabular-nums">{formatYen(row.totalAmount)}</TableCell>
-              </TableRow>
+                </FormCell>
+                <FormCell label="小計(税抜)" className="text-right tabular-nums">{formatYen(row.subtotal)}</FormCell>
+                <FormCell label="消費税" className="text-right tabular-nums">{formatYen(row.taxAmount)}</FormCell>
+                <FormCell label="請求額(税込)" className="text-right font-bold tabular-nums">
+                  {formatYen(row.totalAmount)}
+                </FormCell>
+              </FormRow>
             ))}
-          </TableBody>
+          </FormBody>
           {canCreate && targets.length > 0 && (
-            <TableFooter>
-              <TableRow className="hover:bg-transparent">
+            <TableFooter className="@max-[52rem]:block">
+              <TableRow className="hover:bg-transparent @max-[52rem]:flex @max-[52rem]:justify-between @max-[52rem]:px-1">
                 <TableCell colSpan={7} className="text-right font-normal text-muted-foreground">
                   選択した{targets.length}件の合計
                 </TableCell>
@@ -155,7 +153,7 @@ export function ClosingForm({ rows, canCreate, today }: { rows: ClosingRow[]; ca
               </TableRow>
             </TableFooter>
           )}
-        </Table>
+        </FormTable>
         {canCreate && billable.length > 0 && (
           <div className="flex flex-wrap items-start gap-4 border-t p-4">
             <FormField id="issueDate" label="請求日" required error={errors.issueDate}>

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { TableCard } from "@/components/common/data-table";
 import { DetailCard, RelatedCard, RelatedLink } from "@/components/common/detail-card";
-import { DocumentTotals } from "@/components/common/document-totals";
+import { documentTotals } from "@/components/common/document-totals";
 import { Notice } from "@/components/common/notice";
 import { PageHeader } from "@/components/common/page-header";
 import { Quantity } from "@/components/common/quantity";
@@ -43,7 +43,7 @@ export default async function QuotationDetailPage({ params }: PageProps<"/quotat
         title={quotation.number}
         description={quotation.subject}
         badge={<QuotationStatusBadge quotation={quotation} />}
-        trail={[{ label: "販売管理" }, { label: "見積", href: "/quotations" }]}
+        trail={[{ label: "見積", href: "/quotations" }]}
         actions={<QuotationActions quotation={quotation} user={user} />}
       />
       {status === "REJECTED" && (
@@ -57,7 +57,7 @@ export default async function QuotationDetailPage({ params }: PageProps<"/quotat
           有効期限({formatDate(quotation.validUntil)})を過ぎています。受注日が期限より後になる受注は登録できません。作成中に戻すか複製し、条件と期限を見直してください。
         </Notice>
       )}
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         <DetailCard
           title="見積の内容"
           items={[
@@ -80,7 +80,7 @@ export default async function QuotationDetailPage({ params }: PageProps<"/quotat
             ["備考", quotation.notes],
           ]}
         />
-        <div className="space-y-5">
+        <div className="space-y-4">
           <DetailCard
             title="引合と社内の情報"
             items={[
@@ -123,13 +123,13 @@ export default async function QuotationDetailPage({ params }: PageProps<"/quotat
         </div>
       </div>
       <TableCard
-        className="mt-5"
+        className="mt-4"
         title={`明細(${lines.length}行)`}
         rows={lines}
         rowKey={(line) => line.id}
         empty="明細はありません。"
         columns={[
-          { label: "行", align: "right", value: (line) => line.lineNumber },
+          { label: "行", align: "index", value: (line) => line.lineNumber },
           {
             label: "製品",
             value: (line) => (
@@ -159,13 +159,7 @@ export default async function QuotationDetailPage({ params }: PageProps<"/quotat
           { label: "消費税", align: "right", value: (line) => taxRateLabel(line.taxRate) },
           { label: "金額", align: "right", value: (line) => formatYen(line.amount) },
         ]}
-        footer={
-          <DocumentTotals
-            tax={summarizeTax(lines, quotation.taxRounding)}
-            discount={discountTotal(lines)}
-            colSpan={showCost ? 8 : 7}
-          />
-        }
+        totals={documentTotals(summarizeTax(lines, quotation.taxRounding), discountTotal(lines))}
       />
       <DocumentHistory targets={[{ entityType: "quotation", ids: [quotation.id] }]} />
     </>

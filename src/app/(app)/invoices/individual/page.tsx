@@ -23,10 +23,10 @@ export default async function IndividualInvoicePage({ searchParams }: PageProps<
   return (
     <>
       <PageHeader
-        title="請求"
+        title="都度請求"
         description="選んだ売上だけを、締日を待たずに請求します。残りの売上は、次の締め処理に含まれます。"
-        trail={[{ label: "請求・入金" }]}
-      />
+      trail={[{ label: "請求", href: "/invoices" }]}
+        />
       <InvoiceNav current="/invoices/individual" permissions={permissions} />
       {customer ? (
         <IndividualForm

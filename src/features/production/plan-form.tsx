@@ -90,7 +90,7 @@ export function PlanForm(props: PlanFormProps) {
   return (
     <EntityForm
       onSubmit={onSubmit}
-      isSubmitting={form.formState.isSubmitting}
+      state={form.formState}
       submitLabel={editing ? "変更を保存" : "計画を登録する"}
       cancelHref={editing ? `/production-orders/${editing.id}` : "/production-plans"}
     >
@@ -209,7 +209,7 @@ function PlanPreview({ preview, today }: { preview: Preview; today: string }) {
           rowKey={(row) => String(row.sequence)}
           empty=""
           columns={[
-            { label: "順", align: "right", value: (row) => row.sequence },
+            { label: "順", align: "index", value: (row) => row.sequence },
             { label: "工程", value: (row) => `${row.process}${row.isOutsourced ? "(外注)" : ""}` },
             {
               label: "予定時間",

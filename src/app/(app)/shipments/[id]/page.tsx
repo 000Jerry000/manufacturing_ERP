@@ -34,7 +34,7 @@ export default async function ShipmentDetailPage({ params }: PageProps<"/shipmen
         title={shipment.number}
         description={shipment.customer.name}
         badge={<ShipmentStatusBadge shipment={shipment} />}
-        trail={[{ label: "販売管理" }, { label: "出荷", href: "/shipments" }]}
+        trail={[{ label: "出荷", href: "/shipments" }]}
         actions={
           <>
             <PdfLink href={`/shipments/${shipment.id}/pdf`}>納品書</PdfLink>
@@ -70,7 +70,7 @@ export default async function ShipmentDetailPage({ params }: PageProps<"/shipmen
       {status === "WAITING" && (
         <Notice>検収基準の得意先です。検収の連絡を受けて検収日を登録すると、売上に計上されます。</Notice>
       )}
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         <DetailCard
           title="出荷の内容"
           items={[
@@ -126,13 +126,13 @@ export default async function ShipmentDetailPage({ params }: PageProps<"/shipmen
         />
       </div>
       <TableCard
-        className="mt-5"
+        className="mt-4"
         title={`明細(${shipment.lines.length}行)`}
         rows={shipment.lines}
         rowKey={(line) => line.id}
         empty="明細はありません。"
         columns={[
-          { label: "行", align: "right", value: (line) => line.lineNumber },
+          { label: "行", align: "index", value: (line) => line.lineNumber },
           {
             label: "製品",
             value: ({ salesOrderLine: ordered }) => (

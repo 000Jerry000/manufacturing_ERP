@@ -12,5 +12,6 @@ export const GET = authorizedRoute("attendance.view", async (context, request) =
     title: `日ごとの勤怠_${params.date}`,
     columns: DAILY_COLUMNS,
     rows: await listDailyAttendance(params),
+    rowKey: null,
   });
 });

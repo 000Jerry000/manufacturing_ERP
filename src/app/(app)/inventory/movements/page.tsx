@@ -19,12 +19,13 @@ export default async function MovementsPage({ searchParams }: PageProps<"/invent
     <DataList
       title="入出庫の履歴"
       description="在庫の増減の記録です。誤りは、元の記録を残したまま反対の入出庫で取り消します。"
-      trail={[{ label: "在庫管理" }, { label: "在庫照会", href: "/inventory" }]}
+      trail={[{ label: "在庫照会", href: "/inventory" }]}
       path="/inventory/movements"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.id}
+      rowName={(row) => `${row.item.code} ${row.item.name}`}
       empty="条件に一致する入出庫はありません。検索条件を変えてお試しください。"
       filters={[
         { type: "text", name: "q", label: "品目コード・品名・ロット番号・内容" },

@@ -57,7 +57,7 @@ export default async function InspectionStandardPage({ params }: PageProps<"/ins
             {STANDARD_STATES[standard.retiredAt ? "RETIRED" : "CURRENT"]}
           </StatusBadge>
         }
-        trail={[{ label: "品質管理" }, { label: "検査基準", href: "/inspection-standards" }]}
+        trail={[{ label: "検査基準", href: "/inspection-standards" }]}
         actions={
           !standard.retiredAt &&
           permissions.has("inspections.edit") && (
@@ -90,13 +90,13 @@ export default async function InspectionStandardPage({ params }: PageProps<"/ins
         <Notice>
           {dayOf(standard.retiredAt)}に使用を終えた版です。
           {current && (
-            <Link href={`/inspection-standards/${current.id}`} className="ml-1 text-primary hover:underline">
+            <Link href={`/inspection-standards/${current.id}`} className="ml-1 text-link hover:underline">
               使用中の第{current.revision}版を見る
             </Link>
           )}
         </Notice>
       )}
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         <DetailCard
           title="対象と方法"
           items={[
@@ -122,7 +122,7 @@ export default async function InspectionStandardPage({ params }: PageProps<"/ins
           rows={revisions}
           rowKey={(row) => row.id}
           empty=""
-          rowClassName={(row) => (row.id === id ? "bg-accent/40" : undefined)}
+          rowClassName={(row) => (row.id === id ? "bg-accent hover:bg-accent" : undefined)}
           columns={[
             {
               label: "版",
@@ -135,13 +135,13 @@ export default async function InspectionStandardPage({ params }: PageProps<"/ins
         />
       </div>
       <TableCard
-        className="mt-5"
+        className="mt-4"
         title="検査項目と合格の基準"
         rows={trends}
         rowKey={(row) => row.item.id}
         empty=""
         columns={[
-          { label: "順", align: "right", value: (row) => row.item.lineNumber },
+          { label: "順", align: "index", value: (row) => row.item.lineNumber },
           { label: "検査項目", className: "font-medium", value: (row) => row.item.name },
           { label: "測定の方法・器具", value: (row) => row.item.method || "–" },
           { label: "規格", value: (row) => limitsText(row.item) || "–" },
@@ -173,7 +173,7 @@ export default async function InspectionStandardPage({ params }: PageProps<"/ins
         ]}
       />
       {charts.length > 0 && (
-        <div className="mt-5 grid gap-5 xl:grid-cols-2">
+        <div className="mt-4 grid gap-4 xl:grid-cols-2">
           {charts.map(({ item: target, results }) => (
             <SectionCard
               key={target.id}

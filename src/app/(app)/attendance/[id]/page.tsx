@@ -37,7 +37,7 @@ export default async function EmployeeAttendancePage({ params, searchParams }: P
           </>
         }
         badge={<AttendanceMonthBadge status={attendance.status} />}
-        trail={[{ label: "人事・勤怠" }, { label: "勤怠", href: `/attendance?month=${month}` }]}
+        trail={[{ label: "勤怠", href: `/attendance?month=${month}` }]}
         actions={
           <>
             <MonthNav path={path} month={month} />

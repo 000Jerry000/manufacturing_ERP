@@ -9,5 +9,6 @@ export const GET = authorizedRoute("invoices.view", async (context, request) =>
     title: "売掛金残高",
     columns: RECEIVABLE_COLUMNS,
     rows: await listReceivables(),
+    rowKey: null,
   }),
 );

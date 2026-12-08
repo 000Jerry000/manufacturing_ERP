@@ -1,9 +1,11 @@
+import { Check } from "lucide-react";
 import type { Metadata } from "next";
 import { DataList, PrimaryLink } from "@/components/common/data-list";
 import { TableCard } from "@/components/common/data-table";
+import { approveCorrectionsAction } from "@/features/attendance/actions";
 import { AttendanceNav } from "@/features/attendance/attendance-nav";
 import { clockTime, correctionAfter, correctionBefore } from "@/features/attendance/columns";
-import { CorrectDayButton, CorrectionBadge, CorrectionDecision } from "@/features/attendance/correction-actions";
+import { CorrectDayButton, CorrectionBadge, CorrectionDecision, canApproveCorrection } from "@/features/attendance/correction-actions";
 import { listCorrections, listMissingDays, listPendingCorrections } from "@/features/attendance/queries";
 import { CORRECTION_STATUS, correctionListSchema } from "@/features/attendance/schema";
 import { listDepartments } from "@/features/departments/service";
@@ -41,12 +43,22 @@ export default async function AttendanceCorrectionsPage({ searchParams }: PagePr
     <DataList
       title="勤怠の修正"
       description="社員からの修正の申請を承認し、打刻もれを直します。修正前後の内容と理由は、すべて履歴に残ります。"
-      trail={[{ label: "人事・勤怠" }, { label: "勤怠", href: "/attendance" }]}
+      trail={[{ label: "勤怠", href: "/attendance" }]}
       path={PATH}
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.id}
+      rowName={(row) => `${row.employee.name} ${formatDate(row.workDate)}`}
+      bulkActions={[
+        {
+          label: "承認",
+          icon: <Check />,
+          action: approveCorrectionsAction,
+          description: "申請した内容で勤怠の記録を直し、申請した人に通知します。",
+          target: (row) => (canApproveCorrection(row, user) ? { id: row.id, version: row.version } : null),
+        },
+      ]}
       empty="条件に一致する修正はありません。"
       filters={[
         { type: "text", name: "q", label: "社員番号・氏名" },
@@ -66,6 +78,7 @@ export default async function AttendanceCorrectionsPage({ searchParams }: PagePr
           ),
         },
         { label: "社員", value: (row) => row.employee.name },
+        { label: "状態", value: (row) => <CorrectionBadge status={row.status} /> },
         { label: "部署", value: (row) => row.employee.department.name },
         { label: "修正前", value: correctionBefore },
         { label: "修正後", value: correctionAfter },
@@ -103,12 +116,11 @@ export default async function AttendanceCorrectionsPage({ searchParams }: PagePr
               "–"
             ),
         },
-        { label: "状態", value: (row) => <CorrectionBadge status={row.status} /> },
       ]}
     >
       <AttendanceNav current={PATH} />
       <TableCard
-        className="mb-5"
+        className="mb-4"
         title={`承認待ちの申請(${pending.length}件)`}
         rows={pending}
         rowKey={(row) => row.id}
@@ -121,11 +133,11 @@ export default async function AttendanceCorrectionsPage({ searchParams }: PagePr
           { label: "修正後", className: "font-bold", value: correctionAfter },
           { label: "理由", className: "min-w-48 whitespace-normal", value: (row) => row.reason },
           { label: "申請した日時", value: (row) => formatDateTime(row.createdAt) },
-          { label: "操作", align: "right", value: (row) => <CorrectionDecision row={row} user={user} /> },
+          { label: "操作", align: "action", value: (row) => <CorrectionDecision row={row} user={user} /> },
         ]}
       />
       <TableCard
-        className="mb-5"
+        className="mb-4"
         title={`打刻もれ(${missing.length}件)`}
         aside={
           <span className="text-xs text-muted-foreground">
@@ -156,7 +168,7 @@ export default async function AttendanceCorrectionsPage({ searchParams }: PagePr
           },
           canEdit && {
             label: "操作",
-            align: "right",
+            align: "action",
             value: (row) =>
               (user.isAdmin || row.employee.id !== user.employeeId) && (
                 <CorrectDayButton employee={row.employee} day={row} standardHours={standardHours} isDirect />
