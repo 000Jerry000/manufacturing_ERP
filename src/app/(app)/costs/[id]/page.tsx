@@ -6,11 +6,12 @@ import { PageHeader } from "@/components/common/page-header";
 import { Quantity } from "@/components/common/quantity";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { getCostDetail } from "@/features/costs/queries";
+import { COST_ELEMENT_LABELS } from "@/features/costs/schema";
 import { Variance } from "@/features/costs/variance";
 import { operationCost, roundYen } from "@/features/production/cost";
 import { ProductionStatusBadge } from "@/features/production/production-status";
 import { formatCount, formatDecimal, formatYen } from "@/lib/format";
-import { marginOf, salesAmount, sum, toDecimal } from "@/lib/money";
+import { sum, toDecimal } from "@/lib/money";
 import { findByRouteId } from "@/lib/route-params";
 import { requirePermission } from "@/server/auth/session";
 
@@ -18,22 +19,16 @@ export const metadata: Metadata = { title: "製造原価の詳細" };
 
 export default async function CostDetailPage({ params }: PageProps<"/costs/[id]">) {
   const { permissions } = await requirePermission("costs.view");
-  const { order, planned, actual, plannedTotal, actualTotal, standardCost, operations, materials } =
+  const { order, planned, actual, plannedTotal, actualTotal, unitCost, sales, margin, standardCost, operations, materials } =
     await findByRouteId(params, getCostDetail);
   const { item, salesOrderLine, completedQuantity } = order;
   const isCompleted = order.status === "COMPLETED";
-  const unitCost = completedQuantity.gt(0) ? roundYen(actualTotal.div(toDecimal(completedQuantity))) : null;
-  const sales = salesOrderLine && completedQuantity.gt(0) ? salesAmount(completedQuantity, salesOrderLine) : null;
-  const margin = sales && marginOf(sales, actualTotal);
 
-  const breakdown = (
-    [
-      ["材料費", planned.material, actual.material],
-      ["労務費", planned.labor, actual.labor],
-      ["経費", planned.overhead, actual.overhead],
-      ["外注費", planned.outsourcing, actual.outsourcing],
-    ] as const
-  ).map(([label, plannedAmount, actualAmount]) => ({ label, planned: plannedAmount, actual: actualAmount }));
+  const breakdown = (Object.keys(COST_ELEMENT_LABELS) as (keyof typeof COST_ELEMENT_LABELS)[]).map((key) => ({
+    label: COST_ELEMENT_LABELS[key],
+    planned: planned[key],
+    actual: actual[key],
+  }));
 
   return (
     <>
@@ -87,7 +82,17 @@ export default async function CostDetailPage({ params }: PageProps<"/costs/[id]"
               </RelatedLink>,
             ],
             ["製造数 / 完成数", `${formatDecimal(order.quantity)} / ${formatDecimal(completedQuantity)}${item.unit}`],
-            ["単位あたり実際原価", unitCost && `${formatYen(unitCost)}/${item.unit}`],
+            [
+              "単位あたり実際原価",
+              unitCost &&
+                (isCompleted ? (
+                  <RelatedLink key="unitCost" href={`/costs/products/${item.id}`} allowed>
+                    {formatYen(unitCost)}/{item.unit}(製品の推移)
+                  </RelatedLink>
+                ) : (
+                  `${formatYen(unitCost)}/${item.unit}`
+                )),
+            ],
             ["標準原価", `${formatYen(standardCost)}/${item.unit}`],
             [
               "受注",
@@ -102,8 +107,11 @@ export default async function CostDetailPage({ params }: PageProps<"/costs/[id]"
                 "在庫用"
               ),
             ],
-            ["完成数の販売金額", sales && `${formatYen(sales)}(税抜)`],
-            ["粗利", margin && `${formatYen(margin.profit)}(${margin.rate})`],
+            [
+              "完成数の販売金額",
+              sales && `${formatYen(sales.amount)}(税抜${sales.isEstimate ? "、標準販売単価による見積り" : ""})`,
+            ],
+            ["粗利", margin && isCompleted && `${formatYen(margin.profit)}(${margin.rate})`],
           ]}
         />
       </div>

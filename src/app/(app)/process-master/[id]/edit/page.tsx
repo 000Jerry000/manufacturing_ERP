@@ -40,8 +40,9 @@ export default async function EditProcessPage({ params }: PageProps<"/process-ma
           name: process.name,
           type: process.isOutsourced ? "OUTSOURCED" : "INTERNAL",
           supplierId: process.supplierId ?? "",
-          laborRate: process.laborRate.toString(),
-          overheadRate: process.overheadRate.toString(),
+          // 編集では変更しない
+          laborRate: "0",
+          overheadRate: "0",
           dailyCapacityMinutes: String(process.dailyCapacityMinutes),
           sortOrder: String(process.sortOrder),
           notes: process.notes,

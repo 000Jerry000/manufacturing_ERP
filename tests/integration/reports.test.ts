@@ -10,8 +10,9 @@ import { productionListSchema } from "@/features/production/schema";
 import { listPurchaseOrders } from "@/features/purchase-orders/queries";
 import { purchaseOrderListSchema } from "@/features/purchase-orders/schema";
 import * as purchasing from "@/features/purchase-orders/service";
+import { REPORTS } from "@/features/reports/definition";
 import * as reports from "@/features/reports/queries";
-import { REPORTS, REPORT_TABLES } from "@/features/reports/tables";
+import { REPORT_TABLES } from "@/features/reports/tables";
 import { listSalesOrders } from "@/features/sales-orders/queries";
 import { salesOrderListSchema } from "@/features/sales-orders/schema";
 import { listSales } from "@/features/sales/queries";
@@ -152,8 +153,11 @@ describe("売上", () => {
     const allowed = (...permissions: string[]) =>
       Object.entries(REPORTS).flatMap(([key, report]) => (report.allowed(new Set(permissions) as never) ? [key] : []));
     expect(allowed("sales.view")).toEqual(["sales"]);
-    expect(allowed("costs.view", "inventory.view")).toEqual([]);
-    expect(allowed("reports.view")).toEqual(["sales", "orders", "production", "receivables"]);
+    expect(allowed("inventory.view")).toEqual([]);
+    expect(allowed("reports.view")).toEqual(["management", "sales", "orders", "production", "receivables"]);
+    // 原価・勤怠・品質は、それぞれの業務を見られる人が使う
+    expect(allowed("costs.view")).toEqual(["labor", "costs"]);
+    expect(allowed("attendance.view", "inspections.view")).toEqual(["attendance", "quality"]);
   });
 
   it("原価と粗利は、原価を見られる人の表にだけ含める", () => {
@@ -237,7 +241,7 @@ describe("生産", () => {
         ...(await workSlot(worker.id, 90)),
         goodQuantity: "8",
         defectQuantity: "2",
-        defectType: "DIMENSION",
+        defectCategoryId: (await db.defectCategory.findUniqueOrThrow({ where: { code: "DIMENSION" } })).id,
         complete: "NO",
         notes: "",
       }),

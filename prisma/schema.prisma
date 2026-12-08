@@ -39,51 +39,62 @@ model User {
   auditLogs     AuditLog[]
   notifications Notification[]
 
-  createdQuotations        Quotation[]         @relation("QuotationCreatedBy")
-  requestedQuotations      Quotation[]         @relation("QuotationRequestedBy")
-  approvedQuotations       Quotation[]         @relation("QuotationApprovedBy")
-  createdSalesOrders       SalesOrder[]        @relation("SalesOrderCreatedBy")
-  requestedSalesOrders     SalesOrder[]        @relation("SalesOrderRequestedBy")
-  approvedSalesOrders      SalesOrder[]        @relation("SalesOrderApprovedBy")
-  productionOrdersCreated  ProductionOrder[]   @relation("ProductionOrderCreatedBy")
-  productionOrdersReleased ProductionOrder[]   @relation("ProductionOrderReleasedBy")
-  purchaseOrdersCreated    PurchaseOrder[]     @relation("PurchaseOrderCreatedBy")
-  purchaseOrdersRequested  PurchaseOrder[]     @relation("PurchaseOrderRequestedBy")
-  purchaseOrdersApproved   PurchaseOrder[]     @relation("PurchaseOrderApprovedBy")
-  goodsReceiptsCreated     GoodsReceipt[]      @relation("GoodsReceiptCreatedBy")
-  goodsReceiptsCancelled   GoodsReceipt[]      @relation("GoodsReceiptCancelledBy")
-  purchaseRequestsCreated  PurchaseRequest[]   @relation("PurchaseRequestCreatedBy")
-  purchaseRequestsSent     PurchaseRequest[]   @relation("PurchaseRequestRequestedBy")
-  purchaseRequestsApproved PurchaseRequest[]   @relation("PurchaseRequestApprovedBy")
-  purchaseReturnsCreated   PurchaseReturn[]    @relation("PurchaseReturnCreatedBy")
-  purchaseReturnsCancelled PurchaseReturn[]    @relation("PurchaseReturnCancelledBy")
-  workLogsCreated          WorkLog[]           @relation("WorkLogCreatedBy")
-  workLogsCancelled        WorkLog[]           @relation("WorkLogCancelledBy")
-  inspectionsCreated       Inspection[]        @relation("InspectionCreatedBy")
-  inspectionsRequested     Inspection[]        @relation("InspectionRequestedBy")
-  inspectionsApproved      Inspection[]        @relation("InspectionApprovedBy")
-  stockMovements           StockMovement[]
-  shipmentsCreated         Shipment[]          @relation("ShipmentCreatedBy")
-  shipmentsCancelled       Shipment[]          @relation("ShipmentCancelledBy")
-  sales                    Sale[]
-  invoicesCreated          Invoice[]           @relation("InvoiceCreatedBy")
-  invoicesCancelled        Invoice[]           @relation("InvoiceCancelledBy")
-  paymentsCreated          Payment[]           @relation("PaymentCreatedBy")
-  paymentsCancelled        Payment[]           @relation("PaymentCancelledBy")
-  paymentAllocations       PaymentAllocation[]
-  receivableEntries        ReceivableEntry[]
-  stocktakesCreated        Stocktake[]         @relation("StocktakeCreatedBy")
-  stocktakesRequested      Stocktake[]         @relation("StocktakeRequestedBy")
-  stocktakesApproved       Stocktake[]         @relation("StocktakeApprovedBy")
-  stocktakeLines           StocktakeLine[]
-  attendanceRequested      AttendanceMonth[]   @relation("AttendanceRequestedBy")
-  attendanceApproved       AttendanceMonth[]   @relation("AttendanceApprovedBy")
-  boms                     Bom[]
-  routings                 Routing[]
-  productionCosts          ProductionCost[]
-  leaveRequested           LeaveRequest[]      @relation("LeaveRequestedBy")
-  leaveApproved            LeaveRequest[]      @relation("LeaveApprovedBy")
-  leaveCancelled           LeaveRequest[]      @relation("LeaveCancelledBy")
+  createdQuotations          Quotation[]            @relation("QuotationCreatedBy")
+  requestedQuotations        Quotation[]            @relation("QuotationRequestedBy")
+  approvedQuotations         Quotation[]            @relation("QuotationApprovedBy")
+  createdSalesOrders         SalesOrder[]           @relation("SalesOrderCreatedBy")
+  requestedSalesOrders       SalesOrder[]           @relation("SalesOrderRequestedBy")
+  approvedSalesOrders        SalesOrder[]           @relation("SalesOrderApprovedBy")
+  productionOrdersCreated    ProductionOrder[]      @relation("ProductionOrderCreatedBy")
+  productionOrdersReleased   ProductionOrder[]      @relation("ProductionOrderReleasedBy")
+  purchaseOrdersCreated      PurchaseOrder[]        @relation("PurchaseOrderCreatedBy")
+  purchaseOrdersRequested    PurchaseOrder[]        @relation("PurchaseOrderRequestedBy")
+  purchaseOrdersApproved     PurchaseOrder[]        @relation("PurchaseOrderApprovedBy")
+  goodsReceiptsCreated       GoodsReceipt[]         @relation("GoodsReceiptCreatedBy")
+  goodsReceiptsCancelled     GoodsReceipt[]         @relation("GoodsReceiptCancelledBy")
+  purchaseRequestsCreated    PurchaseRequest[]      @relation("PurchaseRequestCreatedBy")
+  purchaseRequestsSent       PurchaseRequest[]      @relation("PurchaseRequestRequestedBy")
+  purchaseRequestsApproved   PurchaseRequest[]      @relation("PurchaseRequestApprovedBy")
+  purchaseReturnsCreated     PurchaseReturn[]       @relation("PurchaseReturnCreatedBy")
+  purchaseReturnsCancelled   PurchaseReturn[]       @relation("PurchaseReturnCancelledBy")
+  workLogsCreated            WorkLog[]              @relation("WorkLogCreatedBy")
+  workLogsCancelled          WorkLog[]              @relation("WorkLogCancelledBy")
+  inspectionsCreated         Inspection[]           @relation("InspectionCreatedBy")
+  inspectionsRequested       Inspection[]           @relation("InspectionRequestedBy")
+  inspectionsApproved        Inspection[]           @relation("InspectionApprovedBy")
+  stockMovements             StockMovement[]
+  shipmentsCreated           Shipment[]             @relation("ShipmentCreatedBy")
+  shipmentsCancelled         Shipment[]             @relation("ShipmentCancelledBy")
+  sales                      Sale[]
+  invoicesCreated            Invoice[]              @relation("InvoiceCreatedBy")
+  invoicesCancelled          Invoice[]              @relation("InvoiceCancelledBy")
+  paymentsCreated            Payment[]              @relation("PaymentCreatedBy")
+  paymentsCancelled          Payment[]              @relation("PaymentCancelledBy")
+  paymentAllocations         PaymentAllocation[]
+  receivableEntries          ReceivableEntry[]
+  stocktakesCreated          Stocktake[]            @relation("StocktakeCreatedBy")
+  stocktakesRequested        Stocktake[]            @relation("StocktakeRequestedBy")
+  stocktakesApproved         Stocktake[]            @relation("StocktakeApprovedBy")
+  stocktakeLines             StocktakeLine[]
+  attendanceRequested        AttendanceMonth[]      @relation("AttendanceRequestedBy")
+  attendanceApproved         AttendanceMonth[]      @relation("AttendanceApprovedBy")
+  boms                       Bom[]
+  routings                   Routing[]
+  productionCosts            ProductionCost[]
+  leaveRequested             LeaveRequest[]         @relation("LeaveRequestedBy")
+  leaveApproved              LeaveRequest[]         @relation("LeaveApprovedBy")
+  leaveCancelled             LeaveRequest[]         @relation("LeaveCancelledBy")
+  leaveGrants                LeaveGrant[]
+  correctionsRequested       AttendanceCorrection[] @relation("CorrectionRequestedBy")
+  correctionsDecided         AttendanceCorrection[] @relation("CorrectionDecidedBy")
+  costPolicies               CostPolicy[]
+  processRates               ProcessRate[]
+  employeeRates              EmployeeRate[]
+  inspectionStandards        InspectionStandard[]
+  defectReportsCreated       DefectReport[]         @relation("DefectReportCreatedBy")
+  defectReportsClosed        DefectReport[]         @relation("DefectReportClosedBy")
+  correctiveActionsCompleted CorrectiveAction[]     @relation("CorrectiveActionCompletedBy")
+  correctiveActionsVerified  CorrectiveAction[]     @relation("CorrectiveActionVerifiedBy")
 
   @@index([isActive, nameKana])
   @@map("users")
@@ -310,6 +321,10 @@ model CompanySetting {
   workStartTime             String   @default("08:30") @map("work_start_time") @db.VarChar(5)
   workEndTime               String   @default("17:30") @map("work_end_time") @db.VarChar(5)
   breakMinutes              Int      @default(60) @map("break_minutes")
+  /// 1 日の勤務がこの時間(分)を超えた分を、残業とする
+  overtimeAfterMinutes      Int      @default(480) @map("overtime_after_minutes")
+  /// 休憩を打刻していない日は、勤務がこの時間(分)を超えたら、所定の休憩を差し引く
+  breakAfterMinutes         Int      @default(360) @map("break_after_minutes")
   /// 仕入先の評価に使う、納期遵守率の目標と不良率の上限(%)
   supplierOnTimeTarget      Decimal  @default(95) @map("supplier_on_time_target") @db.Decimal(5, 2)
   supplierDefectLimit       Decimal  @default(2) @map("supplier_defect_limit") @db.Decimal(5, 2)
@@ -347,6 +362,7 @@ model Department {
   employees        Employee[]
   productionOrders ProductionOrder[]
   purchaseRequests PurchaseRequest[]
+  workLogs         WorkLog[]
 
   @@map("departments")
 }
@@ -372,12 +388,15 @@ model Employee {
   retirementDate DateTime?      @map("retirement_date") @db.Date
   email          String         @default("") @db.VarChar(254)
   phone          String         @default("") @db.VarChar(20)
+  /// いつもの勤務。NULL なら、会社の所定の勤務時間(パートでは、決まった時間なし)
+  workPatternId  String?        @map("work_pattern_id") @db.Uuid
   notes          String         @default("") @db.VarChar(1000)
   version        Int            @default(1)
   createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   department  Department   @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  workPattern WorkPattern? @relation(fields: [workPatternId], references: [id], onDelete: Restrict)
   user        User?
   customers   Customer[]
   quotations  Quotation[]
@@ -389,11 +408,18 @@ model Employee {
   productionOrders   ProductionOrder[]
   assignedOperations ProductionOrderOperation[]
 
-  attendanceRecords AttendanceRecord[]
-  attendanceMonths  AttendanceMonth[]
-  leaveRequests     LeaveRequest[]
+  attendanceRecords     AttendanceRecord[]
+  attendanceMonths      AttendanceMonth[]
+  attendanceCorrections AttendanceCorrection[]
+  leaveRequests         LeaveRequest[]
+  leaveGrants           LeaveGrant[]
+  shifts                EmployeeShift[]
+  rates                 EmployeeRate[]
+  defectReports         DefectReport[]
+  correctiveActions     CorrectiveAction[]
 
   @@index([departmentId])
+  @@index([workPatternId])
   @@index([nameKana])
   @@map("employees")
 }
@@ -442,15 +468,16 @@ model Customer {
   createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  salesRep    Employee?         @relation(fields: [salesRepId], references: [id], onDelete: Restrict)
-  products    Product[]
-  quotations  Quotation[]
-  salesOrders SalesOrder[]
-  shipments   Shipment[]
-  sales       Sale[]
-  invoices    Invoice[]
-  payments    Payment[]
-  receivables ReceivableEntry[]
+  salesRep      Employee?         @relation(fields: [salesRepId], references: [id], onDelete: Restrict)
+  products      Product[]
+  quotations    Quotation[]
+  salesOrders   SalesOrder[]
+  shipments     Shipment[]
+  sales         Sale[]
+  invoices      Invoice[]
+  payments      Payment[]
+  receivables   ReceivableEntry[]
+  defectReports DefectReport[]
 
   @@index([nameKana])
   @@index([salesRepId])
@@ -494,6 +521,7 @@ model Supplier {
   purchaseOrders       PurchaseOrder[]
   goodsReceipts        GoodsReceipt[]
   purchaseReturns      PurchaseReturn[]
+  defectReports        DefectReport[]
 
   @@index([nameKana])
   @@map("suppliers")
@@ -540,6 +568,8 @@ model Item {
   locations                ItemLocation[]
   stockMovements           StockMovement[]
   inspections              Inspection[]
+  inspectionStandards      InspectionStandard[]
+  defectReports            DefectReport[]
   saleLines                SaleLine[]
   stocktakeLines           StocktakeLine[]
 
@@ -900,10 +930,6 @@ model Process {
   isOutsourced         Boolean  @default(false) @map("is_outsourced")
   /// 外注する工程の標準の依頼先
   supplierId           String?  @map("supplier_id") @db.Uuid
-  /// 作業者の時間単価(円/時)
-  laborRate            Decimal  @default(0) @map("labor_rate") @db.Decimal(10, 2)
-  /// 機械や工場の経費の時間単価(円/時)
-  overheadRate         Decimal  @default(0) @map("overhead_rate") @db.Decimal(10, 2)
   /// 1 日に使える時間(分)。機械や人が複数ある場合は合計
   dailyCapacityMinutes Int      @default(480) @map("daily_capacity_minutes")
   notes                String   @default("") @db.VarChar(1000)
@@ -912,9 +938,11 @@ model Process {
   createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  supplier     Supplier?                  @relation(fields: [supplierId], references: [id], onDelete: Restrict)
-  routingSteps RoutingStep[]
-  operations   ProductionOrderOperation[]
+  supplier            Supplier?                  @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  rates               ProcessRate[]
+  routingSteps        RoutingStep[]
+  operations          ProductionOrderOperation[]
+  inspectionStandards InspectionStandard[]
 
   @@index([supplierId])
   @@map("processes")
@@ -1051,6 +1079,7 @@ model ProductionOrder {
   stockMovements StockMovement[]
   lot            Lot?
   costs          ProductionCost[]
+  defectReports  DefectReport[]
 
   @@index([status, plannedStart])
   @@index([itemId])
@@ -1099,6 +1128,10 @@ model ProductionOrderOperation {
   supplierId         String?         @map("supplier_id") @db.Uuid
   /// 段取りと加工の予定時間(分)
   plannedMinutes     Decimal         @map("planned_minutes") @db.Decimal(12, 1)
+  /// 計画したときの、段取りと製品 1 単位あたりの標準時間(分)
+  setupMinutes       Decimal         @default(0) @map("setup_minutes") @db.Decimal(8, 1)
+  runMinutes         Decimal         @default(0) @map("run_minutes") @db.Decimal(10, 3)
+  /// 見込み原価の計算に使った時間単価(円/時)
   laborRate          Decimal         @map("labor_rate") @db.Decimal(10, 2)
   overheadRate       Decimal         @map("overhead_rate") @db.Decimal(10, 2)
   outsourceUnitPrice Decimal         @map("outsource_unit_price") @db.Decimal(14, 2)
@@ -1131,6 +1164,84 @@ model ProductionOrderOperation {
   @@index([supplierId])
   @@index([assigneeId])
   @@map("production_order_operations")
+}
+
+enum LaborRateMethod {
+  /// 工程ごとの時間単価
+  PROCESS
+  /// 作業した社員の時間単価。登録のない社員では、工程の時間単価
+  EMPLOYEE
+}
+
+enum OverheadMethod {
+  /// 工程ごとの時間単価 × 作業時間
+  PROCESS_HOUR
+  /// 全工程に共通の時間単価 × 作業時間
+  COMMON_HOUR
+  /// 直接労務費(時間外の割増を除く) × 配賦率
+  LABOR_COST
+  /// 直接材料費 × 配賦率
+  MATERIAL_COST
+}
+
+/// 原価計算の基準。適用する日ごとに登録し、過去の基準は変えない
+model CostPolicy {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  effectiveFrom   DateTime        @unique @map("effective_from") @db.Date
+  laborMethod     LaborRateMethod @map("labor_method")
+  /// 所定の勤務時間の外に行った作業の割増率(%)
+  overtimePremium Decimal         @map("overtime_premium") @db.Decimal(5, 2)
+  overheadMethod  OverheadMethod  @map("overhead_method")
+  /// 共通の時間単価(円/時)か、配賦率(%)。工程ごとの時間単価を使う場合は 0
+  overheadRate    Decimal         @map("overhead_rate") @db.Decimal(10, 2)
+  notes           String          @default("") @db.VarChar(500)
+  createdById     String?         @map("created_by_id") @db.Uuid
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  createdBy User? @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@map("cost_policies")
+}
+
+/// 工程の時間単価。適用する日ごとに登録し、過去の単価は変えない
+model ProcessRate {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  processId     String   @map("process_id") @db.Uuid
+  effectiveFrom DateTime @map("effective_from") @db.Date
+  /// 作業者の時間単価(円/時)
+  laborRate     Decimal  @map("labor_rate") @db.Decimal(10, 2)
+  /// 機械や工場の経費の時間単価(円/時)
+  overheadRate  Decimal  @map("overhead_rate") @db.Decimal(10, 2)
+  notes         String   @default("") @db.VarChar(200)
+  createdById   String?  @map("created_by_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  process   Process @relation(fields: [processId], references: [id], onDelete: Cascade)
+  createdBy User?   @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([processId, effectiveFrom])
+  @@map("process_rates")
+}
+
+/// 原価計算に使う、社員の時間単価。給与の支給額ではない
+model EmployeeRate {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  employeeId    String   @map("employee_id") @db.Uuid
+  effectiveFrom DateTime @map("effective_from") @db.Date
+  /// 円/時
+  hourlyRate    Decimal  @map("hourly_rate") @db.Decimal(10, 2)
+  notes         String   @default("") @db.VarChar(200)
+  createdById   String?  @map("created_by_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  employee  Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  createdBy User?    @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([employeeId, effectiveFrom])
+  @@map("employee_rates")
 }
 
 /// 確定した製造原価。完成か中止のときに実際原価を残す。完成を取り消すと無効にし、次の完成で新しい行を作る
@@ -1694,54 +1805,72 @@ enum WorkType {
   REWORK
 }
 
-enum DefectType {
-  /// 寸法不良
-  DIMENSION
-  /// 外観不良(傷、打痕、汚れなど)
-  APPEARANCE
-  /// 材料不良
-  MATERIAL
-  /// 加工ミス
-  PROCESSING
-  OTHER
+/// 不良の分類。作業実績・検査・不適合で同じものを使う
+model DefectCategory {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  code      String   @unique @db.VarChar(20)
+  name      String   @unique @db.VarChar(50)
+  sortOrder Int      @map("sort_order")
+  isActive  Boolean  @default(true) @map("is_active")
+  version   Int      @default(1)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  workLogs          WorkLog[]
+  inspectionDefects InspectionDefect[]
+  defectReports     DefectReport[]
+
+  @@map("defect_categories")
 }
 
 /// 作業実績。工程ごと、社員ごとに、かかった時間と出来高を記録する
 model WorkLog {
-  id             String      @id @default(uuid(7)) @db.Uuid
-  operationId    String      @map("operation_id") @db.Uuid
-  employeeId     String      @map("employee_id") @db.Uuid
-  workType       WorkType    @map("work_type")
-  workDate       DateTime    @map("work_date") @db.Date
+  id               String    @id @default(uuid(7)) @db.Uuid
+  operationId      String    @map("operation_id") @db.Uuid
+  employeeId       String    @map("employee_id") @db.Uuid
+  /// 作業したときの所属。異動したあとも、当時の部署で集計する
+  departmentId     String    @map("department_id") @db.Uuid
+  workType         WorkType  @map("work_type")
+  workDate         DateTime  @map("work_date") @db.Date
   /// 開始と終了の時刻。作業中は終了が NULL。時刻の入力を始める前に手入力した記録では、どちらも NULL
-  startedAt      DateTime?   @map("started_at") @db.Timestamptz(3)
-  endedAt        DateTime?   @map("ended_at") @db.Timestamptz(3)
-  breakMinutes   Int         @default(0) @map("break_minutes")
+  startedAt        DateTime? @map("started_at") @db.Timestamptz(3)
+  endedAt          DateTime? @map("ended_at") @db.Timestamptz(3)
+  breakMinutes     Int       @default(0) @map("break_minutes")
   /// 休憩を除いた実際の作業時間(分)。作業中は NULL
-  minutes        Int?
-  goodQuantity   Decimal     @default(0) @map("good_quantity") @db.Decimal(14, 3)
-  defectQuantity Decimal     @default(0) @map("defect_quantity") @db.Decimal(14, 3)
-  defectType     DefectType? @map("defect_type")
-  /// 製造指示の工程から写した時間単価と、それで計算した原価
-  laborRate      Decimal     @map("labor_rate") @db.Decimal(10, 2)
-  overheadRate   Decimal     @map("overhead_rate") @db.Decimal(10, 2)
-  laborCost      Decimal     @default(0) @map("labor_cost") @db.Decimal(14, 2)
-  overheadCost   Decimal     @default(0) @map("overhead_cost") @db.Decimal(14, 2)
-  notes          String      @default("") @db.VarChar(200)
-  cancelledAt    DateTime?   @map("cancelled_at") @db.Timestamptz(3)
-  cancelledById  String?     @map("cancelled_by_id") @db.Uuid
-  cancelReason   String      @default("") @map("cancel_reason") @db.VarChar(500)
-  createdById    String?     @map("created_by_id") @db.Uuid
-  version        Int         @default(1)
-  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  minutes          Int?
+  /// 出来高に対する標準時間(分)。段取りの標準時間は、段取りの記録に時間の割合で分ける
+  standardMinutes  Decimal   @default(0) @map("standard_minutes") @db.Decimal(12, 1)
+  /// 作業時間のうち、その人の所定の勤務時間の外に行った分(分)
+  overtimeMinutes  Int       @default(0) @map("overtime_minutes")
+  goodQuantity     Decimal   @default(0) @map("good_quantity") @db.Decimal(14, 3)
+  defectQuantity   Decimal   @default(0) @map("defect_quantity") @db.Decimal(14, 3)
+  defectCategoryId String?   @map("defect_category_id") @db.Uuid
+  /// 作業日に適用していた時間単価(円/時)と時間外の割増率(%)、それで計算した原価
+  laborRate        Decimal   @map("labor_rate") @db.Decimal(10, 2)
+  overheadRate     Decimal   @map("overhead_rate") @db.Decimal(10, 2)
+  overtimePremium  Decimal   @default(0) @map("overtime_premium") @db.Decimal(5, 2)
+  laborCost        Decimal   @default(0) @map("labor_cost") @db.Decimal(14, 2)
+  overheadCost     Decimal   @default(0) @map("overhead_cost") @db.Decimal(14, 2)
+  notes            String    @default("") @db.VarChar(200)
+  cancelledAt      DateTime? @map("cancelled_at") @db.Timestamptz(3)
+  cancelledById    String?   @map("cancelled_by_id") @db.Uuid
+  cancelReason     String    @default("") @map("cancel_reason") @db.VarChar(500)
+  createdById      String?   @map("created_by_id") @db.Uuid
+  version          Int       @default(1)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  operation   ProductionOrderOperation @relation(fields: [operationId], references: [id], onDelete: Restrict)
-  employee    Employee                 @relation(fields: [employeeId], references: [id], onDelete: Restrict)
-  createdBy   User?                    @relation("WorkLogCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  cancelledBy User?                    @relation("WorkLogCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict)
+  operation      ProductionOrderOperation @relation(fields: [operationId], references: [id], onDelete: Restrict)
+  employee       Employee                 @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  department     Department               @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  defectCategory DefectCategory?          @relation(fields: [defectCategoryId], references: [id], onDelete: Restrict)
+  createdBy      User?                    @relation("WorkLogCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  cancelledBy    User?                    @relation("WorkLogCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict)
+  defectReports  DefectReport[]
 
   @@index([operationId])
+  @@index([departmentId, workDate])
+  @@index([defectCategoryId])
   @@index([employeeId, workDate(sort: Desc)])
   @@index([workDate(sort: Desc), id(sort: Desc)])
   @@map("work_logs")
@@ -1754,6 +1883,20 @@ enum InspectionType {
   IN_PROCESS
   /// 最終検査。承認すると完成品を入庫する
   FINAL
+}
+
+enum InspectionResult {
+  PASSED
+  /// 基準から外れた項目があるが、理由を残して合格とした(特別採用)
+  SPECIAL
+  FAILED
+}
+
+enum SamplingMethod {
+  /// 全数検査
+  ALL
+  /// 抜取検査
+  SAMPLE
 }
 
 enum InspectionStatus {
@@ -1778,9 +1921,15 @@ model Inspection {
   warehouseId        String?          @map("warehouse_id") @db.Uuid
   inspectionDate     DateTime         @map("inspection_date") @db.Date
   inspectorId        String           @map("inspector_id") @db.Uuid
+  /// 検査に使った検査基準の版。基準を決めていない品目では NULL
+  standardId         String?          @map("standard_id") @db.Uuid
   /// 検査した数。合格数は、ここから不合格数を引いて求める
   quantity           Decimal          @db.Decimal(14, 3)
   defectQuantity     Decimal          @default(0) @map("defect_quantity") @db.Decimal(14, 3)
+  /// 合格と判定できる不良率の上限(%)
+  allowedDefectRate  Decimal          @default(0) @map("allowed_defect_rate") @db.Decimal(5, 2)
+  /// ロット全体の判定
+  result             InspectionResult
   notes              String           @default("") @db.VarChar(1000)
   requestedById      String?          @map("requested_by_id") @db.Uuid
   approvedById       String?          @map("approved_by_id") @db.Uuid
@@ -1801,11 +1950,14 @@ model Inspection {
   requestedBy      User?                     @relation("InspectionRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
   approvedBy       User?                     @relation("InspectionApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
   createdBy        User?                     @relation("InspectionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  standard         InspectionStandard?       @relation(fields: [standardId], references: [id], onDelete: Restrict)
   measurements     InspectionMeasurement[]
   defects          InspectionDefect[]
   stockMovements   StockMovement[]
+  defectReports    DefectReport[]
 
   @@index([status, inspectionDate(sort: Desc)])
+  @@index([standardId])
   @@index([itemId, type])
   @@index([productionOrderId])
   @@index([operationId])
@@ -1817,41 +1969,242 @@ model Inspection {
 
 /// 検査項目ごとの測定結果
 model InspectionMeasurement {
-  id            String   @id @default(uuid(7)) @db.Uuid
-  inspectionId  String   @map("inspection_id") @db.Uuid
-  lineNumber    Int      @map("line_number")
-  name          String   @db.VarChar(50)
+  id             String   @id @default(uuid(7)) @db.Uuid
+  inspectionId   String   @map("inspection_id") @db.Uuid
+  lineNumber     Int      @map("line_number")
+  /// 検査基準にある項目。検査のときに加えた項目では NULL
+  standardItemId String?  @map("standard_item_id") @db.Uuid
+  name           String   @db.VarChar(50)
+  /// 測定の方法や器具
+  method         String   @default("") @db.VarChar(50)
+  /// 数値で判定しない項目の、合格とする基準
+  criteria       String   @default("") @db.VarChar(100)
   /// 規格の下限と上限。外観など、数値で判定しない項目では NULL
-  lowerLimit    Decimal? @map("lower_limit") @db.Decimal(12, 4)
-  upperLimit    Decimal? @map("upper_limit") @db.Decimal(12, 4)
-  unit          String   @default("") @db.VarChar(10)
-  measuredValue Decimal? @map("measured_value") @db.Decimal(12, 4)
-  isPassed      Boolean  @map("is_passed")
-  notes         String   @default("") @db.VarChar(100)
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  lowerLimit     Decimal? @map("lower_limit") @db.Decimal(12, 4)
+  upperLimit     Decimal? @map("upper_limit") @db.Decimal(12, 4)
+  unit           String   @default("") @db.VarChar(10)
+  measuredValue  Decimal? @map("measured_value") @db.Decimal(12, 4)
+  isPassed       Boolean  @map("is_passed")
+  notes          String   @default("") @db.VarChar(100)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  inspection Inspection @relation(fields: [inspectionId], references: [id], onDelete: Restrict)
+  inspection   Inspection              @relation(fields: [inspectionId], references: [id], onDelete: Restrict)
+  standardItem InspectionStandardItem? @relation(fields: [standardItemId], references: [id], onDelete: Restrict)
 
   @@unique([inspectionId, lineNumber])
+  @@index([standardItemId])
   @@map("inspection_measurements")
 }
 
 /// 不合格の内訳
 model InspectionDefect {
-  id           String     @id @default(uuid(7)) @db.Uuid
-  inspectionId String     @map("inspection_id") @db.Uuid
-  lineNumber   Int        @map("line_number")
-  type         DefectType
-  quantity     Decimal    @db.Decimal(14, 3)
-  notes        String     @default("") @db.VarChar(200)
-  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id               String   @id @default(uuid(7)) @db.Uuid
+  inspectionId     String   @map("inspection_id") @db.Uuid
+  lineNumber       Int      @map("line_number")
+  defectCategoryId String   @map("defect_category_id") @db.Uuid
+  quantity         Decimal  @db.Decimal(14, 3)
+  notes            String   @default("") @db.VarChar(200)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  inspection Inspection @relation(fields: [inspectionId], references: [id], onDelete: Restrict)
+  inspection     Inspection     @relation(fields: [inspectionId], references: [id], onDelete: Restrict)
+  defectCategory DefectCategory @relation(fields: [defectCategoryId], references: [id], onDelete: Restrict)
 
   @@unique([inspectionId, lineNumber])
+  @@index([defectCategoryId])
   @@map("inspection_defects")
+}
+
+/// 検査基準。1 行が 1 つの版で、内容を変えるときは新しい版を登録する
+model InspectionStandard {
+  id                String         @id @default(uuid(7)) @db.Uuid
+  itemId            String         @map("item_id") @db.Uuid
+  type              InspectionType
+  /// 工程内検査の対象の工程(CHECK 制約あり)
+  processId         String?        @map("process_id") @db.Uuid
+  revision          Int
+  sampling          SamplingMethod @default(ALL)
+  /// 抜取検査で調べる数
+  sampleSize        Decimal?       @map("sample_size") @db.Decimal(14, 3)
+  /// 合格と判定できる不良率の上限(%)
+  allowedDefectRate Decimal        @default(0) @map("allowed_defect_rate") @db.Decimal(5, 2)
+  /// 改訂の内容
+  notes             String         @default("") @db.VarChar(500)
+  /// 新しい版に替わったか、使わなくなった日時。使用中の版は、対象ごとに 1 つだけ(部分的な一意索引をマイグレーションで作る)
+  retiredAt         DateTime?      @map("retired_at") @db.Timestamptz(3)
+  createdById       String?        @map("created_by_id") @db.Uuid
+  version           Int            @default(1)
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  item        Item                     @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  process     Process?                 @relation(fields: [processId], references: [id], onDelete: Restrict)
+  createdBy   User?                    @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  items       InspectionStandardItem[]
+  inspections Inspection[]
+
+  @@index([itemId, type])
+  @@index([processId])
+  @@map("inspection_standards")
+}
+
+/// 検査基準の検査項目と、合格とする基準
+model InspectionStandardItem {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  standardId String   @map("standard_id") @db.Uuid
+  lineNumber Int      @map("line_number")
+  name       String   @db.VarChar(50)
+  /// 測定の方法や器具
+  method     String   @default("") @db.VarChar(50)
+  lowerLimit Decimal? @map("lower_limit") @db.Decimal(12, 4)
+  upperLimit Decimal? @map("upper_limit") @db.Decimal(12, 4)
+  unit       String   @default("") @db.VarChar(10)
+  /// 数値で判定しない項目の、合格とする基準
+  criteria   String   @default("") @db.VarChar(100)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  standard     InspectionStandard      @relation(fields: [standardId], references: [id], onDelete: Restrict)
+  measurements InspectionMeasurement[]
+
+  @@unique([standardId, lineNumber])
+  @@map("inspection_standard_items")
+}
+
+enum DefectSource {
+  /// 検査で見つけた不良
+  INSPECTION
+  /// 製造中に見つけた不良
+  PRODUCTION
+  /// 得意先からの連絡
+  CUSTOMER
+  OTHER
+}
+
+enum DefectReportStatus {
+  /// 原因を調べている
+  OPEN
+  /// 対策を進めている
+  IN_PROGRESS
+  CLOSED
+  CANCELLED
+}
+
+/// 不適合になった物の扱い
+enum DefectDisposition {
+  /// 手直しして使う
+  REWORK
+  /// 廃棄
+  SCRAP
+  /// 特別採用
+  ACCEPT
+  /// 仕入先へ返品
+  RETURN
+  OTHER
+}
+
+/// 不適合の報告。原因と対策を記録し、対策の効果を確認して完了にする
+model DefectReport {
+  id                String             @id @default(uuid(7)) @db.Uuid
+  number            String             @unique @db.VarChar(20)
+  status            DefectReportStatus @default(OPEN)
+  source            DefectSource
+  occurredOn        DateTime           @map("occurred_on") @db.Date
+  itemId            String             @map("item_id") @db.Uuid
+  /// 見つけたときの記録。どちらもない場合は、得意先からの連絡など
+  inspectionId      String?            @map("inspection_id") @db.Uuid
+  workLogId         String?            @map("work_log_id") @db.Uuid
+  productionOrderId String?            @map("production_order_id") @db.Uuid
+  supplierId        String?            @map("supplier_id") @db.Uuid
+  customerId        String?            @map("customer_id") @db.Uuid
+  defectCategoryId  String             @map("defect_category_id") @db.Uuid
+  quantity          Decimal            @db.Decimal(14, 3)
+  description       String             @db.VarChar(1000)
+  disposition       DefectDisposition?
+  dispositionNotes  String             @default("") @map("disposition_notes") @db.VarChar(500)
+  cause             String             @default("") @db.VarChar(1000)
+  reporterId        String             @map("reporter_id") @db.Uuid
+  closedAt          DateTime?          @map("closed_at") @db.Timestamptz(3)
+  closedById        String?            @map("closed_by_id") @db.Uuid
+  closeNotes        String             @default("") @map("close_notes") @db.VarChar(500)
+  cancelReason      String             @default("") @map("cancel_reason") @db.VarChar(500)
+  createdById       String?            @map("created_by_id") @db.Uuid
+  version           Int                @default(1)
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  item            Item               @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  inspection      Inspection?        @relation(fields: [inspectionId], references: [id], onDelete: Restrict)
+  workLog         WorkLog?           @relation(fields: [workLogId], references: [id], onDelete: Restrict)
+  productionOrder ProductionOrder?   @relation(fields: [productionOrderId], references: [id], onDelete: Restrict)
+  supplier        Supplier?          @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  customer        Customer?          @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  defectCategory  DefectCategory     @relation(fields: [defectCategoryId], references: [id], onDelete: Restrict)
+  reporter        Employee           @relation(fields: [reporterId], references: [id], onDelete: Restrict)
+  closedBy        User?              @relation("DefectReportClosedBy", fields: [closedById], references: [id], onDelete: Restrict)
+  createdBy       User?              @relation("DefectReportCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  actions         CorrectiveAction[]
+
+  @@index([status, occurredOn(sort: Desc)])
+  @@index([occurredOn])
+  @@index([itemId])
+  @@index([inspectionId])
+  @@index([workLogId])
+  @@index([productionOrderId])
+  @@index([supplierId])
+  @@index([customerId])
+  @@index([defectCategoryId])
+  @@index([reporterId])
+  @@map("defect_reports")
+}
+
+enum CorrectiveActionType {
+  /// 応急処置(流出の防止や選別)
+  IMMEDIATE
+  /// 是正処置(原因を取り除く)
+  CORRECTIVE
+  /// 予防処置(ほかの製品や工程への展開)
+  PREVENTIVE
+}
+
+enum CorrectiveActionStatus {
+  OPEN
+  /// 実施した。効果の確認を待っている
+  DONE
+  /// 効果を確認した
+  VERIFIED
+}
+
+/// 不適合への対策
+model CorrectiveAction {
+  id             String                 @id @default(uuid(7)) @db.Uuid
+  defectReportId String                 @map("defect_report_id") @db.Uuid
+  type           CorrectiveActionType
+  description    String                 @db.VarChar(500)
+  assigneeId     String                 @map("assignee_id") @db.Uuid
+  dueDate        DateTime               @map("due_date") @db.Date
+  status         CorrectiveActionStatus @default(OPEN)
+  completedOn    DateTime?              @map("completed_on") @db.Date
+  /// 実施した内容
+  result         String                 @default("") @db.VarChar(500)
+  completedById  String?                @map("completed_by_id") @db.Uuid
+  verifiedAt     DateTime?              @map("verified_at") @db.Timestamptz(3)
+  verifiedById   String?                @map("verified_by_id") @db.Uuid
+  /// 効果を確認した結果
+  verification   String                 @default("") @db.VarChar(500)
+  createdAt      DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  defectReport DefectReport @relation(fields: [defectReportId], references: [id], onDelete: Restrict)
+  assignee     Employee     @relation(fields: [assigneeId], references: [id], onDelete: Restrict)
+  completedBy  User?        @relation("CorrectiveActionCompletedBy", fields: [completedById], references: [id], onDelete: Restrict)
+  verifiedBy   User?        @relation("CorrectiveActionVerifiedBy", fields: [verifiedById], references: [id], onDelete: Restrict)
+
+  @@index([defectReportId])
+  @@index([status, dueDate])
+  @@index([assigneeId])
+  @@map("corrective_actions")
 }
 
 // ============================================================
@@ -2294,6 +2647,46 @@ model StocktakeLine {
 // 勤怠
 // ============================================================
 
+/// 勤務パターン(日勤・早番など)。始業より終業が早い時刻なら、翌日まで続く勤務
+model WorkPattern {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  code         String   @unique @db.VarChar(20)
+  name         String   @unique @db.VarChar(50)
+  /// HH:MM
+  startTime    String   @map("start_time") @db.VarChar(5)
+  endTime      String   @map("end_time") @db.VarChar(5)
+  breakMinutes Int      @map("break_minutes")
+  sortOrder    Int      @map("sort_order")
+  isActive     Boolean  @default(true) @map("is_active")
+  version      Int      @default(1)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  employees Employee[]
+  shifts    EmployeeShift[]
+
+  @@map("work_patterns")
+}
+
+/// 日ごとの勤務予定。いつもの勤務や稼働日カレンダーと違う日だけを登録する
+model EmployeeShift {
+  employeeId    String   @map("employee_id") @db.Uuid
+  workDate      DateTime @map("work_date") @db.Date
+  /// NULL は、この日を休みにしたことを表す
+  workPatternId String?  @map("work_pattern_id") @db.Uuid
+  notes         String   @default("") @db.VarChar(100)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  employee    Employee     @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  workPattern WorkPattern? @relation(fields: [workPatternId], references: [id], onDelete: Restrict)
+
+  @@id([employeeId, workDate])
+  @@index([workDate])
+  @@index([workPatternId])
+  @@map("employee_shifts")
+}
+
 enum AttendanceType {
   WORK
   /// 有給休暇(全日)
@@ -2368,13 +2761,93 @@ model AttendanceRecord {
   createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  employee     Employee      @relation(fields: [employeeId], references: [id], onDelete: Restrict)
-  leaveRequest LeaveRequest? @relation(fields: [leaveRequestId], references: [id], onDelete: Restrict)
+  employee     Employee          @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  leaveRequest LeaveRequest?     @relation(fields: [leaveRequestId], references: [id], onDelete: Restrict)
+  breaks       AttendanceBreak[]
 
   @@unique([employeeId, workDate])
   @@index([workDate])
   @@index([leaveRequestId])
   @@map("attendance_records")
+}
+
+/// 休憩の打刻。休憩中は終了が NULL
+model AttendanceBreak {
+  id                 String    @id @default(uuid(7)) @db.Uuid
+  attendanceRecordId String    @map("attendance_record_id") @db.Uuid
+  startedAt          DateTime  @map("started_at") @db.Timestamptz(3)
+  endedAt            DateTime? @map("ended_at") @db.Timestamptz(3)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  record AttendanceRecord @relation(fields: [attendanceRecordId], references: [id], onDelete: Cascade)
+
+  @@index([attendanceRecordId, startedAt])
+  @@map("attendance_breaks")
+}
+
+enum AttendanceCorrectionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+/// 勤怠の修正。本人の申請と、勤怠を管理する人が直した内容を、どちらも残す
+model AttendanceCorrection {
+  id                 String                     @id @default(uuid(7)) @db.Uuid
+  employeeId         String                     @map("employee_id") @db.Uuid
+  workDate           DateTime                   @map("work_date") @db.Date
+  status             AttendanceCorrectionStatus @default(PENDING)
+  /// 修正後の内容。区分が NULL なら、その日の記録を消す
+  type               AttendanceType?
+  clockInAt          DateTime?                  @map("clock_in_at") @db.Timestamptz(3)
+  clockOutAt         DateTime?                  @map("clock_out_at") @db.Timestamptz(3)
+  breakMinutes       Int                        @default(0) @map("break_minutes")
+  notes              String                     @default("") @db.VarChar(200)
+  /// 修正前の内容。区分が NULL なら、記録がなかった
+  beforeType         AttendanceType?            @map("before_type")
+  beforeClockInAt    DateTime?                  @map("before_clock_in_at") @db.Timestamptz(3)
+  beforeClockOutAt   DateTime?                  @map("before_clock_out_at") @db.Timestamptz(3)
+  beforeBreakMinutes Int                        @default(0) @map("before_break_minutes")
+  reason             String                     @db.VarChar(500)
+  requestedById      String?                    @map("requested_by_id") @db.Uuid
+  decidedById        String?                    @map("decided_by_id") @db.Uuid
+  decidedAt          DateTime?                  @map("decided_at") @db.Timestamptz(3)
+  rejectionReason    String                     @default("") @map("rejection_reason") @db.VarChar(500)
+  version            Int                        @default(1)
+  createdAt          DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  requestedBy User?    @relation("CorrectionRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
+  decidedBy   User?    @relation("CorrectionDecidedBy", fields: [decidedById], references: [id], onDelete: Restrict)
+
+  /// 承認待ちの申請は、社員と日付ごとに 1 件だけ(部分的な一意索引をマイグレーションで作る)
+  @@index([employeeId, workDate])
+  @@index([status, workDate])
+  @@map("attendance_corrections")
+}
+
+/// 有給休暇の付与。期限の近いものから使う
+model LeaveGrant {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  employeeId  String   @map("employee_id") @db.Uuid
+  grantedOn   DateTime @map("granted_on") @db.Date
+  /// 使える最後の日
+  expiresOn   DateTime @map("expires_on") @db.Date
+  days        Decimal  @db.Decimal(4, 1)
+  notes       String   @default("") @db.VarChar(200)
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  employee  Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  createdBy User?    @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([employeeId, grantedOn])
+  @@index([expiresOn])
+  @@map("leave_grants")
 }
 
 enum AttendanceMonthStatus {
@@ -2394,6 +2867,10 @@ model AttendanceMonth {
   leaveDays        Decimal               @default(0) @map("leave_days") @db.Decimal(4, 1)
   absenceDays      Int                   @default(0) @map("absence_days")
   lateCount        Int                   @default(0) @map("late_count")
+  lateMinutes      Int                   @default(0) @map("late_minutes")
+  /// 早退の回数と時間
+  earlyCount       Int                   @default(0) @map("early_count")
+  earlyMinutes     Int                   @default(0) @map("early_minutes")
   workedMinutes    Int                   @default(0) @map("worked_minutes")
   overtimeMinutes  Int                   @default(0) @map("overtime_minutes")
   holidayMinutes   Int                   @default(0) @map("holiday_minutes")

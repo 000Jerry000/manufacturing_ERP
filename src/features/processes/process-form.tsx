@@ -83,11 +83,17 @@ export function ProcessForm({ editing, defaultValues, supplier }: ProcessFormPro
         description={
           isOutsourced
             ? "外注する工程の原価は、製品ごとの工程に登録する外注単価で計算します。"
-            : "作業時間に単価をかけて、製造原価を計算します。"
+            : editing
+              ? "時間単価は、「製造原価」の「基準と単価」で、適用を始める日を決めて変更します。"
+              : "作業時間に単価をかけて、製造原価を計算します。"
         }
       >
-        <TextField control={control} name="laborRate" label="労務費の単価" required inputMode="decimal" suffix="円/時" />
-        <TextField control={control} name="overheadRate" label="経費の単価" required inputMode="decimal" suffix="円/時" />
+        {!editing && (
+          <>
+            <TextField control={control} name="laborRate" label="労務費の単価" required inputMode="decimal" suffix="円/時" />
+            <TextField control={control} name="overheadRate" label="経費の単価" required inputMode="decimal" suffix="円/時" />
+          </>
+        )}
         <TextField
           control={control}
           name="dailyCapacityMinutes"

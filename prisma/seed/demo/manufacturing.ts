@@ -1,6 +1,4 @@
-import { timeOn } from "@/features/attendance/calc";
 import { getPositions } from "@/features/inventory/positions";
-import { inspectionSchema } from "@/features/inspections/schema";
 import * as inspections from "@/features/inspections/service";
 import { materialMovementSchema } from "@/features/production/material-schema";
 import { moveMaterials } from "@/features/production/materials";
@@ -14,8 +12,9 @@ import { type WorkLogFormValues, correctWorkSchema, workLogSchema } from "@/feat
 import { recordWork, updateWork } from "@/features/work-logs/service";
 import type { Item, Prisma, WorkType } from "@/generated/prisma/client";
 import { fromIsoDate, startOfBusinessDay, toIsoDate } from "@/lib/format";
+import { timeOn } from "@/lib/work-calendar";
 import { db } from "@/server/db";
-import { DEFAULT_MEASUREMENTS, MEASUREMENTS } from "./scenario";
+import type { Quality } from "./quality";
 import { Shift, clockText } from "./shift";
 import type { Staff } from "./staff";
 import type { Day } from "./world";
@@ -35,27 +34,29 @@ const WORKERS: Record<string, string[]> = {
 };
 /** ログインして自分で実績を入力する作業者 */
 const WORKER_WITH_ACCOUNT = "E0005";
-const INSPECTOR = "E0019";
-/** 1 日のうち、作業として記録する時間の上限(分)。残りは準備や片付けなど */
-const DAILY_MINUTES = { FULL_TIME: 440, PART_TIME: 280 };
-/** 始業の時刻(0 時からの分) */
-const OPENING_MINUTE = { FULL_TIME: 8 * 60 + 30, PART_TIME: 9 * 60 };
+/** 残業しない日に、終業のどれだけ前に作業を終えるか(分)。残りは片付けなど */
+const CLOSING_MINUTES = { FULL_TIME: 35, PART_TIME: 15 };
+/** 終業のあと、この時間(分)より長く残った日は、残業して作業を続けている */
+const OVERTIME_FROM = 30;
 /** 先に出庫せず、完成のときに使った数を登録する部材 */
 const USED_AT_COMPLETION = "M00040";
 
 type MaterialLine = Prisma.ProductionOrderMaterialGetPayload<{ include: { item: true } }>;
 const isIssuedFirst = (line: MaterialLine) => line.item.code !== USED_AT_COMPLETION;
 
-const DEFECT_TYPES = ["DIMENSION", "DIMENSION", "APPEARANCE", "PROCESSING", "MATERIAL"] as const;
+const DEFECTS = ["DIMENSION", "DIMENSION", "APPEARANCE", "PROCESSING", "MATERIAL"] as const;
 
 /** 生産管理と製造現場の 1 日 */
 export class Factory {
-  constructor(private readonly staff: Staff) {}
+  constructor(
+    private readonly staff: Staff,
+    private readonly quality: Quality,
+  ) {}
 
   async run(day: Day) {
     // 最後の 2 日は完成を登録せず、昨日は部材を出庫しなかったことにして、デモで試せる仕事を残す
     await this.reviseMasters(day);
-    await this.inspect(day);
+    await this.quality.inspectProducts(day);
     if (day.daysAgo > 2) await this.complete(day);
     await this.planSalesOrders(day);
     await this.replenish(day);
@@ -210,18 +211,24 @@ export class Factory {
   }
 
   /** 出勤した時刻から始まる、作業者ごとの 1 日 */
-  private async shiftsOf(day: Day) {
-    const records = await db.attendanceRecord.findMany({
-      where: { workDate: fromIsoDate(day.date), type: "WORK" },
-      include: { employee: true },
-    });
+  private shiftsOf(day: Day) {
     const shifts = new Map<string, Shift>();
     for (const code of new Set(Object.values(WORKERS).flat())) {
-      const type = this.staff.isPartTime(code) ? "PART_TIME" : "FULL_TIME";
-      const clockIn = day.minuteOf(records.find((row) => row.employee.code === code)?.clockInAt);
+      const presence = this.staff.presenceOn(code, day.date);
+      if (!presence) {
+        shifts.set(code, new Shift(0, 0));
+        continue;
+      }
+      const [startsAt, endsAt, clockIn, clockOut] = [
+        presence.startsAt,
+        presence.endsAt,
+        presence.clockInAt,
+        presence.clockOutAt,
+      ].map((value) => day.minuteOf(value)) as [number, number, number, number];
       // 朝礼と準備をしてから、作業を始める
-      const start = Math.max(OPENING_MINUTE[type], clockIn) + 5;
-      shifts.set(code, new Shift(start, this.staff.isOff(code, day.date) ? 0 : DAILY_MINUTES[type]));
+      const start = Math.max(startsAt, clockIn) + 5;
+      const closing = endsAt - CLOSING_MINUTES[this.staff.isPartTime(code) ? "PART_TIME" : "FULL_TIME"];
+      shifts.set(code, new Shift(start, clockOut >= endsAt + OVERTIME_FROM ? clockOut - 15 : Math.min(closing, clockOut - 10)));
     }
     return shifts;
   }
@@ -229,7 +236,7 @@ export class Factory {
   /** 納期の近い製造指示から、1 日に 1 工程ずつ進める。手が空いていれば、予定より早く始める */
   private async work(day: Day, issuedAt: Map<string, Date | undefined>) {
     const { random } = day.world;
-    const shifts = await this.shiftsOf(day);
+    const shifts = this.shiftsOf(day);
     const orders = await db.productionOrder.findMany({
       where: { status: { in: ["RELEASED", "IN_PROGRESS"] } },
       include: {
@@ -271,7 +278,7 @@ export class Factory {
             breakMinutes: String(times.breakMinutes),
             goodQuantity: String(good),
             defectQuantity: String(defect),
-            defectType: defect > 0 ? random.pick(DEFECT_TYPES) : "NONE",
+            defectCategoryId: defect > 0 ? day.world.defectId(random.pick(DEFECTS)) : "",
             notes: "",
             complete: isLast ? "YES" : "NO",
           });
@@ -288,7 +295,14 @@ export class Factory {
         if (count < 1) continue;
         const defect = count >= 20 && random.chance(0.14) ? Math.max(1, Math.round(count * random.between(0.005, 0.025))) : 0;
         remaining -= count;
-        await log("RUN", Math.max(1, Math.round(count * pace)), count - defect, defect, remaining === 0);
+        const minutes = Math.max(1, Math.round(count * pace));
+        // 寸法やバリを直せば使えるものは、続けて手直しする
+        const rework = count >= 30 && random.chance(0.12) ? Math.round(count * random.between(0.03, 0.06)) : 0;
+        const reworkMinutes = Math.max(10, Math.round(rework * pace * 0.7));
+        const canRework = rework > 0 && shift.free(earliest) >= minutes + reworkMinutes;
+        const good = count - defect;
+        await log("RUN", minutes, canRework ? good - rework : good, defect, remaining === 0 && !canRework);
+        if (canRework) await log("REWORK", reworkMinutes, rework, 0, remaining === 0);
       }
     }
   }
@@ -315,52 +329,6 @@ export class Factory {
       { id, version },
       correctWorkSchema.parse({ ...input, employeeId, reason: "昼休みの時間を引いていなかったため" }),
     );
-  }
-
-  /** 前の日までに全工程が終わった製造指示の最終検査 */
-  private async inspect(day: Day) {
-    // 検査を登録する人が休みの日は、翌日に行う
-    if (this.staff.isOff(WORKER_WITH_ACCOUNT, day.date) || this.staff.isOff(INSPECTOR, day.date)) return;
-    const { random } = day.world;
-    const orders = await db.productionOrder.findMany({
-      where: { status: "INSPECTION", inspections: { none: { type: "FINAL", status: { not: "CANCELLED" } } } },
-      include: { item: true, operations: { orderBy: { sequence: "asc" } } },
-      orderBy: { number: "asc" },
-    });
-    for (const order of orders) {
-      const quantity = order.operations.at(-1)!.goodQuantity.toNumber();
-      const defect = quantity >= 50 && random.chance(0.15) ? random.int(1, 2) : 0;
-      const measurements = (MEASUREMENTS[order.item.code] ?? DEFAULT_MEASUREMENTS).map(([name, lower, upper, unit]) => {
-        const [from, to] = [Number(lower || "0"), Number(upper)];
-        const digits = Math.max(...[lower, upper].map((value) => value.split(".")[1]?.length ?? 0));
-        return {
-          name,
-          lowerLimit: lower,
-          upperLimit: upper,
-          unit,
-          measuredValue: upper && (from + (to - from) * random.between(0.2, 0.8)).toFixed(digits),
-          judgement: "PASS",
-          notes: "",
-        };
-      });
-      const appearance = { name: "外観", lowerLimit: "", upperLimit: "", unit: "", measuredValue: "", judgement: "PASS", notes: "きず・打痕・バリ" };
-      const context = day.as("worker");
-      const { id } = await inspections.createInspection(
-        context,
-        inspectionSchema.parse({
-          type: "FINAL",
-          targetId: order.id,
-          warehouseId: day.world.warehouseId("PRODUCT"),
-          inspectionDate: day.date,
-          inspectorId: day.world.employees.get(INSPECTOR)!.id,
-          quantity: String(quantity),
-          notes: "",
-          measurements: [...measurements, appearance],
-          defects: defect > 0 ? [{ type: "APPEARANCE", quantity: String(defect), notes: "打痕" }] : [],
-        }),
-      );
-      await inspections.requestInspectionApproval(day.as("worker"), { id, version: 1 });
-    }
   }
 
   /** 検査に合格した製造指示を完成にする。梱包に使ったトレーは、このときに消費する */

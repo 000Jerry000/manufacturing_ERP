@@ -53,12 +53,12 @@ export default async function ProcessMasterPage({ searchParams }: PageProps<"/pr
         showRate && {
           label: "労務費(円/時)",
           align: "right",
-          value: (row) => (row.isOutsourced ? "–" : formatDecimal(row.laborRate)),
+          value: (row) => (row.isOutsourced ? "–" : formatDecimal(row.rates[0]?.laborRate ?? 0)),
         },
         showRate && {
           label: "経費(円/時)",
           align: "right",
-          value: (row) => (row.isOutsourced ? "–" : formatDecimal(row.overheadRate)),
+          value: (row) => (row.isOutsourced ? "–" : formatDecimal(row.rates[0]?.overheadRate ?? 0)),
         },
         {
           label: "1日の能力",

@@ -12,6 +12,9 @@ import { employeeIdOf, materialWarehouse, planner, productWarehouse, today, work
 
 export const worker = await contextFor("worker");
 
+/** 不良の分類の ID */
+export const defectId = async (code: string) => (await db.defectCategory.findUniqueOrThrow({ where: { code } })).id;
+
 export const orderOf = (id: string) =>
   db.productionOrder.findUniqueOrThrow({
     where: { id },
@@ -45,7 +48,7 @@ export const record = async (
       ...(await workSlot(await employeeIdOf(by), minutes)),
       goodQuantity: good,
       defectQuantity: defect,
-      defectType: defect ? "DIMENSION" : "NONE",
+      defectCategoryId: defect ? await defectId("DIMENSION") : "",
       complete: complete ? "YES" : "NO",
       notes: "",
     }),
@@ -85,12 +88,13 @@ export async function createInspection({ type, targetId, quantity, defect, wareh
       warehouseId,
       inspectionDate: today,
       inspectorId: await employeeIdOf(worker),
+      standardId: "",
       quantity,
       notes: "",
       measurements: [
-        { name: "外径", lowerLimit: "19.98", upperLimit: "20.02", unit: "mm", measuredValue: "20.01", judgement: "PASS", notes: "" },
+        { standardItemId: "", name: "外径", lowerLimit: "19.98", upperLimit: "20.02", unit: "mm", measuredValue: "20.01", judgement: "PASS", notes: "" },
       ],
-      defects: defect ? [{ type: "APPEARANCE", quantity: defect, notes: "打痕" }] : [],
+      defects: defect ? [{ defectCategoryId: await defectId("APPEARANCE"), quantity: defect, notes: "打痕" }] : [],
     }),
   );
 }

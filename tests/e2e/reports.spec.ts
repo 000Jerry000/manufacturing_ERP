@@ -43,8 +43,27 @@ test("経営分析の期間を切り替え、表と同じ内容を出力でき�
     ["購買", "購買の分析"],
     ["在庫", "在庫の分析"],
     ["売掛金", "売掛金の分析"],
+    ["労務", "労務の分析"],
+    ["原価", "原価の分析"],
   ] as const) {
     await page.getByRole("navigation", { name: "分析の切り替え" }).getByRole("link", { name, exact: true }).click();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
   }
+});
+
+test("経営ダッシュボードの数字から、元になった分析を開ける", async ({ page }) => {
+  await loginAs(page, "management", DEMO_PASSWORD);
+  await page.getByRole("navigation", { name: "メインメニュー" }).getByRole("link", { name: "経営ダッシュボード" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("経営ダッシュボード");
+  for (const name of ["売上高と粗利", "不良率", "製造原価の見込みと実際", "1人あたりの残業時間"]) {
+    await expect(page.getByRole("figure", { name })).toBeVisible();
+  }
+  await page.getByRole("main").getByRole("link", { name: /原価の差異率/ }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("原価の分析");
+
+  // 期間を変えて、Excel でも出力できる
+  await page.goto("/management?period=RECENT_6");
+  const link = page.getByRole("link", { name: "月別の主な指標をExcelで出力" });
+  const file = await page.request.get((await link.getAttribute("href"))!);
+  expect(file.headers()["content-type"]).toContain("spreadsheetml");
 });

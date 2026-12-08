@@ -5,10 +5,12 @@ import { businessToday, formatTime, fromIsoDate } from "@/lib/format";
 import { db } from "@/server/db";
 import { dateRange, pageOf } from "@/server/list-query";
 
-/** 呼び出し側で workLogs.view を確認してから使うこと。原価の表示には canViewProcessRate も必要 */
+/** 呼び出し側で workLogs.view を確認してから使うこと。原価の表示には canViewLaborCost も必要 */
 
 export const workLogInclude = {
   employee: { select: { id: true, code: true, name: true } },
+  department: { select: { name: true } },
+  defectCategory: { select: { name: true } },
   createdBy: { select: { name: true } },
   operation: {
     include: {
@@ -20,7 +22,7 @@ export const workLogInclude = {
 
 export type WorkLogRow = Prisma.WorkLogGetPayload<{ include: typeof workLogInclude }>;
 
-function whereOf({ q, process, status, from, to }: WorkLogListParams): Prisma.WorkLogWhereInput {
+function whereOf({ q, process, department, type, status, from, to }: WorkLogListParams): Prisma.WorkLogWhereInput {
   const halfWidth = q.normalize("NFKC");
   return {
     ...(q && {
@@ -33,6 +35,8 @@ function whereOf({ q, process, status, from, to }: WorkLogListParams): Prisma.Wo
       ],
     }),
     ...(process !== "ALL" && { operation: { processId: process } }),
+    ...(department !== "ALL" && { departmentId: department }),
+    ...(type !== "ALL" && { workType: type }),
     ...(status === "ACTIVE" && { cancelledAt: null }),
     ...(status === "RUNNING" && { cancelledAt: null, minutes: null }),
     ...(status === "CANCELLED" && { cancelledAt: { not: null } }),
@@ -41,7 +45,7 @@ function whereOf({ q, process, status, from, to }: WorkLogListParams): Prisma.Wo
 }
 
 const orderOf = ({ sort, dir }: WorkLogListParams): Prisma.WorkLogOrderByWithRelationInput[] => [
-  sort === "minutes" ? { minutes: { sort: dir, nulls: "last" } } : { workDate: dir },
+  sort === "minutes" ? { minutes: { sort: dir, nulls: "last" } } : { [sort]: dir },
   { id: "desc" },
 ];
 
@@ -49,10 +53,20 @@ export async function listWorkLogs(params: WorkLogListParams) {
   const where = whereOf(params);
   const [total, totals, rows] = await Promise.all([
     db.workLog.count({ where }),
-    db.workLog.aggregate({ where: { AND: [where, { cancelledAt: null }] }, _sum: { minutes: true } }),
+    db.workLog.aggregate({
+      where: { AND: [where, { cancelledAt: null }] },
+      _sum: { minutes: true, standardMinutes: true, overtimeMinutes: true },
+    }),
     db.workLog.findMany({ where, include: workLogInclude, orderBy: orderOf(params), ...pageOf(params) }),
   ]);
-  return { total, minutes: totals._sum.minutes ?? 0, rows };
+  const { minutes, standardMinutes, overtimeMinutes } = totals._sum;
+  return {
+    total,
+    minutes: minutes ?? 0,
+    standardMinutes: standardMinutes?.toNumber() ?? 0,
+    overtimeMinutes: overtimeMinutes ?? 0,
+    rows,
+  };
 }
 
 export async function listWorkLogsForExport(params: WorkLogListParams) {

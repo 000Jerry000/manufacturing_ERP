@@ -33,6 +33,8 @@ export async function pendingApprovals(user: Pick<CurrentUser, "id" | "isAdmin" 
     status: "PENDING" as const,
     ...(!user.isAdmin && { OR: [{ requestedById: null }, { requestedById: { not: user.id } }] }),
   };
+  // 代理で申請された場合も、自分の勤怠と休暇は承認できない
+  const notOwn = user.isAdmin ? {} : { NOT: { employee: { user: { id: user.id } } } };
   const targets: { permission: Permission; label: string; href: string; count: () => Promise<number> }[] = [
     {
       permission: "quotations.approve",
@@ -70,6 +72,31 @@ export async function pendingApprovals(user: Pick<CurrentUser, "id" | "isAdmin" 
       href: "/stocktakes?status=PENDING",
       count: () => db.stocktake.count({ where }),
     },
+    {
+      permission: "attendance.approve",
+      label: "休暇",
+      href: "/leaves?status=PENDING",
+      count: () => db.leaveRequest.count({ where: { ...where, ...notOwn } }),
+    },
+    {
+      permission: "attendance.approve",
+      label: "勤怠の修正",
+      href: "/attendance/corrections?status=PENDING",
+      count: () => db.attendanceCorrection.count({ where: { ...where, ...notOwn } }),
+    },
+    {
+      permission: "inspections.approve",
+      label: "対策の効果の確認",
+      href: "/defect-reports/actions?state=DONE",
+      count: () =>
+        db.correctiveAction.count({
+          where: {
+            status: "DONE",
+            defectReport: { status: { in: ["OPEN", "IN_PROGRESS"] } },
+            ...(!user.isAdmin && { OR: [{ completedById: null }, { completedById: { not: user.id } }] }),
+          },
+        }),
+    },
   ];
   const approvals = await Promise.all(
     targets
@@ -80,10 +107,7 @@ export async function pendingApprovals(user: Pick<CurrentUser, "id" | "isAdmin" 
   const months = user.permissions.has("attendance.approve")
     ? await db.attendanceMonth.groupBy({
         by: ["month"],
-        where: {
-          ...where,
-          ...(!user.isAdmin && { NOT: { employee: { user: { id: user.id } } } }),
-        },
+        where: { ...where, ...notOwn },
         _count: true,
         orderBy: { month: "asc" },
       })

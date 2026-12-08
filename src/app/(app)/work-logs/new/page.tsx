@@ -2,8 +2,10 @@ import type { Metadata } from "next";
 import { z } from "zod";
 import { Notice } from "@/components/common/notice";
 import { PageHeader } from "@/components/common/page-header";
+import { listDefectOptions } from "@/features/categories/queries";
 import { getOperationOption, getOwnEmployee, nextStartTime } from "@/features/work-logs/queries";
 import { WorkLogForm } from "@/features/work-logs/work-log-form";
+import { NOT_SELECTED } from "@/lib/fields";
 import { businessToday } from "@/lib/format";
 import { requirePermission } from "@/server/auth/session";
 
@@ -36,6 +38,7 @@ export default async function NewWorkLogPage({ searchParams }: PageProps<"/work-
           operation={operation}
           employee={employee}
           canChooseEmployee={canChooseEmployee}
+          defects={await listDefectOptions()}
           returnTo={returnTo}
           defaultValues={{
             operationId: operation?.id ?? "",
@@ -47,7 +50,7 @@ export default async function NewWorkLogPage({ searchParams }: PageProps<"/work-
             breakMinutes: "0",
             goodQuantity: "",
             defectQuantity: "",
-            defectType: "NONE",
+            defectCategoryId: NOT_SELECTED,
             complete: "NO",
             notes: "",
           }}

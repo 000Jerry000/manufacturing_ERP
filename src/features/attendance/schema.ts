@@ -1,7 +1,14 @@
 import { z } from "zod";
 import type { StatusTone } from "@/components/common/status-badge";
-import type { AttendanceMonthStatus, AttendanceType, LeaveRequestStatus, LeaveType } from "@/generated/prisma/enums";
-import { enumOf, integer, optionalText, requiredDate, requiredId } from "@/lib/fields";
+import type {
+  AttendanceCorrectionStatus,
+  AttendanceMonthStatus,
+  AttendanceType,
+  LeaveRequestStatus,
+  LeaveType,
+} from "@/generated/prisma/enums";
+import { enumOf, integer, optionalText, positiveDecimal, requiredDate, requiredId } from "@/lib/fields";
+import { businessToday } from "@/lib/format";
 import { listParams } from "@/lib/list-params";
 import { datesBetween } from "@/lib/work-calendar";
 
@@ -30,26 +37,46 @@ export const ATTENDANCE_MONTH_STATUS: Record<AttendanceMonthStatus, { label: str
 /** 時刻を入力する区分 */
 export const hasTimes = (type: AttendanceType) => type === "WORK" || type === "HALF_LEAVE";
 
+export const CORRECTION_STATUS: Record<AttendanceCorrectionStatus, { label: string; tone: StatusTone }> = {
+  PENDING: { label: "承認待ち", tone: "warning" },
+  APPROVED: { label: "修正済", tone: "success" },
+  REJECTED: { label: "却下", tone: "danger" },
+  CANCELLED: { label: "取り下げ", tone: "neutral" },
+};
+
+/** 修正で選べる区分。休暇は、休暇の申請で登録する */
+export const CORRECTION_TYPE_LABELS = {
+  WORK: ATTENDANCE_TYPE_LABELS.WORK,
+  HALF_LEAVE: ATTENDANCE_TYPE_LABELS.HALF_LEAVE,
+  ABSENCE: ATTENDANCE_TYPE_LABELS.ABSENCE,
+  DELETE: "記録を消す",
+} as const;
+
 const time = z
   .union([z.literal(""), z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "時刻の形式で入力してください")])
   .transform((value) => value || null);
 
-export const attendanceDayKey = z.object({ employeeId: z.uuid(), workDate: requiredDate("日付") });
-
-export const attendanceSchema = attendanceDayKey
-  .extend({
-    type: enumOf(ATTENDANCE_TYPE_LABELS, "区分"),
+export const correctionSchema = z
+  .object({
+    employeeId: requiredId("社員"),
+    workDate: requiredDate("日付"),
+    type: enumOf(CORRECTION_TYPE_LABELS, "区分"),
     startTime: time,
     endTime: time,
     breakMinutes: integer("休憩時間", 480),
     notes: optionalText(200),
+    reason: z.string().trim().min(1, "修正の理由を入力してください").max(500, "500文字以内で入力してください"),
   })
-  // 休暇と欠勤では、画面に残っている時刻を使わない
-  .transform((value) =>
-    hasTimes(value.type) ? value : { ...value, startTime: null, endTime: null, breakMinutes: 0 },
+  // 欠勤と、記録を消す場合は、画面に残っている時刻を使わない。null は、記録を消すことを表す
+  .transform(({ type, ...value }) =>
+    type === "DELETE"
+      ? { ...value, type: null, startTime: null, endTime: null, breakMinutes: 0, notes: "" }
+      : type === "ABSENCE"
+        ? { ...value, type, startTime: null, endTime: null, breakMinutes: 0 }
+        : { ...value, type },
   );
 
-export type AttendanceInput = z.output<typeof attendanceSchema>;
+export type CorrectionInput = z.output<typeof correctionSchema>;
 
 export const LEAVE_TYPE_LABELS = {
   PAID_LEAVE: ATTENDANCE_TYPE_LABELS.PAID_LEAVE,
@@ -89,6 +116,19 @@ export const leaveRequestSchema = z
 
 export type LeaveRequestInput = z.output<typeof leaveRequestSchema>;
 
+/** 有給休暇の付与。週の勤務日数が少ない人や、繰り越しの分は、日数を決めて付与する */
+export const leaveGrantSchema = z.object({
+  employeeId: requiredId("社員"),
+  grantedOn: requiredDate("付与日"),
+  days: positiveDecimal({ label: "日数", integerDigits: 2, scale: 1 }).refine(
+    (value) => /^\d+(\.5)?$/.test(value) && Number(value) <= 40,
+    "40日以内で、0.5日単位で入力してください",
+  ),
+  notes: optionalText(200),
+});
+
+export type LeaveGrantInput = z.output<typeof leaveGrantSchema>;
+
 export const monthParams = z.object({ month: listParams.month });
 
 const statuses = Object.keys(ATTENDANCE_MONTH_STATUS) as AttendanceMonthStatus[];
@@ -100,3 +140,69 @@ export const attendanceListSchema = monthParams.extend({
 });
 
 export type AttendanceListParams = z.output<typeof attendanceListSchema>;
+
+const day = listParams.date.transform((value) => value || businessToday());
+
+/** 1 日の勤怠の状況 */
+export const DAY_STATE_LABELS = {
+  ATTENTION: "確認が必要",
+  WORKING: "出勤中",
+  LATE: "遅刻",
+  EARLY: "早退",
+  OVERTIME: "残業・休日勤務",
+  OFF: "休暇・欠勤",
+} as const;
+
+const dayStates = Object.keys(DAY_STATE_LABELS) as (keyof typeof DAY_STATE_LABELS)[];
+
+export const dailyListSchema = z.object({
+  date: day,
+  q: listParams.text,
+  department: listParams.id,
+  state: listParams.choice(["ALL", ...dayStates], "ALL"),
+});
+
+export type DailyListParams = z.output<typeof dailyListSchema>;
+
+const correctionStatuses = Object.keys(CORRECTION_STATUS) as AttendanceCorrectionStatus[];
+
+export const correctionListSchema = z.object({
+  q: listParams.text,
+  department: listParams.id,
+  status: listParams.choice(["ALL", ...correctionStatuses], "ALL"),
+  from: listParams.date,
+  to: listParams.date,
+  sort: listParams.choice(["createdAt", "workDate"], "createdAt"),
+  dir: listParams.direction("desc"),
+  page: listParams.page,
+  size: listParams.size,
+});
+
+export type CorrectionListParams = z.output<typeof correctionListSchema>;
+
+const leaveStatuses = Object.keys(LEAVE_REQUEST_STATUS) as LeaveRequestStatus[];
+const leaveTypes = Object.keys(LEAVE_TYPE_LABELS) as LeaveType[];
+
+export const leaveListSchema = z.object({
+  q: listParams.text,
+  department: listParams.id,
+  type: listParams.choice(["ALL", ...leaveTypes], "ALL"),
+  status: listParams.choice(["ALL", ...leaveStatuses], "ALL"),
+  from: listParams.date,
+  to: listParams.date,
+  sort: listParams.choice(["startDate", "createdAt", "days"], "startDate"),
+  dir: listParams.direction("desc"),
+  page: listParams.page,
+  size: listParams.size,
+});
+
+export type LeaveListParams = z.output<typeof leaveListSchema>;
+
+export const leaveBalanceListSchema = z.object({
+  q: listParams.text,
+  department: listParams.id,
+  /** 年 5 日の取得が終わっていない人だけ */
+  state: listParams.choice(["ALL", "OBLIGATION", "NONE"], "ALL"),
+});
+
+export type LeaveBalanceListParams = z.output<typeof leaveBalanceListSchema>;

@@ -10,6 +10,7 @@ export const EMPLOYEE_COLUMNS: readonly Column<EmployeeRow>[] = [
   ["部署", (row) => row.department.name],
   ["役職", (row) => row.position],
   ["雇用形態", (row) => EMPLOYMENT_TYPE_LABELS[row.employmentType]],
+  ["いつもの勤務", (row) => row.workPattern?.name ?? ""],
   ["入社日", (row) => formatDate(row.hireDate)],
   ["退職日", (row) => (row.retirementDate ? formatDate(row.retirementDate) : "")],
   ["メールアドレス", (row) => row.email],

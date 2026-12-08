@@ -31,6 +31,9 @@ export const withPriceSort = <Params extends { sort: string }>(
 export const canViewProcessRate = (permissions: Permissions) =>
   permissions.has("processes.edit") || permissions.has("costs.view");
 
+/** 作業実績の労務費。社員ごとの時間単価が分かるため、原価を見られる人だけに示す */
+export const canViewLaborCost = (permissions: Permissions) => permissions.has("costs.view");
+
 /** 在庫の評価単価と金額 */
 export const canViewStockCost = (permissions: Permissions, type: ItemType) =>
   type === "MATERIAL" ? canViewMaterialCost(permissions) : canViewProductCost(permissions);

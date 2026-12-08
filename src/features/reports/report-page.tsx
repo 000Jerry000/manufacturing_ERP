@@ -9,10 +9,12 @@ import { PageHeader } from "@/components/common/page-header";
 import { SubNav } from "@/components/common/sub-nav";
 import { Button } from "@/components/ui/button";
 import { TableCell, TableRow } from "@/components/ui/table";
+import { REPORTS, type ReportKey, type ReportTableDefinition } from "@/features/reports/definition";
+import { numberFormatter } from "@/features/reports/display";
 import { type MonthRange, type Period, periodOptions, periodParams, rangeLabel, rangeOf } from "@/features/reports/period";
-import { REPORTS, REPORT_TABLES, type ReportKey, type ReportTableDefinition, type ReportTableKey } from "@/features/reports/tables";
+import { REPORT_TABLES, type ReportTableKey } from "@/features/reports/tables";
 import { getCompanySetting } from "@/features/settings/service";
-import { formatDecimal } from "@/lib/format";
+import { formatCount } from "@/lib/format";
 import type { RawSearchParams } from "@/lib/list-params";
 import type { Permission } from "@/lib/permissions";
 import { requirePermission } from "@/server/auth/session";
@@ -55,17 +57,19 @@ export async function PeriodFilter({ pathname, context }: { pathname: string; co
 type ReportPageProps = {
   report: ReportKey;
   context: ReportContext;
+  /** 省略すると「○○の分析」 */
+  title?: string;
   description: string;
   /** 現在の残高だけを見る画面では、期間を選ばない */
   hasPeriod?: boolean;
   children: ReactNode;
 };
 
-export function ReportPage({ report, context, description, hasPeriod = true, children }: ReportPageProps) {
+export function ReportPage({ report, context, title, description, hasPeriod = true, children }: ReportPageProps) {
   const { label, href } = REPORTS[report];
   return (
     <>
-      <PageHeader title={`${label}の分析`} description={description} trail={[{ label: "経営分析" }]} />
+      <PageHeader title={title ?? `${label}の分析`} description={description} trail={[{ label: "経営分析" }]} />
       <SubNav
         label="分析の切り替え"
         current={href}
@@ -87,13 +91,20 @@ type ReportTableProps<Row> = {
 /** 定義(REPORT_TABLES)から作る表。CSV と Excel も同じ定義で出力する */
 export function ReportTable<Row>({ table, rows, context, className }: ReportTableProps<Row>) {
   const definition = REPORT_TABLES[table] as unknown as ReportTableDefinition<Row>;
-  const { link } = definition;
-  const columns = definition.columns(context.permissions);
-  const display = (row: Row, [, value, type]: (typeof columns)[number]) => {
-    const text = value(row);
-    return type === "number" && text ? formatDecimal(text) : text || "–";
-  };
+  const { link, screen = {} } = definition;
   const total = definition.total?.(rows);
+  const shown = rows.slice(0, screen.limit);
+  const columns = definition
+    .columns(context.permissions)
+    .filter(([label]) => !screen.hidden?.includes(label))
+    .map(([label, value, type]) => {
+      const format = type === "number" ? numberFormatter([...shown, ...(total ? [total] : [])].map(value)) : null;
+      return { label, value, isNumber: format !== null, display: (row: Row) => (format ? format(value(row)) : value(row) || "–") };
+    });
+  const omitted = [
+    shown.length < rows.length && `${formatCount(rows.length)}件のうち${formatCount(shown.length)}件を表示しています。`,
+    screen.hidden && `${screen.hidden.map((label) => label.replace(/\(.*\)$/, "")).join("、")}は、出力した表で確認できます。`,
+  ].filter(Boolean);
   const exportHref = `/reports/export?table=${table}&period=${context.period}`;
   return (
     <TableCard
@@ -105,34 +116,43 @@ export function ReportTable<Row>({ table, rows, context, className }: ReportTabl
           <ExportLink href={`${exportHref}&format=xlsx`} label="Excel" title={definition.title} />
         </span>
       }
-      rows={rows}
+      rows={shown}
       rowKey={definition.rowKey}
       empty="この期間のデータはありません。"
-      columns={columns.map((column) => ({
-        label: column[0],
-        align: column[2] === "number" ? ("right" as const) : undefined,
+      columns={columns.map(({ label, isNumber, display }) => ({
+        label,
+        align: isNumber ? ("right" as const) : undefined,
         value: (row: Row) => {
-          const href = link?.label === column[0] ? link.href(row) : null;
+          const href = link?.label === label ? link.href(row) : null;
           return href ? (
             <RelatedLink href={href} allowed={context.permissions.has(link!.permission)}>
-              {display(row, column)}
+              {display(row)}
             </RelatedLink>
           ) : (
-            display(row, column)
+            display(row)
           );
         },
       }))}
-      footer={
-        total && (
-          <TableRow>
-            {columns.map((column) => (
-              <TableCell key={column[0]} className={column[2] === "number" ? "text-right tabular-nums" : undefined}>
-                {column[1](total) && display(total, column)}
+      footer={(total || omitted.length > 0) && (
+        <>
+          {total && (
+            <TableRow>
+              {columns.map(({ label, value, isNumber, display }) => (
+                <TableCell key={label} className={isNumber ? "text-right tabular-nums" : undefined}>
+                  {value(total) && display(total)}
+                </TableCell>
+              ))}
+            </TableRow>
+          )}
+          {omitted.length > 0 && (
+            <TableRow>
+              <TableCell colSpan={columns.length} className="text-xs font-normal text-muted-foreground">
+                {omitted}
               </TableCell>
-            ))}
-          </TableRow>
-        )
-      }
+            </TableRow>
+          )}
+        </>
+      )}
     />
   );
 }

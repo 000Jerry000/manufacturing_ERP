@@ -3,7 +3,7 @@ import { loadCalendar } from "@/features/calendar/service";
 import { type ItemPosition, getPositions } from "@/features/inventory/positions";
 import { type MonthRange, fiscalYearStart, monthsBetween, yearRange } from "@/features/reports/period";
 import type { Prisma } from "@/generated/prisma/client";
-import type { DefectType, ItemType } from "@/generated/prisma/enums";
+import type { ItemType } from "@/generated/prisma/enums";
 import { businessToday, endOfBusinessDay, fromIsoDate, startOfBusinessDay, toIsoDate } from "@/lib/format";
 import { Decimal, lineAmount, salesAmount, sum, toDecimal } from "@/lib/money";
 import { addCalendarDays, addMonths, datesBetween, monthRange } from "@/lib/work-calendar";
@@ -17,7 +17,7 @@ import { db } from "@/server/db";
 type Numeric = Prisma.Decimal | null;
 const of = (value: Numeric | undefined) => toDecimal(value ?? 0);
 
-function boundsOf(range: MonthRange) {
+export function boundsOf(range: MonthRange) {
   const start = monthRange(range.from).from;
   const end = monthRange(range.to).to;
   return {
@@ -30,17 +30,20 @@ function boundsOf(range: MonthRange) {
 }
 
 /** 取引のない月も 0 として並べる */
-const fillMonths = <Row extends { month: string }, Result>(
+export const fillMonths = <Row extends { month: string }, Result>(
   range: MonthRange,
   rows: Row[],
   toResult: (month: string, row: Row | undefined) => Result,
 ) => monthsBetween(range).map((month) => toResult(month, rows.find((row) => row.month === month)));
 
 /** 分母が 0 以下(値引だけの行など)では、割合に意味がないため空欄にする */
-export const percentOf = (part: Decimal | number, whole: Decimal | number): string => {
+export const percentOf = (part: Decimal | number, whole: Decimal | number, digits = 1): string => {
   const total = toDecimal(whole);
-  return total.lte(0) ? "" : toDecimal(part).mul(100).div(total).toDecimalPlaces(1, Decimal.ROUND_HALF_UP).toString();
+  return total.lte(0) ? "" : toDecimal(part).mul(100).div(total).toDecimalPlaces(digits, Decimal.ROUND_HALF_UP).toString();
 };
+
+/** 不良率(%)。1% に満たないことが多いため、小数第 2 位まで求める */
+export const defectRateOf = (defects: Decimal | number, whole: Decimal | number) => percentOf(defects, whole, 2);
 
 // ---- 売上 --------------------------------------------------
 
@@ -282,17 +285,18 @@ export type ProductionProcess = Awaited<ReturnType<typeof productionByProcess>>[
 
 export async function defectsByType(range: MonthRange) {
   const { start, end } = boundsOf(range);
-  const rows = await db.$queryRaw<{ type: DefectType; quantity: Numeric }[]>`
-    SELECT type, SUM(quantity) AS quantity FROM (
-      SELECT defect_type AS type, defect_quantity AS quantity FROM work_logs
+  const rows = await db.$queryRaw<{ id: string; name: string; quantity: Numeric }[]>`
+    SELECT c.id, c.name, SUM(quantity) AS quantity FROM (
+      SELECT defect_category_id, defect_quantity AS quantity FROM work_logs
       WHERE cancelled_at IS NULL AND minutes IS NOT NULL AND defect_quantity > 0
         AND work_date BETWEEN ${start}::date AND ${end}::date
       UNION ALL
-      SELECT d.type, d.quantity FROM inspection_defects d JOIN inspections i ON i.id = d.inspection_id
+      SELECT d.defect_category_id, d.quantity FROM inspection_defects d JOIN inspections i ON i.id = d.inspection_id
       WHERE i.status = 'APPROVED' AND i.type <> 'RECEIVING' AND i.inspection_date BETWEEN ${start}::date AND ${end}::date
-    ) defects GROUP BY type ORDER BY quantity DESC, type`;
+    ) defects JOIN defect_categories c ON c.id = defects.defect_category_id
+    GROUP BY c.id ORDER BY quantity DESC, c.sort_order, c.code`;
   const total = sum(rows.map((row) => of(row.quantity)));
-  return rows.map((row) => ({ type: row.type, quantity: of(row.quantity), share: percentOf(of(row.quantity), total) }));
+  return rows.map((row) => ({ ...row, quantity: of(row.quantity), share: percentOf(of(row.quantity), total) }));
 }
 
 export type DefectRow = Awaited<ReturnType<typeof defectsByType>>[number];

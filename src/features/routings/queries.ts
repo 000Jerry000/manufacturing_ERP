@@ -1,5 +1,6 @@
 import "server-only";
 import { loadCalendar } from "@/features/calendar/service";
+import { getStandardRates } from "@/features/cost-rates/queries";
 import { operationCost, plannedMinutesOf, roundYen } from "@/features/production/cost";
 import { scheduleForward, stepDays } from "@/features/production/schedule";
 import type { RoutingCalculationParams, RoutingListParams } from "@/features/routings/schema";
@@ -103,9 +104,14 @@ export async function calculateRouting(productId: string, { quantity, date, vers
     stepDays({ ...step.process, outsourceDays: step.outsourceDays, plannedMinutes: minutes[index]!.toNumber() }),
   );
   const schedule = scheduleForward(days, startDate, await loadCalendar(db));
+  const { rates } = await getStandardRates(
+    db,
+    startDate,
+    steps.map((step) => step.processId),
+  );
   const rows = steps.map((step, index) => {
     const cost = operationCost(
-      { ...step.process, outsourceUnitPrice: step.outsourceUnitPrice },
+      { ...step.process, ...rates.get(step.processId)!, outsourceUnitPrice: step.outsourceUnitPrice },
       minutes[index]!,
       quantity,
     );

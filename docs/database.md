@@ -10,7 +10,7 @@ PostgreSQL 17 で動作を確認しています。スキーマの定義は `pris
 - データベースのタイムゾーンは UTC です。マイグレーションで設定するため、接続先を変えるときに手で設定する必要はありません。理由は[アーキテクチャ](architecture.md#日付とキャッシュ)にあります。
 - 伝票を削除しても、明細や実績は一緒に消えません。連動して削除(`CASCADE`)するのは、利用者のセッション、製品の部品構成のように、親がなければ意味を持たないものだけです。
 - 登録日時(`created_at`)と更新日時(`updated_at`)を持ちます。追記だけの表(台帳、売上、請求の明細など)には、更新日時がありません。`products` と `materials` の日時は、1 対 1 の `items` にあります。
-- 確定した内容は、あとでマスタを変えても変わりません。請求には得意先・自社・振込先・明細を、製造指示には部品構成と工程の版を、完成した製造には実際原価と標準原価を残します。
+- 確定した内容は、あとでマスタを変えても変わりません。請求には得意先・自社・振込先・明細を、製造指示には部品構成と工程の版を、完成した製造には実際原価と標準原価を、作業実績には作業日の部署と時間単価を、検査には判定に使った検査基準の版を残します。
 - 監査ログは対象の名称も保存するため、対象を削除したあとも内容を確認できます。
 - 業務データの更新と監査ログの記録は、同じトランザクションで行います。
 - アプリケーションの不具合があっても守るべき条件は、DB の制約でも保証します。
@@ -74,6 +74,34 @@ erDiagram
   lots ||--o{ stock_movements : "ロットの入出庫"
 ```
 
+### 原価の単価、品質、勤怠
+
+```mermaid
+erDiagram
+  processes ||--o{ process_rates : "適用日ごとの単価"
+  employees ||--o{ employee_rates : "適用日ごとの単価"
+  departments ||--o{ work_logs : "作業したときの部署"
+  defect_categories ||--o{ work_logs : "不良の分類"
+  defect_categories ||--o{ inspection_defects : "不良の分類"
+  inspection_standards ||--|{ inspection_standard_items : "検査項目"
+  inspection_standards ||--o{ inspections : "判定に使った版"
+  inspections ||--o{ inspection_measurements : "測定"
+  inspections ||--o{ inspection_defects : "不合格の内訳"
+  inspections ||--o{ defect_reports : "見つけた不適合"
+  work_logs ||--o{ defect_reports : "見つけた不適合"
+  defect_reports ||--o{ corrective_actions : "対策"
+  work_patterns ||--o{ employees : "いつもの勤務"
+  employees ||--o{ employee_shifts : "日ごとの予定"
+  work_patterns ||--o{ employee_shifts : "勤務パターン"
+  employees ||--o{ attendance_records : "日ごとの勤怠"
+  attendance_records ||--o{ attendance_breaks : "休憩の打刻"
+  employees ||--o{ attendance_corrections : "修正"
+  employees ||--o{ attendance_months : "月ごとの承認"
+  employees ||--o{ leave_grants : "有給休暇の付与"
+  employees ||--o{ leave_requests : "休暇の申請"
+  leave_requests ||--o{ attendance_records : "承認して登録した日"
+```
+
 ## テーブル(共通基盤)
 
 | テーブル | 内容 |
@@ -112,7 +140,7 @@ users ─┬─< sessions
 | `boms` | 部品構成の版。変更するたびに新しい版を作る。使用中の版は、適用開始日(`effective_from`)から決まる |
 | `bom_lines` | 版ごとの部材。製品 1 単位あたりの数量とロス率 |
 | `departments` | 部署 |
-| `employees` | 社員。`users.employee_id` でログインアカウントと 1 対 1 で対応する |
+| `employees` | 社員。いつもの勤務パターンを持つ。`users.employee_id` でログインアカウントと 1 対 1 で対応する |
 | `number_sequences` | 採番の現在値 |
 
 ```
@@ -165,17 +193,28 @@ receivable_entries ── invoices または payments
 
 | テーブル | 内容 |
 |---|---|
-| `processes` | 工程マスタ。社内か外注か、時間単価、1 日の能力 |
+| `processes` | 工程マスタ。社内か外注か、1 日の能力。時間単価は `process_rates` にある |
 | `routings` | 工程順序の版。変更するたびに新しい版を作り、使用中の版は製品ごとに 1 つ |
 | `routing_steps` | 版ごとの工程。段取り時間、加工時間、外注の単価と日数 |
 | `calendar_days` | 土日以外の休業日と、土日の出勤日 |
 | `production_orders` | 生産計画と製造指示。1 つのテーブルで、状態によって区別する。計画に使った部品構成と工程の版(版を導入する前の計画では空)、担当部署、責任者も参照する |
 | `production_order_materials` | 製造に使う部材と出庫済の数。計画時の部品構成を写す |
-| `production_order_operations` | 製造指示の工程。計画時の工程と単価を写し、担当者、良品数と不良数、開始と終了の日時を持つ |
-| `work_logs` | 作業実績。開始と終了の日時、休憩時間、作業時間を持ち、計測中は `minutes` が空。時間単価と原価も残す |
+| `production_order_operations` | 製造指示の工程。計画時の工程、標準時間、単価を写し、担当者、良品数と不良数、開始と終了の日時を持つ |
+| `work_logs` | 作業実績。開始と終了の日時、休憩時間、作業時間を持ち、計測中は `minutes` が空。作業したときの部署、標準時間、時間外の時間、時間単価、割増率、原価も残す |
 | `production_costs` | 完成か中止のときに確定した実際原価と、そのときの標準原価。完成を取り消すと無効にし、もう一度完成すると新しい行を加える |
-| `inspections` | 受入・工程内・最終の検査。種類に応じて、入荷明細、工程、製造指示のどれかを参照する |
+| `cost_policies` | 原価計算の基準。適用開始日ごとに、労務費の計算方法、時間外の割増率、製造間接費の配賦方法を持つ |
+| `process_rates`、`employee_rates` | 工程と社員の時間単価。適用開始日ごとに 1 行 |
+
+## テーブル(品質)
+
+| テーブル | 内容 |
+|---|---|
+| `inspection_standards`、`inspection_standard_items` | 検査基準の版と検査項目。対象の品目と検査の種類、抜き取る数、許容する不良率、項目ごとの規格。使用中の版は対象ごとに 1 つ |
+| `inspections` | 受入・工程内・最終の検査。種類に応じて、入荷明細、工程、製造指示のどれかを参照する。判定(`result`)と、使った検査基準の版を残す |
 | `inspection_measurements`、`inspection_defects` | 測定の結果と、不合格の内訳 |
+| `defect_categories` | 不良の分類。作業実績、検査、不適合で使う。最初の分類は、マイグレーションで登録する |
+| `defect_reports` | 不適合の報告。発生元、不良の分類、原因、不適合品の扱い。検査か作業実績から報告した場合は、元の記録を参照する |
+| `corrective_actions` | 不適合への対策。担当する人、期限、実施した内容、効果の確認 |
 
 ## テーブル(購買・在庫)
 
@@ -210,11 +249,16 @@ suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_rec
 
 | テーブル | 内容 |
 |---|---|
+| `work_patterns` | 勤務パターン。始業、終業、休憩の時間 |
+| `employee_shifts` | 社員の日ごとの勤務予定。登録した日だけ行があり、休みの日は勤務パターンが空 |
 | `attendance_records` | 社員の 1 日分の勤怠。区分、出勤と退勤の時刻、休憩 |
+| `attendance_breaks` | 打刻した休憩の開始と終了 |
+| `attendance_corrections` | 勤怠の修正。修正前後の内容、理由、申請した人と承認した人 |
 | `attendance_months` | 社員の 1 か月分の申請と承認。集計は、承認した時点の値を残す |
-| `leave_requests` | 休暇の申請。承認すると、期間中の稼働日に `attendance_records` を登録する |
+| `leave_requests` | 休暇の申請。承認すると、期間中の勤務する日に `attendance_records` を登録する |
+| `leave_grants` | 有給休暇の付与。付与した日、使える最後の日、日数。残日数は、付与と取得から毎回計算する |
 
-所定の勤務時間は `company_settings` にあります。
+会社の所定の勤務時間と、残業や休憩の基準になる時間は `company_settings` にあります。
 
 ## 要件の名称との対応
 
@@ -260,6 +304,24 @@ suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_rec
 | Average purchase price | `item_stocks` の移動平均単価 |
 | Production date、Lot number | `lots` |
 
+作業時間、原価、勤怠、品質の要件で加わった項目は、次のテーブルと計算で実現しています。
+
+| 要件 | 実現の方法 |
+|---|---|
+| Standard working hours、Overtime(作業) | `work_logs.standard_minutes`、`work_logs.overtime_minutes` |
+| Work-hour summaries、Productivity、Labor cost | `work_logs` から毎回集計する |
+| Labor rates、Overhead allocation methods | `process_rates`、`employee_rates`、`cost_policies` |
+| Estimated cost、Actual cost、Cost variance | `production_orders` の見込み原価と、伝票から集計した実際原価を比べる |
+| Historical cost records | `production_costs` と、適用開始日ごとの単価 |
+| Break start、Break end | `attendance_breaks` |
+| Late arrivals、Early departures、Overtime(勤怠) | 打刻と勤務予定から毎回計算し、承認した月は `attendance_months` に残す |
+| Paid leave requests、Leave approvals | `leave_requests`、`leave_grants` |
+| Attendance corrections | `attendance_corrections` |
+| Employee schedules | `work_patterns`、`employee_shifts` |
+| Inspection standards、Acceptance criteria | `inspection_standards`、`inspection_standard_items` |
+| Inspection results、Pass/fail status | `inspection_measurements`、`inspections.result` |
+| Defect categories、Defect reports、Corrective actions | `defect_categories`、`defect_reports`、`corrective_actions` |
+
 論理削除は、状態を表す列で行います。マスタは `is_active`、社員は `retirement_date`、伝票は状態か `cancelled_at` です。
 
 ## Prisma スキーマ外の制約
@@ -269,7 +331,7 @@ suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_rec
 | 対象 | 内容 |
 |---|---|
 | `users.email` | 小文字のみ。大文字・小文字違いの重複登録を防ぐ |
-| `company_settings` | 1 行のみ。期首月は 1〜12、登録番号は「T + 13 桁」、終業時刻は始業時刻より後、仕入先の評価の目標は 0〜100 |
+| `company_settings` | 1 行のみ。期首月は 1〜12、登録番号は「T + 13 桁」、終業時刻は始業時刻より後、残業とする時間は 60〜1440 分、仕入先の評価の目標は 0〜100 |
 | `audit_logs` | 更新と削除をトリガーで拒否する |
 | `customers`、`suppliers` | 締日と支払日は 1〜28 か 31、登録番号は「T + 13 桁」、与信限度額は 0 以上 |
 | `items`、`products`、`materials` | 単価、原価、在庫数、日数は 0 以上、発注単位は 0 より大きい。`products` は製品、`materials` は材料の品目だけ |
@@ -281,9 +343,12 @@ suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_rec
 | 見積、受注、売上、請求の明細 | 値引率は 0 以上 100 以下 |
 | `sales_order_lines` | 出荷済数は 0 以上で、受注数を超えない |
 | `processes`、`routing_steps` | 時間、単価、日数は 0 以上、1 日の能力は 0 より大きい |
+| `cost_policies`、`process_rates`、`employee_rates` | 単価は 0 以上(社員は 0 より大きい)、割増率は 0〜100。登録した内容の変更をトリガーで拒否する |
 | `production_orders` と部材・工程 | 数量は 0 より大きい、終了日は開始日以降、出庫済・良品・不良の数は 0 以上 |
-| `work_logs` | 時間、休憩、数量は 0 以上。終了は開始以降。計測中の作業は社員ごとに 1 件まで(部分一意索引) |
+| `work_logs` | 時間、休憩、数量、単価、原価は 0 以上。終了は開始以降。時間外は作業時間を超えない。不良があれば分類が必要。計測中の作業は社員ごとに 1 件まで(部分一意索引) |
 | `inspections` | 種類と対象の組み合わせが正しい。取消以外の最終検査は製造指示ごとに 1 件まで(部分一意索引) |
+| `inspection_standards`、`inspection_standard_items` | 工程を指定するのは工程内検査だけ。抜取のときだけ抜き取る数が必要で、最終検査は全数。下限は上限以下。版の番号は対象ごとに重複せず、使用中の版は対象ごとに 1 つ(一意索引) |
+| `defect_reports`、`corrective_actions` | 数量は 0 より大きい。完了には原因と不適合品の扱いが必要。状態と、完了・実施・確認の日付が一致する |
 | `purchase_order_lines` | 数量は 0 より大きい、入荷済数は 0 以上で発注数を超えない |
 | `goods_receipt_lines` | 受け入れた数は、納品数から返品数を引いた数と等しい |
 | `purchase_request_lines`、`purchase_return_lines` | 数量は 0 より大きい、単価は 0 以上 |
@@ -301,7 +366,11 @@ suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_rec
 | `stock_movements` | 数量は 0 以外。製品にはロットが必要で、材料には付けられない(トリガー)。更新と削除をトリガーで拒否する |
 | `stocktakes`、`stocktake_lines` | 進行中の棚卸は倉庫ごとに 1 件まで、ロットのない行は品目ごとに 1 行まで(部分一意索引)。帳簿の数と実棚数は 0 以上 |
 | `attendance_records` | 休暇と欠勤には時刻がなく、出勤には出勤時刻が必要。退勤は出勤以降で 24 時間以内。休憩は 0〜480 分 |
+| `attendance_breaks` | 終了は開始以降。終わっていない休憩は 1 日の記録に 1 つまで(部分一意索引) |
+| `attendance_corrections` | 理由が必要。承認待ちの修正は、社員と日ごとに 1 件まで(部分一意索引) |
 | `attendance_months` | 月は、その月の初日で保存する |
+| `work_patterns` | 時刻は「HH:MM」で、始業と終業は別の時刻。休憩は 0〜480 分 |
+| `leave_grants` | 日数は 0 より大きい、使える最後の日は付与した日より後。同じ社員に、同じ日の付与は 1 件まで |
 | `leave_requests` | 終了日は開始日以降、日数は 0 より大きい。半日の休暇は 1 日だけで 0.5 日 |
 
 監査ログのトリガーは、アプリケーションからの誤操作や改ざんを防ぐものです。DB の管理者権限を持つ利用者による操作までは防げません。

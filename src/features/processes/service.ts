@@ -1,9 +1,11 @@
 import "server-only";
+import { INITIAL_DATE } from "@/features/cost-rates/schema";
 import { processColumns } from "@/features/processes/columns";
 import { processInclude } from "@/features/processes/queries";
 import type { CreateProcessInput, ProcessInput } from "@/features/processes/schema";
 import type { Prisma } from "@/generated/prisma/client";
 import { describe, diffDescriptions } from "@/lib/audit";
+import { fromIsoDate } from "@/lib/format";
 import { writeAudit } from "@/server/audit";
 import { BusinessError, type ServiceContext } from "@/server/context";
 import { db } from "@/server/db";
@@ -25,7 +27,10 @@ async function toData(tx: Prisma.TransactionClient, { type, ...fields }: Process
   return { ...fields, isOutsourced, supplierId: isOutsourced ? fields.supplierId : null };
 }
 
-export async function createProcess(context: ServiceContext, { code: inputCode, ...input }: CreateProcessInput) {
+export async function createProcess(
+  context: ServiceContext,
+  { code: inputCode, laborRate, overheadRate, ...input }: CreateProcessInput,
+) {
   return db
     .$transaction(async (tx) => {
       const code =
@@ -37,8 +42,21 @@ export async function createProcess(context: ServiceContext, { code: inputCode, 
           isTaken: async (value) => (await tx.process.count({ where: { code: value } })) > 0,
         }));
       const row = await tx.process.create({
-        data: { ...(await toData(tx, input)), code },
-        include: processInclude,
+        data: {
+          ...(await toData(tx, input)),
+          code,
+          rates: {
+            create: {
+              effectiveFrom: fromIsoDate(INITIAL_DATE),
+              laborRate,
+              overheadRate,
+              notes: "最初の単価",
+              createdById: context.actor?.id,
+              createdAt: context.now,
+            },
+          },
+        },
+        include: processInclude(),
       });
       await writeAudit(tx, context, {
         action: "CREATE",
@@ -61,11 +79,11 @@ export async function updateProcess(
 ) {
   await db.$transaction(async (tx) => {
     await lockRow(tx, "processes", id, version);
-    const before = await tx.process.findUniqueOrThrow({ where: { id }, include: processInclude });
+    const before = await tx.process.findUniqueOrThrow({ where: { id }, include: processInclude() });
     const after = await tx.process.update({
       where: { id },
       data: { ...(await toData(tx, input)), version: { increment: 1 } },
-      include: processInclude,
+      include: processInclude(),
     });
     const changes = diffDescriptions(describe(COLUMNS, before), describe(COLUMNS, after));
     if (Object.keys(changes).length === 0) return;

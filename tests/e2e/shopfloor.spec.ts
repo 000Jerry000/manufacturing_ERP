@@ -10,6 +10,21 @@ test("部材の出庫から作業、最終検査を経て、完成の登録と�
   await loginAs(page, "production", DEMO_PASSWORD);
   const materialBefore = await onHand(page, "M00024");
   const productBefore = await onHand(page, "P00006");
+  // 最終検査の項目と合格の基準を決めておく
+  await page.goto("/inspection-standards/new");
+  await pick(page, "品目", "P00006", /P00006/);
+  await choose(page, "検査の種類", "最終検査");
+  await page.getByLabel("合格とする不良率").fill("0");
+  await page.getByLabel("1行目の検査項目").fill("外径 φ12");
+  await page.getByLabel("1行目の下限").fill("11.98");
+  await page.getByLabel("1行目の上限").fill("12.02");
+  await page.getByLabel("1行目の単位").fill("mm");
+  await page.getByRole("button", { name: "検査項目を追加" }).click();
+  await page.getByLabel("2行目の検査項目").fill("外観");
+  await page.getByLabel("2行目の合格の基準").fill("きずと打痕がない");
+  await page.getByRole("button", { name: "登録する" }).click();
+  await expect(page.getByText("最終検査の検査基準 第1版")).toBeVisible();
+
   await page.goto("/production-plans/new");
   await pick(page, "製品", "P00006", /P00006/);
   await page.getByLabel("数量").fill("20");
@@ -45,7 +60,7 @@ test("部材の出庫から作業、最終検査を経て、完成の登録と�
   await dialog.getByRole("button", { name: "終了して登録" }).click();
   await expect(page.getByText(/良品にも不良にもなっていない分が1個あります/)).toBeVisible();
   await dialog.getByLabel("不良数").fill("1");
-  await choose(page, "不良の種類", "寸法不良");
+  await choose(page, "不良の分類", "寸法不良");
   await dialog.getByRole("button", { name: "終了して登録" }).click();
   await expect(current).toHaveCount(0);
   await expect(operationRow(page, "旋盤加工")).toContainText("完了");
@@ -81,23 +96,30 @@ test("部材の出庫から作業、最終検査を経て、完成の登録と�
   await expect(page.getByRole("dialog")).toContainText("休憩を引いていなかったため");
   await page.goto(orderUrl);
 
-  // 最終検査: 規格から外れた測定値は自動で不合格になる
+  // 最終検査: 検査基準の項目を測る。規格から外れた測定値は自動で不合格になる
   await page.getByRole("link", { name: "最終検査を登録" }).click();
   await expect(page.getByLabel("検査数")).toHaveValue("19");
-  await page.getByRole("button", { name: "検査項目を追加" }).click();
-  await page.getByLabel("2行目の検査項目").fill("外径 φ12");
-  await page.getByLabel("2行目の下限").fill("11.98");
-  await page.getByLabel("2行目の上限").fill("12.02");
-  await page.getByLabel("2行目の測定値").fill("12.05");
-  const measurement = page.getByRole("row").filter({ has: page.getByLabel("2行目の測定値") });
+  await expect(page.getByText("検査基準の第1版の項目です")).toBeVisible();
+  await page.getByLabel("1行目の測定値").fill("12.05");
+  const measurement = page.getByRole("row").filter({ has: page.getByLabel("1行目の測定値") });
   await expect(measurement).toContainText("不合格");
-  await page.getByLabel("2行目の測定値").fill("12.01");
+  await page.getByLabel("1行目の測定値").fill("12.01");
   await expect(measurement).not.toContainText("不合格");
   await page.getByRole("button", { name: "不合格を追加" }).click();
+  await choose(page, "1行目の不良の分類", "外観不良");
   await page.getByLabel("1行目の不合格数").fill("1");
   await page.getByRole("button", { name: "登録する" }).click();
   await expect(page.getByRole("heading", { level: 1, name: /^QC/ })).toBeVisible();
   const inspectionUrl = page.url();
+  // 不合格が 1 個でもあれば、検査の判定も不合格になる。そのまま不適合を報告できる
+  await expect(page.getByRole("definition").filter({ hasText: /^不合格$/ })).toBeVisible();
+  await page.getByRole("link", { name: "不適合を報告" }).click();
+  await expect(page.getByLabel("数量")).toHaveValue("1");
+  await page.getByLabel("不適合の内容").fill("外周に深さ0.1mmのきずがある");
+  await page.getByRole("button", { name: "報告する" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: /^NC/ })).toBeVisible();
+  await expect(page.getByRole("main")).toContainText(number);
+  await page.goto(inspectionUrl);
   expect((await page.request.get(`${inspectionUrl}/pdf`)).status()).not.toBe(200);
   await page.getByRole("button", { name: "承認を申請" }).click();
   await expect(page.getByText("承認待ち", { exact: true })).toBeVisible();

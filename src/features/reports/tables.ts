@@ -1,68 +1,25 @@
 import "server-only";
-import { canViewMaterialCost, canViewStockCost } from "@/features/items/access";
 import { ITEM_TYPE_LABELS } from "@/features/items/schema";
+import {
+  type Permissions,
+  type ReportTableDefinition,
+  count,
+  countOf,
+  hours,
+  monthOf,
+  table,
+  totalOf,
+  yen,
+} from "@/features/reports/definition";
+import { OPERATION_TABLES } from "@/features/reports/operations-tables";
 import { type MonthRange, rangeLabel } from "@/features/reports/period";
 import * as queries from "@/features/reports/queries";
 import { getCompanySetting } from "@/features/settings/service";
-import { DEFECT_TYPE_LABELS } from "@/features/work-logs/schema";
 import type { Column } from "@/lib/audit";
 import { formatDate } from "@/lib/format";
-import { type Decimal, sum } from "@/lib/money";
-import type { Permission } from "@/lib/permissions";
-import { monthLabel } from "@/lib/work-calendar";
+import type { Decimal } from "@/lib/money";
 
 /** 経営分析の表。画面の表と CSV・Excel の出力で、同じ定義を使う */
-
-type Permissions = ReadonlySet<Permission>;
-
-const canViewReports = (permissions: Permissions) => permissions.has("reports.view");
-
-/** 表を出力できる人。売上の集計だけは、売上の画面からも使う */
-export const REPORTS = {
-  sales: {
-    label: "売上",
-    href: "/reports",
-    allowed: (permissions: Permissions) => canViewReports(permissions) || permissions.has("sales.view"),
-  },
-  orders: { label: "受注", href: "/reports/orders", allowed: canViewReports },
-  production: { label: "生産", href: "/reports/production", allowed: canViewReports },
-  purchasing: {
-    label: "購買",
-    href: "/reports/purchasing",
-    allowed: (permissions: Permissions) => canViewReports(permissions) && canViewMaterialCost(permissions),
-  },
-  inventory: {
-    label: "在庫",
-    href: "/reports/inventory",
-    allowed: (permissions: Permissions) =>
-      canViewReports(permissions) &&
-      canViewStockCost(permissions, "MATERIAL") &&
-      canViewStockCost(permissions, "PRODUCT"),
-  },
-  receivables: { label: "売掛金", href: "/reports/receivables", allowed: canViewReports },
-} satisfies Record<string, { label: string; href: string; allowed: (permissions: Permissions) => boolean }>;
-
-export type ReportKey = keyof typeof REPORTS;
-
-export type ReportTableDefinition<Row> = {
-  report: ReportKey;
-  title: string;
-  columns: (permissions: Permissions) => readonly Column<Row>[];
-  load: (range: MonthRange) => Promise<Row[]>;
-  rowKey: (row: Row) => string;
-  /** 合計の行。画面だけに表示し、出力には含めない */
-  total?: (rows: Row[]) => Row;
-  /** 関連する画面へのリンクを付ける列 */
-  link?: { label: string; permission: Permission; href: (row: Row) => string | null };
-};
-
-const table = <Row>(definition: ReportTableDefinition<Row>) => definition;
-
-const yen = (value: Decimal) => value.toDecimalPlaces(0).toString();
-const count = (value: number) => String(value);
-const hours = (minutes: number) => (minutes / 60).toFixed(1);
-const totalOf = <Row>(rows: Row[], value: (row: Row) => Decimal) => sum(rows.map(value));
-const countOf = <Row>(rows: Row[], value: (row: Row) => number) => rows.reduce((total, row) => total + value(row), 0);
 
 type Amounts = { amount: Decimal; cost: Decimal };
 
@@ -106,9 +63,8 @@ const shareTable = (
     link,
   });
 
-const monthOf = (row: { month: string }) => (row.month ? monthLabel(row.month) : "合計");
-
 export const REPORT_TABLES = {
+  ...OPERATION_TABLES,
   "sales-by-month": table<queries.SalesMonth>({
     report: "sales",
     title: "月別の売上",
@@ -202,7 +158,7 @@ export const REPORT_TABLES = {
       ["作業時間(時間)", (row) => hours(row.minutes), "number"],
       ["延べ加工数", (row) => row.processed.toString(), "number"],
       ["不良数", (row) => row.defects.toString(), "number"],
-      ["不良率(%)", (row) => queries.percentOf(row.defects, row.processed), "number"],
+      ["不良率(%)", (row) => queries.defectRateOf(row.defects, row.processed), "number"],
     ],
     load: queries.productionByMonth,
     rowKey: (row) => row.month,
@@ -225,21 +181,21 @@ export const REPORT_TABLES = {
       ["稼働率(%)", (row) => queries.percentOf(row.minutes, row.capacityMinutes), "number"],
       ["加工数", (row) => row.processed.toString(), "number"],
       ["不良数", (row) => row.defects.toString(), "number"],
-      ["不良率(%)", (row) => queries.percentOf(row.defects, row.processed), "number"],
+      ["不良率(%)", (row) => queries.defectRateOf(row.defects, row.processed), "number"],
     ],
     load: (range) => queries.productionByProcess(range),
     rowKey: (row) => row.id,
   }),
   "defects-by-type": table<queries.DefectRow>({
     report: "production",
-    title: "不良の種類",
+    title: "不良の分類",
     columns: () => [
-      ["種類", (row) => DEFECT_TYPE_LABELS[row.type]],
+      ["分類", (row) => row.name],
       ["不良数", (row) => row.quantity.toString(), "number"],
       ["構成比(%)", (row) => row.share, "number"],
     ],
     load: queries.defectsByType,
-    rowKey: (row) => row.type,
+    rowKey: (row) => row.id,
   }),
   "purchases-by-month": table<queries.PurchaseMonth>({
     report: "purchasing",

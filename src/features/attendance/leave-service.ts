@@ -1,7 +1,8 @@
 import "server-only";
+import { getLeaveAccount } from "@/features/attendance/leave-queries";
 import { LEAVE_REQUEST_STATUS, LEAVE_TYPE_LABELS, type LeaveRequestInput } from "@/features/attendance/schema";
 import { assertCanChange, assertEmployed, lockOpenMonth } from "@/features/attendance/service";
-import { loadCalendar } from "@/features/calendar/service";
+import { getScheduler } from "@/features/schedules/queries";
 import type { Prisma } from "@/generated/prisma/client";
 import type { LeaveRequestStatus, LeaveType } from "@/generated/prisma/enums";
 import { formatDate, fromIsoDate, toIsoDate } from "@/lib/format";
@@ -14,7 +15,7 @@ import { auditStatusChange } from "@/server/documents";
 import { lockRow } from "@/server/locks";
 
 /**
- * 休暇の申請。承認すると、期間中の稼働日に勤怠の記録を登録する。
+ * 休暇の申請。承認すると、期間中の勤務する日に勤怠の記録を登録する。
  * ロックは、社員 → 申請 → 勤怠の月の順に取る。
  */
 
@@ -22,12 +23,12 @@ type Tx = Prisma.TransactionClient;
 type Target = { id: string; version: number };
 type Period = { employeeId: string; type: LeaveType; startDate: string; endDate: string };
 
-/** 休暇になる稼働日。既に勤怠を入力した日があれば、申請も承認もできない */
+/** 休暇になる、勤務する日。既に勤怠を記録した日があれば、申請も承認もできない */
 async function resolveDays(tx: Tx, { employeeId, type, startDate, endDate }: Period) {
-  const calendar = await loadCalendar(tx);
-  const dates = datesBetween(startDate, endDate).filter((date) => calendar.isWorking(date));
+  const scheduleOn = await getScheduler(tx, employeeId, startDate, endDate);
+  const dates = datesBetween(startDate, endDate).filter((date) => scheduleOn(date).isWorking);
   if (dates.length === 0) {
-    const message = "期間の中に、稼働日がありません。";
+    const message = "期間の中に、勤務する日がありません。";
     throw new BusinessError(message, { startDate: message });
   }
   const records = await tx.attendanceRecord.findMany({
@@ -37,10 +38,22 @@ async function resolveDays(tx: Tx, { employeeId, type, startDate, endDate }: Per
   // 半日の休暇は、出勤した日にも付けられる
   const conflict = records.find((record) => type !== "HALF_LEAVE" || record.type !== "WORK");
   if (conflict) {
-    const message = `${formatDate(conflict.workDate)}は、既に勤怠を入力しています。`;
+    const message = `${formatDate(conflict.workDate)}は、既に勤怠を記録しています。`;
     throw new BusinessError(message, { startDate: message });
   }
   return { dates, days: type === "HALF_LEAVE" ? "0.5" : String(dates.length) };
+}
+
+/** 有給休暇は、付与した日数の中で取る。承認を待っている分も、使うものとして数える */
+async function assertBalance(tx: Tx, { employeeId, type }: Pick<Period, "employeeId" | "type">, dates: string[], exceptId?: string) {
+  if (type === "SPECIAL_LEAVE") return;
+  const days = type === "HALF_LEAVE" ? 0.5 : 1;
+  const uses = dates.map((date) => ({ date, days }));
+  const before = await getLeaveAccount(tx, employeeId, { exceptId });
+  const after = await getLeaveAccount(tx, employeeId, { exceptId, uses });
+  if (after.balance.shortage <= before.balance.shortage) return;
+  const message = `有給休暇の残りが足りません(残り${before.balance.remaining}日)。`;
+  throw new BusinessError(message, { startDate: message });
 }
 
 const labelOf = (row: { employee: { name: string }; type: LeaveType; startDate: Date; endDate: Date }) => {
@@ -72,7 +85,8 @@ export async function requestLeave(context: ServiceContext, input: LeaveRequestI
       const message = `期間が重なる申請「${labelOf(overlap)}」があります。`;
       throw new BusinessError(message, { startDate: message });
     }
-    const { days } = await resolveDays(tx, input);
+    const { dates, days } = await resolveDays(tx, input);
+    await assertBalance(tx, input, dates);
     const row = await tx.leaveRequest.create({
       data: {
         employeeId: employee.id,
@@ -100,13 +114,15 @@ export async function requestLeave(context: ServiceContext, input: LeaveRequestI
     await notifyApprovers(tx, context, "attendance.approve", {
       title: "休暇の承認依頼が届いています",
       body: labelOf(row),
-      href: employeeHref(row),
+      href: "/leaves?status=PENDING",
     });
     return { id: row.id };
   });
 }
 
 async function findForUpdate(tx: Tx, { id, version }: Target) {
+  const found = await tx.leaveRequest.findUnique({ where: { id }, select: { employeeId: true } });
+  if (found) await lockRow(tx, "employees", found.employeeId);
   await lockRow(tx, "leave_requests", id, version);
   return tx.leaveRequest.findUniqueOrThrow({
     where: { id },
@@ -174,8 +190,9 @@ export async function approveLeave(context: ServiceContext, target: Target) {
     // 申請したあとで退職日が決まった場合もある
     assertEmployed(row.employee, period.endDate);
     await lockMonths(tx, row.employeeId, datesBetween(period.startDate, period.endDate));
-    // 申請したあとで、稼働日や勤怠の入力が変わっていることもある
+    // 申請したあとで、勤務予定や勤怠の記録、有給休暇の残りが変わっていることもある
     const { dates, days } = await resolveDays(tx, period);
+    await assertBalance(tx, row, dates, row.id);
     for (const date of dates) {
       const key = { employeeId: row.employeeId, workDate: fromIsoDate(date) };
       await tx.attendanceRecord.upsert({

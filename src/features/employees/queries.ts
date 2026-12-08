@@ -8,6 +8,7 @@ import { db } from "@/server/db";
 
 export const employeeInclude = {
   department: { select: { id: true, name: true } },
+  workPattern: { select: { id: true, name: true } },
 } satisfies Prisma.EmployeeInclude;
 
 export type EmployeeRow = Prisma.EmployeeGetPayload<{ include: typeof employeeInclude }>;

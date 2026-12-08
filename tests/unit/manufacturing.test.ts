@@ -228,7 +228,7 @@ describe("作業の時間", () => {
         breakMinutes: "60",
         goodQuantity: "1",
         defectQuantity: "",
-        defectType: "NONE",
+        defectCategoryId: "",
         notes: "",
         complete: "NO",
         ...values,
@@ -238,7 +238,7 @@ describe("作業の時間", () => {
     expect(pathsOf({ endTime: "08:00" })).toEqual(["endTime"]);
     expect(pathsOf({ endTime: "09:30" })).toEqual(["breakMinutes"]);
     expect(pathsOf({ startTime: "8時" })).toEqual(["startTime"]);
-    expect(pathsOf({ defectQuantity: "1" })).toEqual(["defectType"]);
+    expect(pathsOf({ defectQuantity: "1" })).toEqual(["defectCategoryId"]);
     expect(String(toDecimal(parse({}).data!.goodQuantity))).toBe("1");
   });
 });

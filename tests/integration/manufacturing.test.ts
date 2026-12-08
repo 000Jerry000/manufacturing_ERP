@@ -39,6 +39,7 @@ import {
 } from "../support/flows";
 import {
   createInspection,
+  defectId,
   inspectionTarget,
   moveAll,
   orderOf,
@@ -274,7 +275,7 @@ const correct = async (id: string, values: Partial<CorrectWorkFormValues>, versi
       breakMinutes: String(log.breakMinutes),
       goodQuantity: log.goodQuantity.toString(),
       defectQuantity: log.defectQuantity.toString(),
-      defectType: log.defectType ?? "NONE",
+      defectCategoryId: log.defectCategoryId ?? "",
       notes: log.notes,
       reason: "入力の誤り",
       ...values,
@@ -296,7 +297,7 @@ describe("作業の時間の重なり", () => {
         ...slot,
         goodQuantity: "1",
         defectQuantity: "",
-        defectType: "NONE",
+        defectCategoryId: "",
         notes: "",
         complete: "NO",
         ...values,
@@ -329,7 +330,7 @@ describe("作業実績の訂正", () => {
     expect((await orderOf(id)).startedAt).toEqual(before.startedAt);
 
     await expect(correct(log.id, {})).rejects.toThrow("変更した項目がありません");
-    await correct(log.id, { goodQuantity: "58", defectQuantity: "2", defectType: "DIMENSION", breakMinutes: "30" });
+    await correct(log.id, { goodQuantity: "58", defectQuantity: "2", defectCategoryId: await defectId("DIMENSION"), breakMinutes: "30" });
     const after = await db.workLog.findUniqueOrThrow({ where: { id: log.id } });
     expect(after.minutes).toBe(90);
     expect(String(after.laborCost)).toBe(String(turning!.laborRate.mul(90).div(60)));
@@ -355,7 +356,7 @@ describe("作業実績の訂正", () => {
     await record(turning!.id, { good: "20", complete: true });
     const last = await record(finishing!.id, { good: "20", complete: true });
     await expect(correct(last.id, { goodQuantity: "18" })).rejects.toThrow("合計を変えられません");
-    await correct(last.id, { goodQuantity: "19", defectQuantity: "1", defectType: "APPEARANCE" });
+    await correct(last.id, { goodQuantity: "19", defectQuantity: "1", defectCategoryId: await defectId("APPEARANCE") });
     const order = await orderOf(id);
     expect([order.status, order.operations[1]!.status, String(order.operations[1]!.goodQuantity)]).toEqual([
       "INSPECTION",
@@ -366,7 +367,7 @@ describe("作業実績の訂正", () => {
     // 検査を登録したら、検査数の元になる数量は変えられないが、時間は直せる
     const inspection = await createInspection({ type: "FINAL", targetId: id, warehouseId: productWarehouse.id, quantity: "19" });
     await expect(
-      correct(last.id, { goodQuantity: "20", defectQuantity: "", defectType: "NONE" }),
+      correct(last.id, { goodQuantity: "20", defectQuantity: "", defectCategoryId: "" }),
     ).rejects.toThrow(inspection.number);
     await correct(last.id, { breakMinutes: "10" });
   });

@@ -4,6 +4,7 @@ import { TableCard } from "@/components/common/data-table";
 import { StatusBadge } from "@/components/common/status-badge";
 import { Button } from "@/components/ui/button";
 import { TableCell, TableRow } from "@/components/ui/table";
+import { getCurrentRates } from "@/features/cost-rates/queries";
 import { operationCost } from "@/features/production/cost";
 import type { RoutingStepRow } from "@/features/products/queries";
 import { formatDecimal, formatYen } from "@/lib/format";
@@ -17,17 +18,15 @@ type RoutingCardProps = {
   showCost: boolean;
 };
 
-/** 段取りは数量で薄まるため、1 単位あたりの加工費には含めない */
-const unitCost = (step: RoutingStepRow) => {
-  const cost = operationCost(
-    { ...step.process, outsourceUnitPrice: step.outsourceUnitPrice },
-    step.runMinutes,
-    1,
-  );
-  return sum([cost.labor, cost.overhead, cost.outsourcing]);
-};
-
-export function RoutingCard({ productId, productUnit, steps, canEdit, showCost }: RoutingCardProps) {
+export async function RoutingCard({ productId, productUnit, steps, canEdit, showCost }: RoutingCardProps) {
+  const rates = showCost ? await getCurrentRates(steps.map((step) => step.processId)) : null;
+  /** 段取りは数量で薄まるため、1 単位あたりの加工費には含めない */
+  const unitCost = (step: RoutingStepRow) => {
+    const { isOutsourced } = step.process;
+    const { outsourceUnitPrice, runMinutes } = step;
+    const cost = operationCost({ isOutsourced, outsourceUnitPrice, ...rates!.get(step.processId)! }, runMinutes, 1);
+    return sum([cost.labor, cost.overhead, cost.outsourcing]);
+  };
   return (
     <TableCard
       title="工程"

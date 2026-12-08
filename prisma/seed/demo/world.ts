@@ -1,15 +1,15 @@
-import { timeOn } from "@/features/attendance/calc";
 import { loadCalendar } from "@/features/calendar/service";
 import { startOfBusinessDay } from "@/lib/format";
-import { addCalendarDays, type WorkCalendar, datesBetween } from "@/lib/work-calendar";
+import { type WorkCalendar, addCalendarDays, datesBetween, timeOn } from "@/lib/work-calendar";
 import type { ServiceContext } from "@/server/context";
 import { db } from "@/server/db";
 import { contextFor } from "../actors";
+import { idsByCode } from "../helpers";
 import { clockText } from "./shift";
 
 /** デモの履歴で業務を行う利用者。実際の運用と同じように、申請と承認は別の人が行う */
 const ACCOUNTS = ["sales", "management", "production", "worker", "purchasing", "warehouse", "accounting", "hr"] as const;
-type Account = (typeof ACCOUNTS)[number];
+export type Account = (typeof ACCOUNTS)[number];
 
 /** 何度作り直しても同じ内容になるよう、種を固定した乱数を使う */
 export function createRandom(seed: number) {
@@ -35,7 +35,11 @@ export async function createWorld(opening: string, today: string) {
   const calendar: WorkCalendar = await loadCalendar(db);
   const contexts = {} as Record<Account, ServiceContext>;
   for (const account of ACCOUNTS) contexts[account] = await contextFor(account);
-  const [employees, warehouses] = await Promise.all([db.employee.findMany(), db.warehouse.findMany()]);
+  const [employees, warehouses, defectCategories] = await Promise.all([
+    db.employee.findMany(),
+    db.warehouse.findMany(),
+    db.defectCategory.findMany(),
+  ]);
   const dates = datesBetween(opening, addCalendarDays(today, -1)).filter((date) => calendar.isWorking(date));
   return {
     today,
@@ -45,6 +49,8 @@ export async function createWorld(opening: string, today: string) {
     /** 開始日から昨日までの稼働日 */
     dates,
     employees: new Map(employees.map((row) => [row.code, row])),
+    /** 不良の分類の ID */
+    defectId: idsByCode(defectCategories),
     warehouseId: (type: "MATERIAL" | "PRODUCT") => warehouses.find((row) => row.defaultItemType === type)!.id,
   };
 }

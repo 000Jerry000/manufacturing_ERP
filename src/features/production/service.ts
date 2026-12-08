@@ -1,5 +1,7 @@
 import "server-only";
 import { loadCalendar } from "@/features/calendar/service";
+import { getStandardRates } from "@/features/cost-rates/queries";
+import { materialOverheadOf } from "@/features/cost-rates/rates";
 import { confirmProductionCost } from "@/features/costs/service";
 import { assertEmployed } from "@/features/employees/employment";
 import { fitsUnit } from "@/features/items/schema";
@@ -88,14 +90,22 @@ async function buildPlan(
     const assignee = previous?.operations.find((row) => row.processId === step.processId)?.assignee;
     return assignee && !assignee.retirementDate ? assignee.id : null;
   };
+  // 見込み原価は、製造を始める日に適用している単価と配賦方法で計算する
+  const { policy, rates } = await getStandardRates(
+    tx,
+    plannedStart,
+    steps.map((step) => step.processId),
+  );
   const operations = steps.map((step, index) => ({
     sequence: step.sequence,
     processId: step.processId,
     isOutsourced: step.process.isOutsourced,
     supplierId: step.process.supplierId,
     plannedMinutes: minutes[index]!.toString(),
-    laborRate: step.process.laborRate,
-    overheadRate: step.process.overheadRate,
+    setupMinutes: step.setupMinutes,
+    runMinutes: step.runMinutes,
+    laborRate: rates.get(step.processId)!.laborRate.toString(),
+    overheadRate: rates.get(step.processId)!.overheadRate.toString(),
     outsourceUnitPrice: step.outsourceUnitPrice,
     plannedDays: schedule[index]!.plannedDays,
     plannedStart: fromIsoDate(schedule[index]!.plannedStart),
@@ -105,6 +115,7 @@ async function buildPlan(
   }));
   const costs = operations.map((operation) => operationCost(operation, operation.plannedMinutes, input.quantity));
   const yen = (values: Decimal[]) => roundYen(sum(values)).toString();
+  const materialCost = sum(materials.map((line) => toDecimal(line.requiredQuantity).mul(toDecimal(line.standardCost))));
 
   return {
     header: {
@@ -120,11 +131,9 @@ async function buildPlan(
       notes: input.notes,
       plannedStart: operations[0]!.plannedStart,
       plannedEnd: operations.at(-1)!.plannedEnd,
-      plannedMaterialCost: yen(
-        materials.map((line) => toDecimal(line.requiredQuantity).mul(toDecimal(line.standardCost))),
-      ),
+      plannedMaterialCost: yen([materialCost]),
       plannedLaborCost: yen(costs.map((cost) => cost.labor)),
-      plannedOverheadCost: yen(costs.map((cost) => cost.overhead)),
+      plannedOverheadCost: yen([...costs.map((cost) => cost.overhead), materialOverheadOf(policy, materialCost)]),
       plannedOutsourcingCost: yen(costs.map((cost) => cost.outsourcing)),
     },
     materials,

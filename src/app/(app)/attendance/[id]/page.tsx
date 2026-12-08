@@ -3,6 +3,7 @@ import { RelatedLink } from "@/components/common/detail-card";
 import { ExportButtons } from "@/components/common/export-buttons";
 import { MonthNav } from "@/components/common/month-nav";
 import { PageHeader } from "@/components/common/page-header";
+import { RequestLeaveButton } from "@/features/attendance/leave-actions";
 import { AttendanceMonthActions, AttendanceMonthBadge, AttendanceMonthView } from "@/features/attendance/month-view";
 import { getMonthlyAttendance } from "@/features/attendance/queries";
 import { monthParams } from "@/features/attendance/schema";
@@ -41,6 +42,9 @@ export default async function EmployeeAttendancePage({ params, searchParams }: P
           <>
             <MonthNav path={path} month={month} />
             <ExportButtons path={`${path}/export`} params={{ month }} />
+            {user.permissions.has("attendance.edit") && !employee.retirementDate && (
+              <RequestLeaveButton employee={employee} isProxy />
+            )}
             <AttendanceMonthActions attendance={attendance} user={user} />
           </>
         }

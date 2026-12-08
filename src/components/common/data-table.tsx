@@ -99,7 +99,7 @@ export function TableCard<Row>({ title, aside, className, ...table }: TableCardP
     <Card className={cn("gap-0 overflow-hidden py-0", className)}>
       <CardHeader className="flex items-center justify-between py-3">
         <CardTitle>{title}</CardTitle>
-        {aside}
+        {aside && <div className="flex items-center gap-2">{aside}</div>}
       </CardHeader>
       <DataTable {...table} />
     </Card>

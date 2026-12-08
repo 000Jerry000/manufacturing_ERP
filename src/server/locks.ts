@@ -20,12 +20,17 @@ export type LockableTable =
   | "purchase_returns"
   | "work_logs"
   | "inspections"
+  | "inspection_standards"
+  | "defect_categories"
+  | "defect_reports"
   | "shipments"
   | "invoices"
   | "payments"
   | "stocktakes"
   | "attendance_months"
+  | "attendance_corrections"
   | "leave_requests"
+  | "work_patterns"
   | "warehouses"
   | "storage_locations";
 

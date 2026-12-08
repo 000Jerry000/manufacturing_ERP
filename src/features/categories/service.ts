@@ -11,10 +11,11 @@ import { defineLifecycle, rethrowDuplicateCode } from "@/server/masters";
 type Tx = Prisma.TransactionClient;
 type CategoryRow = { id: string; code: string; name: string; sortOrder: number; isActive: boolean };
 
-const COLUMNS: readonly Column<CategoryRow>[] = [
-  ["区分コード", (row) => row.code],
-  ["区分名", (row) => row.name],
-  ["表示順", (row) => String(row.sortOrder)],
+export const CATEGORY_COLUMNS: readonly Column<CategoryRow>[] = [
+  ["コード", (row) => row.code],
+  ["名前", (row) => row.name],
+  ["表示順", (row) => String(row.sortOrder), "number"],
+  ["状態", (row) => (row.isActive ? "使用中" : "使用停止")],
 ];
 
 type CategoryOptions = {
@@ -31,14 +32,14 @@ type CategoryOptions = {
   remove: (tx: Tx, id: string) => Promise<unknown>;
 };
 
-/** 製品と材料で表は分かれているが、登録・変更・停止・削除の規則は同じ */
+/** 製品・材料・不良で表は分かれているが、登録・変更・停止・削除の規則は同じ */
 function defineCategory(options: CategoryOptions) {
   const { table, entityType, noun } = options;
 
   async function assertUniqueName(tx: Tx, name: string, id?: string) {
     const existing = await options.find(tx, { name });
     if (!existing || existing.id === id) return;
-    const message = "この区分名は既に使われています。";
+    const message = "この名前は既に使われています。";
     throw new BusinessError(message, { name: message });
   }
 
@@ -54,7 +55,7 @@ function defineCategory(options: CategoryOptions) {
             entityId: row.id,
             entityLabel: `${row.code} ${row.name}`,
             summary: `${noun}「${row.code} ${row.name}」を登録しました`,
-            changes: diffDescriptions({}, describe(COLUMNS, row)),
+            changes: diffDescriptions({}, describe(CATEGORY_COLUMNS, row)),
           });
           return { id: row.id, code: row.code };
         })
@@ -67,7 +68,7 @@ function defineCategory(options: CategoryOptions) {
         const before = (await options.find(tx, { id }))!;
         await assertUniqueName(tx, input.name, id);
         const after = await options.update(tx, id, { ...input, version: { increment: 1 } });
-        const changes = diffDescriptions(describe(COLUMNS, before), describe(COLUMNS, after));
+        const changes = diffDescriptions(describe(CATEGORY_COLUMNS, before), describe(CATEGORY_COLUMNS, after));
         if (Object.keys(changes).length === 0) return;
         await writeAudit(tx, context, {
           action: "UPDATE",
@@ -111,6 +112,32 @@ export const materialCategories = defineCategory({
   update: (tx, id, data) => tx.materialCategory.update({ where: { id }, data }),
   remove: (tx, id) => tx.materialCategory.delete({ where: { id } }),
 });
+
+export const defectCategories = defineCategory({
+  table: "defect_categories",
+  entityType: "defectCategory",
+  noun: "不良の分類",
+  find: (tx, where) => tx.defectCategory.findFirst({ where }),
+  create: (tx, data) => tx.defectCategory.create({ data }),
+  update: (tx, id, data) => tx.defectCategory.update({ where: { id }, data }),
+  remove: (tx, id) => tx.defectCategory.delete({ where: { id } }),
+});
+
+/** 不良を新しく記録するときに選べるのは、使用中の分類だけ。登録済みの分類は、停止したあとも残せる */
+export async function assertSelectableDefects(
+  tx: Tx,
+  ids: (string | null)[],
+  currentIds: (string | null)[],
+  fieldOf: (id: string) => string,
+) {
+  const added = [...new Set(ids)].filter((id) => id !== null && !currentIds.includes(id)) as string[];
+  if (added.length === 0) return;
+  const active = await tx.defectCategory.findMany({ where: { id: { in: added }, isActive: true }, select: { id: true } });
+  const missing = added.find((id) => !active.some((row) => row.id === id));
+  if (!missing) return;
+  const message = "使用中の不良の分類を選択してください。";
+  throw new BusinessError(message, { [fieldOf(missing)]: message });
+}
 
 /** 品目に新しく付けられるのは、使用中の区分だけ。登録済みの区分は、停止したあとも残せる */
 export function assertSelectableCategory(category: { id: string; isActive: boolean } | null, currentId?: string) {

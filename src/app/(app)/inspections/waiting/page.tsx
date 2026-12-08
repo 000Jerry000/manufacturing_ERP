@@ -24,7 +24,7 @@ export default async function WaitingInspectionsPage() {
       <PageHeader
         title="品質検査"
         description="これから検査する製品と材料です。工程内検査は、製造指示の工程から登録します。"
-        trail={[{ label: "生産管理" }]}
+        trail={[{ label: "品質管理" }]}
       />
       <InspectionNav current="/inspections/waiting" />
       <TableCard
@@ -93,6 +93,17 @@ export default async function WaitingInspectionsPage() {
             label: "受入数",
             align: "right",
             value: (row) => <Quantity value={row.acceptedQuantity} unit={row.purchaseOrderLine.unit} />,
+          },
+          {
+            label: "検査基準",
+            value: ({ standard }) =>
+              standard ? (
+                <RelatedLink href={`/inspection-standards/${standard.id}`} allowed>
+                  第{standard.revision}版
+                </RelatedLink>
+              ) : (
+                <span className="text-muted-foreground">なし(検査は任意)</span>
+              ),
           },
           canEdit && {
             label: "操作",

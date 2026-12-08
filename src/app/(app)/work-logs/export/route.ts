@@ -1,4 +1,4 @@
-import { canViewProcessRate } from "@/features/items/access";
+import { canViewLaborCost } from "@/features/items/access";
 import { workLogColumns } from "@/features/work-logs/columns";
 import { listWorkLogsForExport } from "@/features/work-logs/queries";
 import { workLogListSchema } from "@/features/work-logs/schema";
@@ -10,7 +10,7 @@ export const GET = authorizedRoute("workLogs.view", async (context, request) =>
   exportTable(context, request, {
     entityType: "workLog",
     title: "作業実績",
-    columns: workLogColumns(canViewProcessRate(context.actor.permissions)),
+    columns: workLogColumns(canViewLaborCost(context.actor.permissions)),
     rows: await listWorkLogsForExport(workLogListSchema.parse(searchParamsOf(request))),
   }),
 );
