@@ -10,11 +10,12 @@ import { updateRouting } from "@/features/products/routing-service";
 import { bomSchema, routingSchema } from "@/features/products/schema";
 import { type WorkLogFormValues, correctWorkSchema, workLogSchema } from "@/features/work-logs/schema";
 import { recordWork, updateWork } from "@/features/work-logs/service";
-import type { Item, Prisma, WorkType } from "@/generated/prisma/client";
+import type { Item, Prisma, ProductionOrder, ProductionOrderOperation, WorkType } from "@/generated/prisma/client";
 import { fromIsoDate, startOfBusinessDay, toIsoDate } from "@/lib/format";
 import { timeOn } from "@/lib/work-calendar";
 import { db } from "@/server/db";
 import type { Quality } from "./quality";
+import { DELAYED } from "./scenario";
 import { Shift, clockText } from "./shift";
 import type { Staff } from "./staff";
 import type { Day } from "./world";
@@ -41,8 +42,15 @@ const OVERTIME_FROM = 30;
 /** 先に出庫せず、完成のときに使った数を登録する部材 */
 const USED_AT_COMPLETION = "M00040";
 
+type Assignable = Pick<
+  ProductionOrder,
+  "id" | "version" | "departmentId" | "managerId" | "priority" | "notes"
+> & { operations: Pick<ProductionOrderOperation, "id" | "assigneeId" | "notes">[] };
 type MaterialLine = Prisma.ProductionOrderMaterialGetPayload<{ include: { item: true } }>;
 const isIssuedFirst = (line: MaterialLine) => line.item.code !== USED_AT_COMPLETION;
+
+/** 完成の登録を待つ製造指示を、1 件残しておく期間(稼働日) */
+const KEEP_WAITING_DAYS = 10;
 
 const DEFECTS = ["DIMENSION", "DIMENSION", "APPEARANCE", "PROCESSING", "MATERIAL"] as const;
 
@@ -106,19 +114,26 @@ export class Factory {
       include: { operations: { orderBy: { sequence: "asc" }, include: { process: true } } },
     });
     if (order.operations.some((row) => row.assigneeId)) return;
+    await this.assign(day, order, {
+      operations: order.operations.map((row) => ({
+        ...row,
+        assigneeId: row.isOutsourced ? null : day.world.employees.get(WORKERS[row.process.code]![0]!)!.id,
+      })),
+    });
+  }
+
+  /** 担当、優先度、注意点のうち、changes に書いたものだけを変える */
+  private async assign(day: Day, order: Assignable, changes: Partial<Assignable>) {
+    const { departmentId, managerId, priority, notes, operations } = { ...order, ...changes };
     await production.assignProductionOrder(
       day.as("production"),
       order,
       assignmentSchema.parse({
-        departmentId: order.departmentId,
-        managerId: order.managerId,
-        priority: order.priority,
-        notes: order.notes,
-        operations: order.operations.map((row) => ({
-          operationId: row.id,
-          assigneeId: row.isOutsourced ? "" : day.world.employees.get(WORKERS[row.process.code]![0]!)!.id,
-          notes: row.notes,
-        })),
+        departmentId,
+        managerId,
+        priority,
+        notes,
+        operations: operations.map((row) => ({ operationId: row.id, assigneeId: row.assigneeId ?? "", notes: row.notes })),
       }),
     );
   }
@@ -248,6 +263,7 @@ export class Factory {
       include: {
         materials: { include: { item: true } },
         operations: { orderBy: { sequence: "asc" }, include: { process: true } },
+        salesOrderLine: { include: { salesOrder: true } },
       },
       orderBy: [{ dueDate: "asc" }, { number: "asc" }],
     });
@@ -260,6 +276,10 @@ export class Factory {
       const index = order.operations.findIndex((row) => row.status !== "COMPLETED");
       const operation = order.operations[index];
       if (!operation || operation.isOutsourced) continue;
+      if (order.salesOrderLine?.salesOrder.subject === DELAYED.subject && operation.process.code === DELAYED.process) {
+        if (order.priority !== "URGENT") await this.assign(day, order, { priority: "URGENT", notes: DELAYED.notes });
+        continue;
+      }
       const step = steps.find((row) => row.routingId === order.routingId && row.sequence === operation.sequence)!;
       const previous = order.operations[index - 1];
       let remaining = (previous?.goodQuantity ?? order.quantity)
@@ -291,7 +311,9 @@ export class Factory {
           return times.end;
         };
         if (needsSetup) {
-          const minutes = Math.max(1, Math.round(step.setupMinutes.toNumber() * random.between(0.9, 1.3)));
+          const planned = Math.max(1, Math.round(step.setupMinutes.toNumber() * random.between(0.9, 1.3)));
+          // 早く退勤する日は、残りの時間で段取りを終える
+          const minutes = Math.min(planned, shift.free(earliest));
           // 手伝う人も、段取りが終わってから加工を始める
           earliest = await log("SETUP", minutes, 0, 0, false);
           needsSetup = false;
@@ -337,14 +359,21 @@ export class Factory {
     );
   }
 
-  /** 検査に合格した製造指示を完成にする。梱包に使ったトレーは、このときに消費する */
+  /**
+   * 検査に合格した製造指示を完成にする。梱包に使ったトレーは、このときに消費する。
+   * 最後の数日は、納期に余裕のある 1 件を残し、デモで完成の登録を試せるようにする。
+   */
   private async complete(day: Day) {
     const rows = await db.inspection.findMany({
       where: { status: "PENDING", type: "FINAL" },
       include: { productionOrder: { include: { materials: { include: { item: true } } } } },
       orderBy: { number: "asc" },
     });
+    const kept = rows
+      .filter((row) => row.productionOrder!.salesOrderLineId && toIsoDate(row.productionOrder!.dueDate) >= day.world.today)
+      .toSorted((a, b) => b.productionOrder!.dueDate.getTime() - a.productionOrder!.dueDate.getTime())[0];
     for (const row of rows) {
+      if (row === kept && day.daysAgo <= KEEP_WAITING_DAYS) continue;
       const lines = await this.remainingMaterials(day, row.productionOrder!.materials);
       // 足りないときは、入荷を待つ
       if (lines.every((line) => line.isEnough)) {

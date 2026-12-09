@@ -217,3 +217,24 @@ it("権限のない人、先の日付、数の誤りによる入荷を断り、�
   expect(await db.goodsReceipt.count({ where: { purchaseOrderId: id } })).toBe(0);
   await expectConsistent();
 });
+
+it("部材の出庫が終わった製造指示は、ほかの製造指示で材料が足りなくなっても、購買を依頼しない", async () => {
+  await stock(shop.bar, "11");
+  await stock(shop.bolt, "160");
+  await moveAll(planId, "ISSUE");
+  const other = await releasedPlan(shop.shaft, "40");
+  const materials = await checkMaterials(
+    db,
+    [shop.bar, shop.bolt].map((itemId) => ({ itemId, requiredQuantity: "0" })),
+    { startDate: today },
+  );
+  expect(materials.map((row) => [row.status, row.shortage, row.arrival])).toEqual([
+    ["STOCK", "0", null],
+    ["STOCK", "0", null],
+  ]);
+  await refused(planner, requests.requestShortagesAction, await planTarget(planId), "足りない部材はありません");
+  await send(planner, requests.requestShortagesAction, await planTarget(other));
+  expect(await listRequestsOf(planId)).toHaveLength(0);
+  expect(await listRequestsOf(other)).toHaveLength(1);
+  await expectConsistent();
+});

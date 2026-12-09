@@ -3,7 +3,7 @@ import { listLeaveAccounts } from "@/features/attendance/leave-queries";
 import { leaveBalanceListSchema } from "@/features/attendance/schema";
 import { loadCalendar } from "@/features/calendar/service";
 import { calculateActualCosts } from "@/features/costs/queries";
-import { pendingApprovals } from "@/features/dashboard/queries";
+import * as dashboard from "@/features/dashboard/queries";
 import { countOpenDefects } from "@/features/defect-reports/queries";
 import { getPositions } from "@/features/inventory/positions";
 import { listBillingTargets } from "@/features/invoices/queries";
@@ -14,7 +14,7 @@ import { quotationListSchema } from "@/features/quotations/schema";
 import { NOT_ORDERED } from "@/features/replenishment/queries";
 import { attendanceByMonth, totalAttendance } from "@/features/reports/operations";
 import { REPORTS, type ReportSlug, loadReport } from "@/features/reports/reports";
-import { comparableTotal, salesYearOverYear } from "@/features/reports/trade-queries";
+import { comparableTotal, salesWithPrior, salesYearOverYear } from "@/features/reports/trade-queries";
 import { evaluateSuppliers, evaluationStart } from "@/features/supplier-performance/queries";
 import { Prisma } from "@/generated/prisma/client";
 import { businessToday, fromIsoDate } from "@/lib/format";
@@ -22,11 +22,14 @@ import { ALL_PERMISSIONS } from "@/lib/permissions";
 import { addMonths } from "@/lib/work-calendar";
 import { db } from "@/server/db";
 import { contextFor } from "../../prisma/seed/actors";
+import { listHighlights } from "../../prisma/seed/demo/highlights";
+import { DELAYED } from "../../prisma/seed/demo/scenario";
 import { MISMATCHES } from "../support/consistency";
 
 afterAll(() => db.$disconnect());
 
 const today = fromIsoDate(businessToday());
+const month = businessToday().slice(0, 7);
 
 /** デモの履歴だけで成り立つもの。勤怠を必ず記録し、工程を順に進めている */
 const HISTORY_MISMATCHES: Record<string, Prisma.Sql> = {
@@ -53,6 +56,59 @@ const HISTORY_MISMATCHES: Record<string, Prisma.Sql> = {
     JOIN boms newer ON newer.product_id = o.item_id AND newer.effective_from > used.effective_from
     WHERE newer.effective_from <= o.planned_start AND o.created_at > newer.created_at`,
 };
+
+/** どの伝票も、元になった伝票やマスタにつながっている。つながっていない行を返す */
+const DISCONNECTED: Record<string, Prisma.Sql> = {
+  "見積のない得意先はない": Prisma.sql`
+    SELECT code FROM customers c WHERE NOT EXISTS (SELECT 1 FROM quotations q WHERE q.customer_id = c.id)`,
+  "受注した見積には受注が 1 件あり、ほかの見積には受注がない": Prisma.sql`
+    SELECT q.number FROM quotations q LEFT JOIN sales_orders o ON o.quotation_id = q.id
+    GROUP BY q.id HAVING COUNT(o.id) <> CASE WHEN q.status = 'ORDERED' THEN 1 ELSE 0 END`,
+  "確定した受注は、昨日の分を除いて、製造指示があるか、在庫から出荷する": Prisma.sql`
+    SELECT o.number FROM sales_order_lines l JOIN sales_orders o ON o.id = l.sales_order_id
+    WHERE o.status IN ('CONFIRMED', 'COMPLETED') AND NOT l.from_stock
+      AND o.order_date < (SELECT MAX(order_date) FROM sales_orders)
+      AND NOT EXISTS (SELECT 1 FROM production_orders p WHERE p.sales_order_line_id = l.id AND p.status <> 'CANCELLED')`,
+  "製造指示は、その製品の部品構成を使い、部材はすべて部品構成にある": Prisma.sql`
+    SELECT p.number FROM production_orders p LEFT JOIN boms b ON b.id = p.bom_id
+    WHERE b.id IS NULL OR b.product_id <> p.item_id
+      OR NOT EXISTS (SELECT 1 FROM production_order_materials m WHERE m.production_order_id = p.id)
+      OR EXISTS (
+        SELECT 1 FROM production_order_materials m WHERE m.production_order_id = p.id
+          AND NOT EXISTS (SELECT 1 FROM bom_lines l WHERE l.bom_id = b.id AND l.component_item_id = m.item_id)
+      )`,
+  "使っている材料は、部品構成にあるか、消耗品": Prisma.sql`
+    SELECT i.code FROM items i JOIN materials m ON m.item_id = i.id JOIN material_categories c ON c.id = m.category_id
+    WHERE i.is_active AND c.code <> 'CONSUMABLE'
+      AND NOT EXISTS (SELECT 1 FROM bom_lines l WHERE l.component_item_id = i.id)`,
+  "発注のない仕入先はない": Prisma.sql`
+    SELECT code FROM suppliers s WHERE NOT EXISTS (SELECT 1 FROM purchase_orders p WHERE p.supplier_id = s.id)`,
+  "仕入の入庫は、どれも発注の入荷": Prisma.sql`
+    SELECT s.id FROM stock_movements s
+    LEFT JOIN goods_receipt_lines g ON g.id = s.goods_receipt_line_id
+    WHERE s.type = 'RECEIPT' AND g.purchase_order_line_id IS NULL`,
+  "出荷は、どれも受注の明細を出荷している": Prisma.sql`
+    SELECT s.number FROM shipments s WHERE NOT EXISTS (
+      SELECT 1 FROM shipment_lines sl JOIN sales_order_lines l ON l.id = sl.sales_order_line_id
+      WHERE sl.shipment_id = s.id AND l.sales_order_id = s.sales_order_id
+    )`,
+  "請求には、同じ得意先の売上がある": Prisma.sql`
+    SELECT i.number FROM invoices i WHERE NOT EXISTS (
+      SELECT 1 FROM invoice_sales l JOIN sales s ON s.id = l.sale_id
+      WHERE l.invoice_id = i.id AND s.customer_id = i.customer_id
+    )`,
+  "入金は、どれも同じ得意先の請求に充てている": Prisma.sql`
+    SELECT p.number FROM payments p WHERE NOT EXISTS (
+      SELECT 1 FROM payment_allocations a JOIN invoices i ON i.id = a.invoice_id
+      WHERE a.payment_id = p.id AND i.customer_id = p.customer_id
+    )`,
+};
+
+describe("伝票のつながり", () => {
+  test.each(Object.entries(DISCONNECTED))("%s", async (_, sql) => {
+    expect(await db.$queryRaw(sql)).toEqual([]);
+  });
+});
 
 describe("数字のつじつま", () => {
   test.each(Object.entries({ ...MISMATCHES, ...HISTORY_MISMATCHES }))("%s", async (_, sql) => {
@@ -111,8 +167,6 @@ test("約束した納期を、ほとんど守っている", async () => {
 });
 
 describe("帳票", () => {
-  const month = businessToday().slice(0, 7);
-
   test.each(Object.keys(REPORTS) as ReportSlug[])("%s のすべての表に数字がある", async (slug) => {
     const { rows, stats, charts } = await loadReport(slug, { from: addMonths(month, -5), to: month }, new Set(ALL_PERMISSIONS));
     for (const key of REPORTS[slug].tables) expect(rows[key].length, key).toBeGreaterThan(0);
@@ -134,17 +188,65 @@ describe("帳票", () => {
 });
 
 describe("デモで試せる仕事が残っている", () => {
+  test("発表で見せる、8 つの状態の伝票", async () => {
+    const highlights = await listHighlights();
+    expect(new Set(highlights.map((row) => row.label)).size).toBe(8);
+    expect(highlights.filter((row) => row.count === 0)).toEqual([]);
+  });
+
+  test("納期を過ぎた受注は、在庫の分だけを出荷し、残りの製造が止まっている", async () => {
+    const order = await db.salesOrder.findFirstOrThrow({
+      where: { subject: DELAYED.subject },
+      include: { lines: { include: { productionOrders: true } } },
+    });
+    const [line] = order.lines;
+    expect([order.status, line!.productionOrders.map((row) => row.status)]).toEqual(["CONFIRMED", ["IN_PROGRESS"]]);
+    expect(line!.shippedQuantity.gt(0)).toBe(true);
+    expect(line!.dueDate < today).toBe(true);
+  });
+
   test("経営層が承認する申請", async () => {
     const { actor } = await contextFor("management");
-    const labels = (await pendingApprovals(actor)).filter((row) => row.count > 0).map((row) => row.label);
+    const labels = (await dashboard.pendingApprovals(actor)).filter((row) => row.count > 0).map((row) => row.label);
     expect(labels).toEqual(expect.arrayContaining(["見積", "受注", "棚卸"]));
-    const hr = (await pendingApprovals((await contextFor("hr")).actor)).filter((row) => row.count > 0);
+    const hr = (await dashboard.pendingApprovals((await contextFor("hr")).actor)).filter((row) => row.count > 0);
     expect(hr.map((row) => row.label)).toEqual(expect.arrayContaining(["休暇", "勤怠の修正"]));
     // 承認すると在庫が変わることを確かめられるように、差異のある品目を含める
     const different = await db.stocktakeLine.findMany({
       where: { stocktake: { status: "PENDING" }, NOT: { countedQuantity: { equals: db.stocktakeLine.fields.bookQuantity } } },
     });
     expect(different.length).toBeGreaterThan(0);
+  });
+
+  test("どの担当のホームにも、数字と次の仕事がある", async () => {
+    const [sales, processes, shipping, purchasing, receipts, billing, staff, attendance] = await Promise.all([
+      dashboard.monthlySales(),
+      dashboard.processSummary(),
+      dashboard.shippingSummary(),
+      dashboard.purchasingSummary(),
+      dashboard.expectedReceipts(),
+      dashboard.billingSummary(),
+      dashboard.staffSummary(),
+      dashboard.todayAttendance(),
+    ]);
+    const numbers = {
+      先月の売上: sales.previous.amount.toNumber(),
+      着手できる工程: processes.ready,
+      納期の近い受注: shipping.next.length,
+      出荷できる受注: shipping.ready,
+      発注待ちの依頼: purchasing.waiting,
+      手配の提案: purchasing.suggestions,
+      入荷予定: receipts.total,
+      締め処理を待つ得意先: billing.count,
+      支払期限の近い請求: (await dashboard.dueInvoices()).length,
+      打刻もれ: staff.missing,
+      今日からの休暇: (await dashboard.upcomingLeaves()).length,
+      // 休業日には、誰も出勤しない
+      今日の出勤: (await loadCalendar(db)).isWorking(businessToday()) ? attendance.present : 1,
+      検収を待つ出荷: await db.shipment.count({ where: { recognition: "ACCEPTANCE", acceptedOn: null, cancelledAt: null } }),
+    };
+    expect(Object.entries(numbers).filter(([, value]) => value <= 0)).toEqual([]);
+    expect((await salesWithPrior({ from: addMonths(month, -11), to: addMonths(month, -1) })).every((row) => row.amount.gt(0))).toBe(true);
   });
 
   test("まだ手配していない受注、出荷できる製品、締めていない売上", async () => {

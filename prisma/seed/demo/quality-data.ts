@@ -87,6 +87,8 @@ export type CaseSeed = {
   disposition: DefectDisposition;
   dispositionNotes: string;
   actions: ActionSeed[];
+  /** 最後の対策が、期限を過ぎても終わっていない */
+  isNeglected?: boolean;
 };
 
 /** 不良の分類ごとの、不適合の内容と対策 */
@@ -158,7 +160,7 @@ export const CASES: Record<string, CaseSeed[]> = {
   ],
 };
 
-/** 検査や作業とは別に見つかった不適合。最後の 1 件は調査中で残る */
+/** 検査や作業とは別に見つかった不適合。期限を過ぎた対策、効果の確認待ち、調査中が、いつ登録しても残る */
 export const REPORTED_CASES: (CaseSeed & { day: number; category: string; product: string; customer?: string; quantity: string })[] = [
   {
     day: 57,
@@ -173,6 +175,22 @@ export const REPORTED_CASES: (CaseSeed & { day: number; category: string; produc
     actions: [
       { type: "IMMEDIATE", description: "在庫のノズルボディを、ルーペで全数確認する", result: "在庫を確認し、2個のバリを取った。", verification: "確認の記録を見て、出荷してよいと判断した。", assignee: "E0019" },
       { type: "CORRECTIVE", description: "検査基準に、噴口の縁の確認を加える", result: "10倍のルーペで確認する項目を、検査基準に加えた。", verification: "改訂した基準で検査していることを確認した。", assignee: "E0018" },
+    ],
+  },
+  {
+    day: 15,
+    category: "DIMENSION",
+    product: "P00016",
+    customer: "C0009",
+    quantity: "4",
+    description: "M6のねじが、途中で固くなって入らないものが混じっていると連絡を受けた。",
+    cause: "タップが摩耗していた。ねじゲージでの確認が、1ロットに3個だけだった。",
+    disposition: "REWORK",
+    dispositionNotes: "返送してもらった4個のねじを切り直し、再納品した。",
+    isNeglected: true,
+    actions: [
+      { type: "IMMEDIATE", description: "在庫の電極端子を、ねじゲージで全数確認する", result: "在庫を全数確認し、2個のねじを切り直した。", verification: "確認の記録を見て、出荷してよいと判断した。", assignee: "E0019" },
+      { type: "PREVENTIVE", description: "タップを交換する個数を決め、作業の手順書に加える", result: "", verification: "", assignee: "E0005" },
     ],
   },
   {

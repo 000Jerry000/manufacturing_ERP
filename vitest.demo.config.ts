@@ -9,7 +9,7 @@ export default mergeConfig(
     test: {
       include: ["tests/demo/**/*.test.ts"],
       globalSetup: "tests/support/demo-setup.ts",
-      env: testEnvironment("erp_demo"),
+      env: testEnvironment("erp_demo_test"),
     },
   }),
 );

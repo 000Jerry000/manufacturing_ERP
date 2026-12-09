@@ -12,10 +12,11 @@ import { type Task, TaskList } from "@/components/common/task-list";
 import { ClockCard } from "@/features/attendance/clock-card";
 import { ActivityList } from "@/features/audit-logs/activity-list";
 import { listRecentAuditLogs } from "@/features/audit-logs/queries";
+import { DueInvoices, ExpectedReceipts, StaffSections } from "@/features/dashboard/duty-sections";
 import * as dashboard from "@/features/dashboard/queries";
 import { canViewSalesPrice } from "@/features/items/access";
 import { monthTick, yen } from "@/features/reports/display";
-import { salesByMonth } from "@/features/reports/queries";
+import { salesWithPrior } from "@/features/reports/trade-queries";
 import { getRunningWork } from "@/features/work-logs/queries";
 import { CurrentWork } from "@/features/work-logs/work-actions";
 import { businessToday, formatLongDate } from "@/lib/format";
@@ -34,6 +35,13 @@ export default async function HomePage() {
   const today = businessToday();
   const canApprove = [...user.permissions].some((permission) => permission.endsWith(".approve"));
   const canSeeShipping = can("shipments.view") && can("salesOrders.view");
+  // システム管理者はすべての権限を持つため、担当する業務は決められない
+  const isInCharge = (permission: Permission) => !user.isAdmin && can(permission);
+  const duties = {
+    receipts: isInCharge("goodsReceipts.edit"),
+    payments: isInCharge("payments.edit"),
+    staff: isInCharge("attendance.edit"),
+  };
 
   const canWork = can("workLogs.edit") && can("processes.view");
 
@@ -42,16 +50,16 @@ export default async function HomePage() {
     : [null, null];
   const [approvals, stats, shipping, months, loads, activities] = await Promise.all([
     canApprove ? dashboard.pendingApprovals(user) : [],
-    loadStats(user.permissions, processes),
+    loadStats(user.permissions, processes, isInCharge),
     canSeeShipping ? dashboard.shippingSummary() : null,
     can("sales.view")
-      ? salesByMonth({ from: addMonths(today.slice(0, 7), -11), to: today.slice(0, 7) })
+      ? salesWithPrior({ from: addMonths(today.slice(0, 7), -11), to: today.slice(0, 7) })
       : null,
     can("productionPlans.view") ? dashboard.upcomingLoads(today) : null,
     can("auditLogs.view") ? listRecentAuditLogs(RECENT_ACTIVITY_LIMIT) : null,
   ]);
   const showMargin = can("costs.view");
-  const hasMain = stats.tiles.length > 0 || !!months || !!processes || !!shipping;
+  const hasMain = stats.tiles.length > 0 || !!months || !!processes || !!shipping || Object.values(duties).some(Boolean);
   const hasSide = canApprove || stats.alerts.length > 0 || !!loads || !!activities;
 
   return (
@@ -72,7 +80,7 @@ export default async function HomePage() {
             {months && (
               <SectionCard
                 title={showMargin ? "月別の売上高と粗利" : "月別の売上高"}
-                description="直近12か月。金額は税抜"
+                description="直近12か月。金額は税抜で、このシステムを使い始める前の売上を含む"
                 aside={
                   <Link
                     href={can("reports.view") ? "/analysis/sales" : "/sales/summary"}
@@ -128,6 +136,9 @@ export default async function HomePage() {
                 ]}
               />
             )}
+            {duties.staff && <StaffSections />}
+            {duties.payments && <DueInvoices />}
+            {duties.receipts && <ExpectedReceipts permissions={user.permissions} />}
             {shipping && (
               <TableCard
                 title="納期の近い受注"
@@ -216,9 +227,12 @@ export default async function HomePage() {
 async function loadStats(
   permissions: ReadonlySet<Permission>,
   processes: Awaited<ReturnType<typeof dashboard.processSummary>> | null,
+  isInCharge: (permission: Permission) => boolean,
 ): Promise<{ tiles: Stat[]; alerts: Task[] }> {
   const when = async (permission: Permission, load: () => Promise<(Stat | Task)[]>) =>
     permissions.has(permission) ? load() : [];
+  const whenInCharge = async (permission: Permission, load: () => Promise<(Stat | Task)[]>) =>
+    isInCharge(permission) ? load() : [];
   const groups = await Promise.all([
     when("sales.view", async () => {
       const { current, previous, from, to } = await dashboard.monthlySales();
@@ -292,6 +306,26 @@ async function loadStats(
       const count = await dashboard.latePurchaseCount();
       return [{ label: "入荷が遅れている発注", value: `${count}件`, href: "/purchase-orders?status=LATE", alert: count > 0 }];
     }),
+    whenInCharge("purchaseOrders.edit", async () => {
+      const { waiting, suggestions, urgent } = await dashboard.purchasingSummary();
+      return [
+        { label: "発注待ちの依頼", value: `${waiting}件`, note: "承認済の購買依頼", href: "/purchase-requests/waiting" },
+        {
+          label: "手配の提案",
+          value: `${suggestions}件`,
+          note: `手配の期限が来ているもの ${urgent}件`,
+          href: "/purchase-requests/suggestions",
+        },
+      ];
+    }),
+    whenInCharge("goodsReceipts.edit", async () => {
+      const { total, due } = await dashboard.expectedReceipts();
+      return [{ label: "入荷予定", value: `${total}件`, note: `今日までの分 ${due}件`, href: "/goods-receipts/expected" }];
+    }),
+    whenInCharge("invoices.edit", async () => {
+      const { count, amount } = await dashboard.billingSummary();
+      return [{ label: "締め処理を待つ得意先", value: `${count}社`, note: yen(amount), href: "/invoices/closing" }];
+    }),
     when("invoices.view", async () => {
       const { open, overdue } = await dashboard.receivableSummary();
       return [
@@ -309,6 +343,18 @@ async function loadStats(
       const { employees, present, absent } = await dashboard.todayAttendance();
       return [
         { label: "今日の出勤", value: `${present}名`, note: `在籍 ${employees}名 / 休み ${absent}名`, href: "/attendance" },
+      ];
+    }),
+    whenInCharge("attendance.edit", async () => {
+      const { missing, obligation } = await dashboard.staffSummary();
+      return [
+        {
+          label: "年5日の有給を取り終えていない人",
+          value: `${obligation}名`,
+          note: "付与から1年以内に5日の取得が必要",
+          href: "/leaves/balances?state=OBLIGATION",
+        },
+        { label: "打刻もれ", value: `${missing}件`, href: "/attendance/corrections", alert: missing > 0 },
       ];
     }),
   ]);

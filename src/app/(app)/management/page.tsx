@@ -139,7 +139,7 @@ export default async function ManagementPage({ searchParams }: PageProps<"/manag
       </Section>
       <Section title="月ごとの推移">
         <div className="grid gap-4 xl:grid-cols-2">
-          <SectionCard title={showCost ? "売上高と粗利" : "売上高"}>
+          <SectionCard title={showCost ? "売上高と粗利" : "売上高"} description="このシステムで計上した分。使い始める前の売上は含みません">
             <ColumnChart
               title="売上高と粗利"
               unit="円"

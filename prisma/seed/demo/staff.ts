@@ -31,6 +31,8 @@ const SHIFTS: Record<string, string> = { E0016: "EARLY", E0015: "LATE" };
 const HALF_DAY_TAKERS = ["E0010", "E0012", "E0018"];
 /** 昨日の退勤を打刻し忘れた社員。休みでない人を先頭から 1 人選び、デモで直せるように残しておく */
 const FORGOT_YESTERDAY = ["E0011", "E0010", "E0012"];
+/** 今日、有給休暇を取っている社員 */
+const OFF_TODAY = "E0018";
 /** おとといの退勤を打刻し忘れ、昨日修正を申請した社員 */
 const WAITING_CORRECTION = "E0006";
 
@@ -166,6 +168,8 @@ export class Staff {
     return account && account !== "admin" ? (account as Account) : null;
   }
 
+  private hasAccount = ({ email }: Employee) => DEMO_ACCOUNTS.some((row) => row.email === email);
+
   private absenceOn = (code: string, date: string) => this.absences.get(code)?.find((row) => row.dates.includes(date));
 
   private patternOn(code: string, date: string) {
@@ -197,8 +201,8 @@ export class Staff {
    * 打刻を記録する。件数が多いため、1 件ずつ打刻するサービスは通さずにまとめて登録する。
    * 打刻は時刻を残すだけで、監査ログや集計を伴わない。
    */
-  async recordAttendance(now: Date) {
-    const { dates, today, calendar, employees } = this.world;
+  async recordAttendance() {
+    const { dates, calendar, employees } = this.world;
     const rows = [...this.times].map(([key, { clockInAt, clockOutAt, breakMinutes, notes }]) => {
       const [code, date] = key.split(" ") as [string, string];
       const isForgotten = this.forgotten.has(key);
@@ -223,31 +227,43 @@ export class Staff {
         notes: "機械の定期点検",
       });
     }
-    // 今日は、利用者のいない社員だけが出勤している。利用者は、デモで打刻を試せる
-    if (calendar.isWorking(today) && businessToday(now) === today) {
-      const accounts = new Set<string>(DEMO_ACCOUNTS.map((row) => row.email));
-      for (const employee of this.members.filter((row) => !row.email || !accounts.has(row.email))) {
-        const { clockInAt, clockOutAt, breakMinutes, notes } = this.planTimes(employee, today);
-        if (clockInAt > now) continue;
+    await this.createRecords(rows);
+    await this.recordBreaks(dates);
+  }
+
+  /** 今日の、now までの打刻。利用者のいない社員だけが出勤している。利用者は、デモで打刻を試せる */
+  async recordToday(now: Date) {
+    const { today, calendar } = this.world;
+    if (!calendar.isWorking(today) || businessToday(now) !== today) return;
+    const recorded = await db.attendanceRecord.findMany({ where: { workDate: fromIsoDate(today) } });
+    const absent = new Set(recorded.map((row) => row.employeeId));
+    const rows = this.members
+      .filter((employee) => !this.hasAccount(employee) && !absent.has(employee.id))
+      .map((employee) => ({ employeeId: employee.id, ...this.planTimes(employee, today) }))
+      .filter((row) => row.clockInAt <= now)
+      .map(({ employeeId, clockInAt, clockOutAt, breakMinutes, notes }) => {
         const isFinished = clockOutAt <= now;
-        rows.push({
-          employeeId: employee.id,
+        return {
+          employeeId,
           workDate: fromIsoDate(today),
           clockInAt,
           clockOutAt: isFinished ? clockOutAt : null,
           breakMinutes: isFinished ? breakMinutes : 0,
           notes: isFinished ? notes : "",
-        });
-      }
-    }
+        };
+      });
+    await this.createRecords(rows);
+  }
+
+  private async createRecords(rows: { employeeId: string; workDate: Date }[]) {
     await db.attendanceRecord.createMany({ data: rows });
-    await this.recordBreaks(dates);
     const months = new Set(rows.map((row) => `${row.employeeId} ${row.workDate.toISOString().slice(0, 7)}`));
     await db.attendanceMonth.createMany({
       data: [...months].map((key) => {
         const [employeeId, month] = key.split(" ") as [string, string];
         return { employeeId, month: fromIsoDate(`${month}-01`) };
       }),
+      skipDuplicates: true,
     });
   }
 
@@ -358,7 +374,7 @@ export class Staff {
     await this.requestUpcoming(day);
   }
 
-  /** 却下された休暇と、デモで承認できる休暇 */
+  /** 今日の休暇、却下された休暇、デモで承認できる休暇 */
   private async requestUpcoming(day: Day) {
     const request = (account: Account, code: string, date: string, reason: string) =>
       requestLeave(
@@ -371,6 +387,10 @@ export class Staff {
           reason,
         }),
       );
+    if (day.daysAgo === 5 && this.world.calendar.isWorking(this.world.today)) {
+      const { id } = await request("hr", OFF_TODAY, this.world.today, "私用のため");
+      await approveLeave(day.as("management"), { id, version: 1 });
+    }
     if (day.daysAgo === 4) {
       const { id } = await request("warehouse", "E0008", day.shift(11), "私用のため");
       await rejectLeave(day.as("hr"), { id, version: 1 }, "大口の出荷が重なる日のため、別の日にしてください。");

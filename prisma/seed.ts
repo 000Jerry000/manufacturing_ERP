@@ -3,6 +3,8 @@
  *
  *   npm run db:seed          マスタと、運用開始から昨日までの取引
  *   npm run db:seed:masters  マスタだけ
+ *
+ * パスワードは DEMO_USER_PASSWORD にする。--demo を付けると、発表用のデモ環境の原本を作る(scripts/demo.ts を参照)。
  */
 import "dotenv/config";
 import { createUser, updateUser } from "@/features/users/service";
@@ -11,10 +13,15 @@ import { businessToday } from "@/lib/format";
 import { newPasswordSchema } from "@/lib/password-policy";
 import { ROLE_CODES, ROLE_DEFAULTS, withRequiredViews } from "@/lib/permissions";
 import { db } from "@/server/db";
-import { seedDemoHistory } from "./seed/demo";
+import { clockInToday, seedDemoHistory } from "./seed/demo";
+import { DEMO_PASSWORDS } from "./seed/demo-credentials";
 import { SEED_CONTEXT, openingDate } from "./seed/helpers";
 import { seedMasters } from "./seed/masters";
 import { seedProduction } from "./seed/production";
+
+/** 発表用のデモ環境の原本。README に載せたパスワードを使い、今日の出勤は、写すときに記録する */
+const isDemo = process.argv.includes("--demo");
+const isMastersOnly = process.argv.includes("--masters-only");
 
 async function seedRoles() {
   for (const [index, code] of ROLE_CODES.entries()) {
@@ -63,11 +70,14 @@ async function seedCompany() {
   });
 }
 
-async function seedUsers() {
+function passwordFor(email: keyof typeof DEMO_PASSWORDS) {
+  if (isDemo) return DEMO_PASSWORDS[email];
   const password = newPasswordSchema.safeParse(process.env.DEMO_USER_PASSWORD);
-  if (!password.success) {
-    throw new Error(`DEMO_USER_PASSWORD を設定してください。${password.error.issues[0]?.message}`);
-  }
+  if (password.success) return password.data;
+  throw new Error(`DEMO_USER_PASSWORD を設定してください。${password.error.issues[0]?.message}`);
+}
+
+async function seedUsers() {
   for (const account of DEMO_ACCOUNTS) {
     const employee = await db.employee.findFirst({
       where: { email: account.email, retirementDate: null, user: null },
@@ -80,7 +90,7 @@ async function seedUsers() {
       await createUser(
         SEED_CONTEXT,
         { ...account, roleCodes: [...account.roleCodes], employeeId: employee?.id ?? null },
-        { password: password.data },
+        { password: passwordFor(account.email) },
       );
     } else if (employee && !existing.employeeId) {
       // 社員マスタができる前に登録した利用者には、社員だけをひも付ける
@@ -103,7 +113,7 @@ async function report(title: string, counts: Record<string, Promise<number>>) {
 async function main() {
   await seedRoles();
   await seedCompany();
-  await seedMasters();
+  await seedMasters({ withHistory: !isMastersOnly });
   await seedProduction();
   await seedUsers();
   await report("マスタを登録しました", {
@@ -114,16 +124,18 @@ async function main() {
     製品: db.product.count(),
     材料: db.material.count(),
   });
-  if (process.argv.includes("--masters-only")) return;
+  if (isMastersOnly) return;
 
   console.log("取引の履歴を登録しています。数分かかります。");
   const now = new Date();
-  if (!(await seedDemoHistory({ opening: openingDate(), today: businessToday(now), now }))) {
+  const period = { opening: openingDate(), today: businessToday(now) };
+  if (!(await seedDemoHistory(period))) {
     console.log(
       "取引か勤怠の記録が既にあるため、取引の履歴は登録しませんでした。すべて消して作り直すには npm run db:reset を実行してください。",
     );
     return;
   }
+  if (!isDemo) await clockInToday({ ...period, now });
   await report("取引の履歴を登録しました", {
     見積: db.quotation.count(),
     受注: db.salesOrder.count(),

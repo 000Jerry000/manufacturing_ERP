@@ -25,8 +25,9 @@ type Delivery = { on: string; isSplit: boolean; hasReject: boolean };
 const CONSUMPTION: [code: string, quantity: string][] = [["M00038", "18"], ["M00039", "4"], ["M00040", "60"]];
 
 /** 在庫を持たない工具や保護具の購買依頼。最後の 2 件は、発注待ちと承認待ちで残す */
-const TOOL_REQUESTS: { day: number; purpose: string; lines: [name: string, spec: string, quantity: string, unit: string, price: string][] }[] = [
+const TOOL_REQUESTS: { day: number; purpose: string; supplier?: string; lines: [name: string, spec: string, quantity: string, unit: string, price: string][] }[] = [
   { day: 96, purpose: "旋盤の刃先交換", lines: [["旋削チップ", "CNMG120408 鋼用", "30", "個", "820"], ["旋削チップ", "DNMG150604 仕上げ用", "20", "個", "940"]] },
+  { day: 83, purpose: "検査用の定盤の研磨直し", supplier: "S0009", lines: [["精密定盤の研磨", "500×500 精度0級に修正", "2", "台", "38000"]] },
   { day: 71, purpose: "測定器の更新", lines: [["デジタルノギス", "150mm 防水", "3", "個", "14800"]] },
   { day: 47, purpose: "エンドミルの補充", lines: [["超硬エンドミル", "φ10 4枚刃", "12", "本", "6200"], ["超硬エンドミル", "φ6 4枚刃", "12", "本", "3900"]] },
   { day: 23, purpose: "保護具の補充", lines: [["耐切創手袋", "Lサイズ 10双入", "4", "箱", "6800"], ["保護めがね", "くもり止め", "15", "個", "950"]] },
@@ -146,7 +147,7 @@ export class Purchasing {
   private async requestTools(day: Day) {
     const seed = TOOL_REQUESTS.find((row) => row.day === day.daysAgo);
     if (!seed) return;
-    const supplier = await db.supplier.findUniqueOrThrow({ where: { code: "S0010" } });
+    const supplier = await db.supplier.findUniqueOrThrow({ where: { code: seed.supplier ?? "S0010" } });
     const department = await db.department.findFirstOrThrow({ where: { name: "製造部" } });
     const { id } = await requests.createPurchaseRequest(
       day.as("production"),

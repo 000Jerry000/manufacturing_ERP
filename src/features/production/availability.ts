@@ -56,7 +56,8 @@ export async function checkMaterials(
     const required = toDecimal(requiredQuantity);
     const ownQuantity = toDecimal(own.find((row) => row.itemId === itemId)?.requiredQuantity ?? 0);
     const reserved = position.allocated.add(position.planned).sub(ownQuantity);
-    let covered = position.onHand.sub(reserved);
+    // 出庫が終わった部材は、ほかの製造指示で在庫が足りなくても、この製造には影響しない
+    let covered = required.isZero() ? required : position.onHand.sub(reserved);
     let arrival: string | null = null;
     for (const row of incoming.filter((line) => line.item_id === itemId)) {
       if (covered.gte(required)) break;

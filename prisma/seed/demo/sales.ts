@@ -1,3 +1,4 @@
+import { customerLifecycle } from "@/features/customers/service";
 import { quotationSchema } from "@/features/quotations/schema";
 import * as quotations from "@/features/quotations/service";
 import { salesOrderSchema } from "@/features/sales-orders/schema";
@@ -19,11 +20,29 @@ const priceOf = (standardPrice: number, quantity: number) => {
   return { unitPrice: String(standardPrice), discountRate: amount >= 1_000_000 ? "5" : amount >= 600_000 ? "3" : "" };
 };
 
+type Adjustment = { after: number; reason: string } & (
+  | { type: "RETURN"; quantity: string; isScrapped: boolean }
+  | { type: "DISCOUNT"; amount: string }
+);
+
+/** 何件目の売上のあとに、返品と値引が起きるか */
+const ADJUSTMENTS: Adjustment[] = [
+  { after: 9, type: "RETURN", quantity: "3", isScrapped: true, reason: "輸送中の打痕" },
+  { after: 14, type: "DISCOUNT", amount: "5000", reason: "端数の調整" },
+  { after: 24, type: "RETURN", quantity: "5", isScrapped: false, reason: "数量の数え間違い" },
+  { after: 31, type: "DISCOUNT", amount: "12000", reason: "納期の遅れに対する値引" },
+];
+const ADJUSTABLE_QUANTITY = 30;
+
+/** 検収を待つ出荷を、1 件残しておく期間(稼働日) */
+const KEEP_WAITING_DAYS = 20;
+
 /** 営業の 1 日。見積と受注を登録し、届いた検収の連絡を処理する */
 export class SalesDesk {
   /** 受注や見積の元データごとの、登録した見積の ID */
   private readonly quoted = new Map<OrderSeed | QuotationSeed, string>();
   private saleCount = 0;
+  private readonly adjustments = [...ADJUSTMENTS];
 
   async run(day: Day) {
     await this.approveWaiting(day);
@@ -107,6 +126,10 @@ export class SalesDesk {
     }
     if (seed.outcome === "LOST" && day.daysAgo === seed.day - seed.after) {
       await quotations.loseQuotation(day.as("sales"), await this.target(id), seed.reason);
+      if (seed.endsTrading) {
+        const customer = await db.customer.findUniqueOrThrow({ where: { code: seed.customer } });
+        await customerLifecycle.setActive(day.as("sales"), customer.id, false);
+      }
     }
   }
 
@@ -212,23 +235,20 @@ export class SalesDesk {
     }
   }
 
-  /** 検収基準の得意先から、出荷して数日後に検収の連絡が届く */
+  /** 検収基準の得意先から、出荷して数日後に検収の連絡が届く。最後の出荷の連絡は、まだ届いていない */
   async accept(day: Day) {
-    const rows = await db.shipment.findMany({
-      where: {
-        recognition: "ACCEPTANCE",
-        acceptedOn: null,
-        cancelledAt: null,
-        shippedOn: { lte: fromIsoDate(day.shift(-4)) },
-      },
+    const waiting = await db.shipment.findMany({
+      where: { recognition: "ACCEPTANCE", acceptedOn: null, cancelledAt: null },
       orderBy: { number: "asc" },
     });
-    for (const row of rows) {
+    const kept = day.daysAgo <= KEEP_WAITING_DAYS ? waiting.at(-1) : undefined;
+    for (const row of waiting) {
+      if (row === kept || row.shippedOn > fromIsoDate(day.shift(-4))) continue;
       await acceptShipment(day.as("accounting"), { id: row.id, version: row.version, acceptedOn: day.date });
     }
   }
 
-  /** 返品と値引。何件かに 1 件だけ起きる */
+  /** 返品と値引。決まった件数の売上のあと、数量に余裕のある売上で起きる */
   private async adjustSale(day: Day, salesOrderId: string) {
     const sale = await db.sale.findFirst({
       where: { salesOrderId, type: "SALE", reversesId: null },
@@ -238,30 +258,19 @@ export class SalesDesk {
     if (!sale) return;
     this.saleCount += 1;
     const line = sale.lines[0]!;
-    const isReturn = this.saleCount === 9 || this.saleCount === 24;
-    if (isReturn) {
-      const isScrapped = this.saleCount === 9;
-      await createSalesReturn(
-        day.as("accounting"),
-        salesReturnSchema.parse({
-          originalId: sale.id,
-          salesDate: day.date,
-          warehouseId: isScrapped ? "SCRAP" : day.world.warehouseId("PRODUCT"),
-          reason: isScrapped ? "輸送中の打痕" : "数量の数え間違い",
-          lines: [{ saleLineId: line.id, quantity: isScrapped ? "3" : "5" }],
-        }),
-      );
-    }
-    if (this.saleCount === 14 || this.saleCount === 31) {
+    const [next] = this.adjustments;
+    // 分けて出荷した残りなど、数の少ない売上では起こさない
+    if (!next || this.saleCount < next.after || line.quantity.lt(ADJUSTABLE_QUANTITY)) return;
+    this.adjustments.shift();
+    const common = { originalId: sale.id, salesDate: day.date, reason: next.reason };
+    if (next.type === "RETURN") {
+      const warehouseId = next.isScrapped ? "SCRAP" : day.world.warehouseId("PRODUCT");
+      const lines = [{ saleLineId: line.id, quantity: next.quantity }];
+      await createSalesReturn(day.as("accounting"), salesReturnSchema.parse({ ...common, warehouseId, lines }));
+    } else {
       await createSalesDiscount(
         day.as("accounting"),
-        salesDiscountSchema.parse({
-          originalId: sale.id,
-          salesDate: day.date,
-          amount: this.saleCount === 14 ? "5000" : "12000",
-          taxRate: "10",
-          reason: this.saleCount === 14 ? "端数の調整" : "納期の遅れに対する値引",
-        }),
+        salesDiscountSchema.parse({ ...common, amount: next.amount, taxRate: "10" }),
       );
     }
   }
