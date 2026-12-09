@@ -325,7 +325,17 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
                 "–"
               ),
           },
-          { label: "予定数", align: "right", value: () => formatDecimal(order.quantity) },
+          {
+            // 前の工程までで出た不良は、次の工程には届かない
+            label: "予定数",
+            align: "right",
+            value: (row) =>
+              formatDecimal(
+                order.operations
+                  .filter((other) => other.sequence < row.sequence)
+                  .reduce((rest, other) => rest.sub(other.defectQuantity), order.quantity),
+              ),
+          },
           {
             label: "時間(実績/予定)",
             align: "right",
