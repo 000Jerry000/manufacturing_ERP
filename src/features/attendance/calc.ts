@@ -115,3 +115,39 @@ export function sumTotals(rows: AttendanceTotals[]): AttendanceTotals {
   }
   return total;
 }
+
+// ---- 工数と勤怠の照合 ----------------------------------------
+
+export const WORK_TIME_ISSUES = {
+  NO_RECORD: "勤怠の記録なし",
+  NO_CLOCK_OUT: "退勤の記録なし",
+  DAY_OFF: "休暇・欠勤の日の作業",
+  OUTSIDE: "出勤から退勤までの外の作業",
+  OVER: "工数が勤務時間を超える",
+} as const;
+
+export type WorkTimeIssue = keyof typeof WORK_TIME_ISSUES;
+
+/** 1 日の照合。勤怠の時刻は分単位で残しているため、実績の時刻も分に切り捨てて比べる */
+export function reconcileDay(
+  log: { minutes: number; first: Date | null; last: Date | null },
+  record: { type: AttendanceType; clockInAt: Date | null; clockOutAt: Date | null; breakMinutes: number } | null,
+  { date, today }: { date: string; today: string },
+): { attendedMinutes: number | null; issues: WorkTimeIssue[] } {
+  const hasTimes = record?.type === "WORK" || record?.type === "HALF_LEAVE";
+  if (!record || (hasTimes && !record.clockInAt)) return { attendedMinutes: null, issues: ["NO_RECORD"] };
+  if (!hasTimes) return { attendedMinutes: 0, issues: ["DAY_OFF"] };
+  const issues: WorkTimeIssue[] = [];
+  const { clockInAt, clockOutAt } = record;
+  const outside =
+    (log.first && toMinute(log.first) < clockInAt!) || (clockOutAt && log.last && toMinute(log.last) > clockOutAt);
+  if (outside) issues.push("OUTSIDE");
+  if (!clockOutAt) {
+    // 今日は、まだ働いている
+    if (date < today) issues.push("NO_CLOCK_OUT");
+    return { attendedMinutes: null, issues };
+  }
+  const attendedMinutes = Math.max(0, minutesBetween(clockInAt!, clockOutAt) - record.breakMinutes);
+  if (log.minutes > attendedMinutes) issues.push("OVER");
+  return { attendedMinutes, issues };
+}

@@ -20,6 +20,7 @@ import { addCalendarDays, addMonths, datesBetween, monthRange, timeOn } from "@/
 import { db } from "@/server/db";
 import { contextFor } from "../support/actors";
 import { management, planner, today, warehouse } from "../support/flows";
+import { newWorker } from "../support/workshop";
 
 afterAll(() => db.$disconnect());
 
@@ -35,6 +36,12 @@ const holiday = datesBetween(from, to).find((date) => !calendar.isWorking(date))
 const employeeOf = async (userId: string) =>
   (await db.user.findUniqueOrThrow({ where: { id: userId } })).employeeId!;
 const workerId = await employeeOf(worker.actor.id);
+/**
+ * 打刻・修正・月ごとの承認は、製造の結合テストで作業を登録する社員とは別の社員で試す。
+ * 作業の実績は勤怠の時間の中に限るため、同じ社員だと、テストの順番によって互いの記録と食い違う。
+ */
+const clerk = await newWorker("勤怠 試験");
+const clerkId = clerk.employeeId;
 const load = async (employeeId: string, target = month) => (await getMonthlyAttendance(employeeId, target))!;
 const sheetOf = async (employeeId: string) => {
   const { id, version } = (await load(employeeId)).sheet!;
@@ -61,32 +68,32 @@ const punch = (context: typeof worker, date: string, time: string, nextDay = fal
 describe("打刻", () => {
   it("出勤と退勤を記録し、長い勤務では所定の休憩を差し引く", async () => {
     const date = workingDays[0]!;
-    await expect(attendance.clockOut(punch(worker, date, "08:00"))).rejects.toThrow("出勤の記録が見つかりません");
-    await attendance.clockIn(punch(worker, date, "08:25"));
-    await expect(attendance.clockIn(punch(worker, date, "08:26"))).rejects.toThrow("退勤を記録していません");
-    expect((await getClockState(workerId, timeOn(date, "12:00"))).open).not.toBeNull();
-    await attendance.clockOut(punch(worker, date, "18:25"));
-    await expect(attendance.clockIn(punch(worker, date, "18:30"))).rejects.toThrow("既に記録しています");
+    await expect(attendance.clockOut(punch(clerk, date, "08:00"))).rejects.toThrow("出勤の記録が見つかりません");
+    await attendance.clockIn(punch(clerk, date, "08:25"));
+    await expect(attendance.clockIn(punch(clerk, date, "08:26"))).rejects.toThrow("退勤を記録していません");
+    expect((await getClockState(clerkId, timeOn(date, "12:00"))).open).not.toBeNull();
+    await attendance.clockOut(punch(clerk, date, "18:25"));
+    await expect(attendance.clockIn(punch(clerk, date, "18:30"))).rejects.toThrow("既に記録しています");
 
-    const record = (await load(workerId)).days.find((row) => row.date === date)!;
+    const record = (await load(clerkId)).days.find((row) => row.date === date)!;
     expect(record.record).toMatchObject({ breakMinutes: 60, isManual: false });
     expect(record.totals).toMatchObject({ workedMinutes: 540, overtimeMinutes: 60, lateCount: 0 });
   });
 
   it("日をまたぐ退勤は、出勤した日の記録にする。押し忘れた記録は、翌日の出勤を妨げない", async () => {
     const [, night, forgotten, next] = workingDays as [string, string, string, string];
-    await attendance.clockIn(punch(worker, night, "15:00"));
-    await attendance.clockOut(punch(worker, night, "01:00", true));
-    const overnight = (await load(workerId)).days.find((row) => row.date === night)!;
+    await attendance.clockIn(punch(clerk, night, "15:00"));
+    await attendance.clockOut(punch(clerk, night, "01:00", true));
+    const overnight = (await load(clerkId)).days.find((row) => row.date === night)!;
     expect(overnight.totals).toMatchObject({ workedMinutes: 540, lateNightMinutes: 180, lateCount: 1 });
 
-    await attendance.clockIn(punch(worker, forgotten, "08:30"));
-    await expect(attendance.clockOut(punch(worker, addCalendarDays(forgotten, 1), "08:30"))).rejects.toThrow(
+    await attendance.clockIn(punch(clerk, forgotten, "08:30"));
+    await expect(attendance.clockOut(punch(clerk, addCalendarDays(forgotten, 1), "08:30"))).rejects.toThrow(
       "出勤の記録が見つかりません",
     );
-    await attendance.clockIn(punch(worker, next, "08:30"));
-    await attendance.clockOut(punch(worker, next, "17:30"));
-    expect((await load(workerId)).missingDates).toContain(forgotten);
+    await attendance.clockIn(punch(clerk, next, "08:30"));
+    await attendance.clockOut(punch(clerk, next, "17:30"));
+    expect((await load(clerkId)).missingDates).toContain(forgotten);
   });
 
   it("2 つの画面から同時に出勤しても、記録は 1 件になる", async () => {
@@ -130,47 +137,47 @@ describe("勤怠の修正", () => {
   };
 
   it("本人の申請は、承認されるまで反映しない。前後の内容と理由を残す", async () => {
-    await expect(corrections.requestCorrection(planner, day(workerId, missed))).rejects.toThrow("ほかの社員の勤怠");
-    const input = day(workerId, missed, { endTime: "17:45", reason: "退勤の押し忘れ" });
-    const { id } = await corrections.requestCorrection(worker, input);
-    expect((await recordOn(workerId, missed))?.clockOutAt).toBeNull();
-    await expect(corrections.requestCorrection(worker, input)).rejects.toThrow("承認を待っている修正");
+    await expect(corrections.requestCorrection(planner, day(clerkId, missed))).rejects.toThrow("ほかの社員の勤怠");
+    const input = day(clerkId, missed, { endTime: "17:45", reason: "退勤の押し忘れ" });
+    const { id } = await corrections.requestCorrection(clerk, input);
+    expect((await recordOn(clerkId, missed))?.clockOutAt).toBeNull();
+    await expect(corrections.requestCorrection(clerk, input)).rejects.toThrow("承認を待っている修正");
     await expect(corrections.correctAttendance(hr, input)).rejects.toThrow("承認を待っている修正");
     const pending = await listCorrections(correctionListSchema.parse({ status: "PENDING" }));
     expect(pending.rows.map((row) => row.id)).toContain(id);
 
     await corrections.approveCorrection(hr, await target(id));
-    expect(await recordOn(workerId, missed)).toMatchObject({ clockOutAt: timeOn(missed, "17:45"), isManual: true });
+    expect(await recordOn(clerkId, missed)).toMatchObject({ clockOutAt: timeOn(missed, "17:45"), isManual: true });
     expect(await db.attendanceCorrection.findUniqueOrThrow({ where: { id } })).toMatchObject({
       status: "APPROVED",
       beforeClockOutAt: null,
       decidedById: hr.actor.id,
     });
     const audit = await db.auditLog.findFirstOrThrow({
-      where: { entityType: "attendance", entityId: workerId },
+      where: { entityType: "attendance", entityId: clerkId },
       orderBy: { id: "desc" },
     });
     expect(audit.changes).toMatchObject({ 退勤: { before: "", after: "17:45" }, 修正の理由: { after: "退勤の押し忘れ" } });
   });
 
   it("却下と取り下げでは、記録を変えない", async () => {
-    const before = await recordOn(workerId, missed);
-    const input = day(workerId, missed, { endTime: "20:00", reason: "残業の記録もれ" });
-    const first = await corrections.requestCorrection(worker, input);
+    const before = await recordOn(clerkId, missed);
+    const input = day(clerkId, missed, { endTime: "20:00", reason: "残業の記録もれ" });
+    const first = await corrections.requestCorrection(clerk, input);
     await expect(corrections.approveCorrection(hr, { id: first.id, version: 99 })).rejects.toThrow("ほかの利用者");
     await corrections.rejectCorrection(hr, await target(first.id), "残業の申請がありません");
-    const second = await corrections.requestCorrection(worker, input);
+    const second = await corrections.requestCorrection(clerk, input);
     await expect(corrections.withdrawCorrection(hr, await target(second.id))).rejects.toThrow("ほかの社員の申請");
-    await corrections.withdrawCorrection(worker, await target(second.id));
-    expect(await recordOn(workerId, missed)).toEqual(before);
+    await corrections.withdrawCorrection(clerk, await target(second.id));
+    expect(await recordOn(clerkId, missed)).toEqual(before);
     await expect(corrections.approveCorrection(hr, await target(second.id))).rejects.toThrow("承認待ちの修正だけ");
   });
 
   it("勤怠を管理する人は直接直せるが、自分の記録は、ほかの人の承認を受ける", async () => {
-    await expect(corrections.correctAttendance(worker, day(workerId, missed))).rejects.toThrow("ほかの社員の勤怠");
-    await corrections.correctAttendance(hr, day(workerId, missed, { endTime: "18:00", notes: "確認済み" }));
-    expect(await recordOn(workerId, missed)).toMatchObject({ clockOutAt: timeOn(missed, "18:00"), notes: "確認済み" });
-    await expect(corrections.correctAttendance(hr, day(workerId, missed, { endTime: "18:00", notes: "確認済み" }))).rejects.toThrow(
+    await expect(corrections.correctAttendance(clerk, day(clerkId, missed))).rejects.toThrow("ほかの社員の勤怠");
+    await corrections.correctAttendance(hr, day(clerkId, missed, { endTime: "18:00", notes: "確認済み" }));
+    expect(await recordOn(clerkId, missed)).toMatchObject({ clockOutAt: timeOn(missed, "18:00"), notes: "確認済み" });
+    await expect(corrections.correctAttendance(hr, day(clerkId, missed, { endTime: "18:00", notes: "確認済み" }))).rejects.toThrow(
       "変更した項目がありません",
     );
 
@@ -184,13 +191,13 @@ describe("勤怠の修正", () => {
 
   it("申請のあとで記録が変わったら、古い内容で上書きしない", async () => {
     const date = workingDays[6]!;
-    const { id } = await corrections.requestCorrection(worker, day(workerId, date));
-    await attendance.clockIn(punch(worker, date, "09:00"));
+    const { id } = await corrections.requestCorrection(clerk, day(clerkId, date));
+    await attendance.clockIn(punch(clerk, date, "09:00"));
     await expect(corrections.approveCorrection(hr, await target(id))).rejects.toThrow("この日の記録が変わっています");
     await corrections.rejectCorrection(hr, await target(id), "打刻があるため");
-    await corrections.correctAttendance(hr, day(workerId, date, { type: "DELETE", reason: "試験の終了" }));
-    expect(await recordOn(workerId, date)).toBeNull();
-    await expect(corrections.correctAttendance(hr, day(workerId, date, { type: "DELETE" }))).rejects.toThrow("この日の記録はありません");
+    await corrections.correctAttendance(hr, day(clerkId, date, { type: "DELETE", reason: "試験の終了" }));
+    expect(await recordOn(clerkId, date)).toBeNull();
+    await expect(corrections.correctAttendance(hr, day(clerkId, date, { type: "DELETE" }))).rejects.toThrow("この日の記録はありません");
   });
 
   it("合計が変わらなければ、打刻した休憩を残す", async () => {
@@ -205,7 +212,7 @@ describe("勤怠の修正", () => {
   it("あり得ない内容は受け付けない", async () => {
     const date = workingDays[4]!;
     const save = (workDate: string, values: Partial<Record<string, string>>) =>
-      corrections.correctAttendance(hr, day(workerId, workDate, values));
+      corrections.correctAttendance(hr, day(clerkId, workDate, values));
     await expect(save(date, { endTime: "" })).rejects.toThrow("退勤の時刻");
     await expect(save(date, { startTime: "" })).rejects.toThrow("出勤の時刻");
     await expect(save(date, { startTime: "09:00", endTime: "09:30" })).rejects.toThrow("勤務した時間より短く");
@@ -218,39 +225,39 @@ describe("勤怠の修正", () => {
 
 describe("月ごとの申請と承認", () => {
   it("すべての勤務する日を入力して申請し、承認すると集計を残して変更できなくなる", async () => {
-    await expect(attendance.requestAttendanceApproval(worker, await sheetOf(workerId))).rejects.toThrow(
+    await expect(attendance.requestAttendanceApproval(clerk, await sheetOf(clerkId))).rejects.toThrow(
       "入力が終わっていない日",
     );
-    const missing = (await load(workerId)).missingDates;
+    const missing = (await load(clerkId)).missingDates;
     for (const [index, date] of missing.entries()) {
-      await corrections.correctAttendance(hr, day(workerId, date, index === 0 ? { type: "ABSENCE" } : {}));
+      await corrections.correctAttendance(hr, day(clerkId, date, index === 0 ? { type: "ABSENCE" } : {}));
     }
-    await corrections.correctAttendance(hr, day(workerId, holiday, { endTime: "12:30", breakMinutes: "0" }));
+    await corrections.correctAttendance(hr, day(clerkId, holiday, { endTime: "12:30", breakMinutes: "0" }));
     const date = workingDays[5]!;
-    const waiting = await corrections.requestCorrection(worker, day(workerId, date, { endTime: "18:10" }));
-    await expect(attendance.requestAttendanceApproval(worker, await sheetOf(workerId))).rejects.toThrow("承認を待っている修正");
-    await corrections.withdrawCorrection(worker, { id: waiting.id, version: 1 });
+    const waiting = await corrections.requestCorrection(clerk, day(clerkId, date, { endTime: "18:10" }));
+    await expect(attendance.requestAttendanceApproval(clerk, await sheetOf(clerkId))).rejects.toThrow("承認を待っている修正");
+    await corrections.withdrawCorrection(clerk, { id: waiting.id, version: 1 });
 
-    await attendance.requestAttendanceApproval(worker, await sheetOf(workerId));
-    await expect(corrections.correctAttendance(hr, day(workerId, date, { endTime: "18:10" }))).rejects.toThrow("承認待ちのため");
-    await attendance.returnAttendance(hr, await sheetOf(workerId), "残業の理由を書いてください");
-    expect((await load(workerId)).sheet).toMatchObject({ status: "OPEN", rejectionReason: "残業の理由を書いてください" });
-    await attendance.requestAttendanceApproval(worker, await sheetOf(workerId));
-    const before = await load(workerId);
+    await attendance.requestAttendanceApproval(clerk, await sheetOf(clerkId));
+    await expect(corrections.correctAttendance(hr, day(clerkId, date, { endTime: "18:10" }))).rejects.toThrow("承認待ちのため");
+    await attendance.returnAttendance(hr, await sheetOf(clerkId), "残業の理由を書いてください");
+    expect((await load(clerkId)).sheet).toMatchObject({ status: "OPEN", rejectionReason: "残業の理由を書いてください" });
+    await attendance.requestAttendanceApproval(clerk, await sheetOf(clerkId));
+    const before = await load(clerkId);
     expect(before.totals).toMatchObject({ workDays: workingDays.length, absenceDays: 1, holidayMinutes: 240 });
-    await attendance.approveAttendance(hr, await sheetOf(workerId));
+    await attendance.approveAttendance(hr, await sheetOf(clerkId));
 
     // 承認したあとで始業時刻を変えても、集計は変わらない
     await db.companySetting.update({ where: { id: 1 }, data: { workStartTime: "08:00" } });
-    const approved = await load(workerId);
+    const approved = await load(clerkId);
     await db.companySetting.update({ where: { id: 1 }, data: { workStartTime: "08:30" } });
     expect(approved.status).toBe("APPROVED");
     expect(approved.totals).toMatchObject(before.totals);
-    await expect(corrections.requestCorrection(worker, day(workerId, date, { endTime: "18:10" }))).rejects.toThrow("承認済のため");
+    await expect(corrections.requestCorrection(clerk, day(clerkId, date, { endTime: "18:10" }))).rejects.toThrow("承認済のため");
 
-    await attendance.returnAttendance(hr, await sheetOf(workerId), "出張の記録もれ");
-    expect((await load(workerId)).status).toBe("OPEN");
-    const notices = await db.notification.findMany({ where: { userId: worker.actor.id }, orderBy: { createdAt: "asc" } });
+    await attendance.returnAttendance(hr, await sheetOf(clerkId), "出張の記録もれ");
+    expect((await load(clerkId)).status).toBe("OPEN");
+    const notices = await db.notification.findMany({ where: { userId: clerk.actor.id }, orderBy: { createdAt: "asc" } });
     expect(notices.map((row) => row.title).filter((title) => /^勤怠[がの](承認|差し戻)/.test(title))).toEqual([
       "勤怠が差し戻されました",
       "勤怠が承認されました",

@@ -8,6 +8,7 @@ export const AttendanceNav = ({ current }: { current: string }) => (
       { href: "/attendance", label: "月ごとの集計" },
       { href: "/attendance/daily", label: "日ごとの記録" },
       { href: "/attendance/corrections", label: "勤怠の修正" },
+      { href: "/attendance/work-time", label: "工数との照合" },
     ]}
   />
 );

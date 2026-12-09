@@ -4,6 +4,7 @@ import {
   dayTotals,
   isComplete,
   lateNightMinutes,
+  reconcileDay,
   standardBreak,
   sumTotals,
   toMinute,
@@ -260,5 +261,60 @@ describe("月の計算", () => {
       "2025-03",
     ]);
     expect(monthRange("2028-02")).toEqual({ from: "2028-02-01", to: "2028-02-29" });
+  });
+});
+
+describe("工数と勤怠の照合", () => {
+  const date = "2026-11-10";
+  const today = "2026-12-01";
+  const at = (time: string, nextDay = false) => timeOn(date, time, nextDay);
+  const work = (first: string, last: string, minutes: number) => ({ minutes, first: at(first), last: at(last) });
+  const day = (clockIn: string | null, clockOut: string | null, breakMinutes = 60) => ({
+    type: "WORK" as const,
+    clockInAt: clockIn ? at(clockIn) : null,
+    clockOutAt: clockOut ? at(clockOut) : null,
+    breakMinutes,
+  });
+
+  it("出勤から退勤までの中で、勤務時間を超えない工数は食い違いなし", () => {
+    expect(reconcileDay(work("08:30", "17:00", 420), day("08:25", "17:30"), { date, today })).toEqual({
+      attendedMinutes: 485,
+      issues: [],
+    });
+    // 打刻は分単位なので、同じ分のうちに始めた作業は、出勤より前とみなさない
+    expect(
+      reconcileDay({ minutes: 30, first: new Date(at("08:25").getTime() + 40_000), last: at("08:55") }, day("08:25", "17:30"), {
+        date,
+        today,
+      }).issues,
+    ).toEqual([]);
+  });
+
+  it("勤怠がない日、休みの日、時刻の外、勤務時間の超過、退勤もれを知らせる", () => {
+    expect(reconcileDay(work("08:30", "09:30", 60), null, { date, today }).issues).toEqual(["NO_RECORD"]);
+    expect(reconcileDay(work("08:30", "09:30", 60), day(null, null), { date, today }).issues).toEqual(["NO_RECORD"]);
+    expect(
+      reconcileDay(work("08:30", "09:30", 60), { ...day(null, null), type: "PAID_LEAVE" }, { date, today }).issues,
+    ).toEqual(["DAY_OFF"]);
+    expect(reconcileDay(work("08:00", "18:00", 480), day("08:25", "17:30"), { date, today }).issues).toEqual([
+      "OUTSIDE",
+    ]);
+    expect(reconcileDay(work("08:30", "17:30", 500), day("08:25", "17:30"), { date, today })).toEqual({
+      attendedMinutes: 485,
+      issues: ["OVER"],
+    });
+    expect(reconcileDay(work("08:30", "09:30", 60), day("08:25", null), { date, today }).issues).toEqual([
+      "NO_CLOCK_OUT",
+    ]);
+    // 今日は、まだ働いている
+    expect(reconcileDay(work("08:30", "09:30", 60), day("08:25", null), { date, today: date }).issues).toEqual([]);
+    // 日をまたぐ勤務
+    expect(
+      reconcileDay(
+        { minutes: 480, first: at("22:00"), last: at("06:00", true) },
+        { ...day("21:55", null, 0), clockOutAt: at("06:30", true) },
+        { date, today },
+      ),
+    ).toEqual({ attendedMinutes: 515, issues: [] });
   });
 });
