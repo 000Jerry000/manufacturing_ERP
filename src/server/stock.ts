@@ -8,6 +8,7 @@ import { Decimal, type DecimalInput, sum, toDecimal } from "@/lib/money";
 import { BusinessError, type ServiceContext } from "@/server/context";
 import { nextDocumentNumber } from "@/server/numbering";
 import { assertOpenPeriod } from "@/server/closing";
+import { alertLowStock } from "@/server/stock-alerts";
 
 /**
  * 在庫の入出庫。在庫数を変える処理は、必ずここを通す。
@@ -188,6 +189,7 @@ export async function postMovements(
     movements.map((movement) => movement.itemId),
   );
   const items = await tx.item.findMany({ where: { id: { in: [...stocks.keys()] } } });
+  const starting = new Map([...stocks].map(([itemId, stock]) => [itemId, stock.quantity]));
 
   for (const movement of movements) {
     const stock = stocks.get(movement.itemId)!;
@@ -261,6 +263,12 @@ export async function postMovements(
       data: { quantity: stock.quantity.toString(), averageCost: stock.averageCost.toString() },
     });
   }
+  await alertLowStock(
+    tx,
+    context,
+    items,
+    new Map([...stocks].map(([itemId, stock]) => [itemId, { before: starting.get(itemId)!, after: stock.quantity }])),
+  );
   return posted;
 }
 

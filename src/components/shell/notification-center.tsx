@@ -2,41 +2,68 @@
 
 import { Bell } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useCallback, useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/common/empty-state";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { markNotificationsReadAction } from "@/features/notifications/actions";
+import { getNotificationSummaryAction, markNotificationsReadAction } from "@/features/notifications/actions";
+import type { NotificationSummary } from "@/features/notifications/service";
 import { useSend } from "@/lib/use-send";
 import { cn } from "@/lib/utils";
 
-export type NotificationItem = {
-  id: string;
-  title: string;
-  body: string;
-  href: string | null;
-  isRead: boolean;
-  createdAt: string;
-};
+type NotificationItem = NotificationSummary["items"][number];
 
-export function NotificationCenter({
-  unreadCount,
-  items,
-}: {
-  unreadCount: number;
-  items: NotificationItem[];
-}) {
+/** ほかの人の操作で届いた通知に気付けるよう、この間隔でも読み直す */
+const REFRESH_INTERVAL = 120_000;
+
+export function NotificationCenter({ initial }: { initial: NotificationSummary }) {
   const router = useRouter();
+  const pathname = usePathname();
   const send = useSend();
   const [open, setOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
+  const [summary, setSummary] = useState(initial);
+  const { unreadCount, items } = summary;
+
+  // 操作のあとで画面を最新にしたときは、サーバーで読み直した内容に合わせる
+  const [shown, setShown] = useState(initial);
+  if (shown !== initial) {
+    setShown(initial);
+    setSummary(initial);
+  }
+
+  const reload = useCallback(async () => {
+    const result = await getNotificationSummaryAction({});
+    if (result.ok) setSummary(result.data);
+  }, []);
+
+  // 画面を移動したとき、画面に戻ってきたとき、一定の間隔で読み直す
+  useEffect(() => {
+    let active = true;
+    void getNotificationSummaryAction({}).then((result) => {
+      if (active && result.ok) setSummary(result.data);
+    });
+    return () => {
+      active = false;
+    };
+  }, [pathname]);
+  useEffect(() => {
+    const onFocus = () => document.visibilityState === "visible" && void reload();
+    const timer = window.setInterval(onFocus, REFRESH_INTERVAL);
+    document.addEventListener("visibilitychange", onFocus);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onFocus);
+    };
+  }, [reload]);
 
   const markRead = (ids?: string[]) =>
     startTransition(async () => {
       const result = await send(markNotificationsReadAction, { ids });
       if (!result.ok) toast.error(result.error);
+      else await reload();
     });
 
   const onSelect = (item: NotificationItem) => {

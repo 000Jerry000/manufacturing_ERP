@@ -287,6 +287,8 @@ enum NotificationCategory {
   PURCHASING
   QUALITY
   ACCOUNT
+  /// 期限と在庫の警告(安全在庫を下回った、支払期限・納期・必要日を過ぎた)
+  ALERT
 }
 
 model Notification {
@@ -297,6 +299,8 @@ model Notification {
   body      String               @default("") @db.VarChar(500)
   href      String?              @db.VarChar(200)
   readAt    DateTime?            @map("read_at") @db.Timestamptz(3)
+  /// 同じ警告を 2 回送らないための目印。(user_id, dedupe_key) は、NULL でなければ重複しない(部分一意インデックス)
+  dedupeKey String?              @map("dedupe_key") @db.VarChar(120)
   createdAt DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 

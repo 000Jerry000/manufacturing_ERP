@@ -1,5 +1,7 @@
-import { addCalendarDays } from "@/lib/work-calendar";
+import { sendDueAlerts } from "@/features/notifications/alerts";
+import { addCalendarDays, timeOn } from "@/lib/work-calendar";
 import { fromIsoDate, startOfBusinessDay } from "@/lib/format";
+import { SYSTEM_CONTEXT } from "@/server/context";
 import { db } from "@/server/db";
 import { maintainRates } from "./cost-rates";
 import { Accounting } from "./finance";
@@ -41,6 +43,8 @@ export async function seedDemoHistory({ opening, today }: { opening: string; tod
 
   for (const date of world.dates) {
     const day = new Day(world, date);
+    // 毎朝の期限の確認(本番では Vercel Cron が呼ぶ)
+    await sendDueAlerts({ ...SYSTEM_CONTEXT, now: timeOn(date, "08:30") });
     await staff.run(day);
     await maintainRates(day);
     await quality.start(day);
