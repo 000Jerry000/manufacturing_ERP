@@ -62,6 +62,9 @@ export const paymentSchema = z
   .superRefine((value, context) => {
     if (value.method !== "TRANSFER" && value.feeAmount !== "0") {
       context.addIssue({ code: "custom", path: ["feeAmount"], message: "振込手数料は、銀行振込の場合だけ入力できます" });
+    } else if (toDecimal(value.feeAmount).gte(toDecimal(value.amount))) {
+      // 得意先が負担せずに差し引いた手数料なので、入金額を超えることはない
+      context.addIssue({ code: "custom", path: ["feeAmount"], message: "振込手数料は、入金額より少なくしてください" });
     }
     if (sum(value.allocations.map((row) => row.amount)).gt(toDecimal(value.amount).add(toDecimal(value.feeAmount)))) {
       context.addIssue({

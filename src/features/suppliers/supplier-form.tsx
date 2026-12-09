@@ -105,7 +105,7 @@ export function SupplierForm({ editing, defaultValues }: SupplierFormProps) {
           control={control}
           name="invoiceRegistrationNumber"
           label="インボイス登録番号"
-          placeholder="T1234567890123"
+          placeholder="T9000000000000"
           hint="免税事業者の場合は空欄にします"
         />
         <TextareaField control={control} name="notes" label="備考" className="sm:col-span-2" />

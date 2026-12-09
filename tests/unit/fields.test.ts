@@ -20,6 +20,7 @@ import {
   optionalDate,
   optionalDecimal,
   optionalId,
+  hasValidCheckDigit,
   optionalRegistrationNumber,
   positiveDecimal,
   requiredDate,
@@ -114,6 +115,13 @@ describe("読めない値と、項目どうしの検証", () => {
     expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual([path]);
   });
 
+  it("振込手数料は、入金額より少なくする", () => {
+    const pathsOf = (input: object) => paymentSchema.safeParse(input).error?.issues.map((issue) => issue.path.join("."));
+    expect(pathsOf({ ...payment, feeAmount: "100" })).toEqual(["feeAmount"]);
+    expect(pathsOf({ ...payment, feeAmount: "880", allocations: [{ invoiceId: id, amount: "980" }] })).toEqual(["feeAmount"]);
+    expect(pathsOf({ ...payment, feeAmount: "99", allocations: [{ invoiceId: id, amount: "199" }] })).toBeUndefined();
+  });
+
   const line = { ...EMPTY_LINE, itemId: id, quantity: "1", unitPrice: "100", dueDate: "2026-12-10" };
   const order = {
     customerId: id, quotationId: "", customerOrderNumber: "", salesRepId: "", subject: "追加分", orderDate: "2026-12-08",
@@ -159,7 +167,12 @@ describe("文字の入力", () => {
   it("電話番号と登録番号の形式を確認する", () => {
     expect(requiredPhone.parse("052-000-1234")).toBe("052-000-1234");
     expect(requiredPhone.safeParse("").success).toBe(false);
-    expect(optionalRegistrationNumber.parse("t0000000000001")).toBe("T0000000000001");
+    expect(optionalRegistrationNumber.parse("t8000000000001")).toBe("T8000000000001");
+    // 1 桁目は、残りの 12 桁から求める検査用の数字
+    expect(optionalRegistrationNumber.safeParse("T0000000000001").success).toBe(false);
+    expect(hasValidCheckDigit("T9000000000000")).toBe(true);
+    expect(hasValidCheckDigit("T0000000000000")).toBe(false);
+    expect(hasValidCheckDigit("T7000012050002")).toBe(true);
     expect(optionalRegistrationNumber.parse("")).toBeNull();
     expect(optionalRegistrationNumber.safeParse("T123").success).toBe(false);
   });

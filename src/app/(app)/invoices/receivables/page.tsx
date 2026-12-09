@@ -24,7 +24,14 @@ export default async function ReceivablesPage() {
         title="売掛金"
         description="得意先ごとの売掛金の残高です。支払期限を過ぎた金額が大きい順に並んでいます。"
         trail={[{ label: "請求", href: "/invoices" }]}
-        actions={<ExportButtons path="/invoices/receivables/export" />}
+        actions={
+          <>
+            <Button variant="outline" asChild>
+              <Link href="/reports/accounts-receivable">支払期限からの日数で見る</Link>
+            </Button>
+            <ExportButtons path="/invoices/receivables/export" />
+          </>
+        }
       />
       <InvoiceNav current="/invoices/receivables" permissions={permissions} />
       <TableCard

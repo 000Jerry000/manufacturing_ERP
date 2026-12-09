@@ -40,7 +40,7 @@ async function seedCompany() {
       phone: "000-000-1200",
       fax: "000-000-1201",
       email: "info@arctech.example",
-      invoiceRegistrationNumber: "T0000000000000",
+      invoiceRegistrationNumber: "T9000000000000",
       bankName: "みらい架空銀行",
       bankBranch: "工業団地支店",
       bankAccountType: "普通",

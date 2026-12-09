@@ -9,7 +9,7 @@ import * as work from "@/features/work-logs/service";
 import { timeOn } from "@/lib/work-calendar";
 import { db } from "@/server/db";
 import { contextFor } from "../support/actors";
-import { releasedPlan, today } from "../support/flows";
+import { planner, releasedPlan, today } from "../support/flows";
 import { orderOf } from "../support/shopfloor";
 import { calendar, newWorker, newWorkshop } from "../support/workshop";
 
@@ -104,6 +104,19 @@ describe("工数と勤怠", () => {
     );
     const { version } = await db.leaveRequest.findUniqueOrThrow({ where: { id } });
     await expect(leave.approveLeave(hr, { id, version })).rejects.toThrow("「特別休暇」にはできません");
+  });
+
+  it("工程の完了と、その取消は、その工程で作業した人と、工程を管理する人だけが行える", async () => {
+    const other = await newWorker("照合 二郎");
+    const refusal = "この工程で作業した人か、工程を管理する人だけ";
+    await expect(work.completeOperation(other, { id: operationId })).rejects.toThrow(refusal);
+    await expect(work.reopenOperation(other, { id: operationId })).rejects.toThrow(refusal);
+    // 作業した本人と、工程を管理する人は、完了の条件の確認に進む
+    for (const context of [person, planner]) {
+      const error = await work.completeOperation(context, { id: operationId }).catch((caught: Error) => caught);
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).message).not.toContain(refusal);
+    }
   });
 
   it("作業中のまま退勤はできず、休みの日には作業を始められない", async () => {

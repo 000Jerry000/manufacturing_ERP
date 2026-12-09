@@ -89,7 +89,7 @@ const CASES: Case[] = [
       await choose(page, "区分", "外注加工");
       await address(page, "ケンショウ");
       await page.getByLabel("インボイス登録番号").fill("t1234567890123");
-      return { name, name_kana: "ケンショウ", ...ADDRESS, category: "SUBCONTRACT", invoice_registration_number: "T1234567890123" };
+      return { name, name_kana: "ケンショウ", ...ADDRESS, category: "SUBCONTRACT", invoice_registration_number: "T8000000000001" };
     },
     change: async (page) => {
       await page.getByLabel("電話番号").fill("03-0000-9999");
