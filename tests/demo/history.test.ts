@@ -19,7 +19,7 @@ import { evaluateSuppliers, evaluationStart } from "@/features/supplier-performa
 import { Prisma } from "@/generated/prisma/client";
 import { businessToday, fromIsoDate } from "@/lib/format";
 import { ALL_PERMISSIONS } from "@/lib/permissions";
-import { addMonths } from "@/lib/work-calendar";
+import { addCalendarDays, addMonths } from "@/lib/work-calendar";
 import { db } from "@/server/db";
 import { contextFor } from "../../prisma/seed/actors";
 import { listHighlights } from "../../prisma/seed/demo/highlights";
@@ -247,6 +247,28 @@ describe("デモで試せる仕事が残っている", () => {
     };
     expect(Object.entries(numbers).filter(([, value]) => value <= 0)).toEqual([]);
     expect((await salesWithPrior({ from: addMonths(month, -11), to: addMonths(month, -1) })).every((row) => row.amount.gt(0))).toBe(true);
+  });
+
+  test("期限を過ぎた請求、製造指示、発注と、発注点を下回った材料の警告が、担当者に届いている", async () => {
+    const alertsOf = async (account: "accounting" | "production" | "purchasing") =>
+      db.notification.findMany({
+        where: { userId: (await contextFor(account)).actor!.id, category: "ALERT" },
+        select: { title: true, readAt: true },
+      });
+    const [billing, production, purchasing] = await Promise.all([
+      alertsOf("accounting"),
+      alertsOf("production"),
+      alertsOf("purchasing"),
+    ]);
+    expect(billing.some((row) => row.title.includes("支払期限を過ぎました") && row.readAt === null)).toBe(true);
+    // 最近届いた警告は、ほかの通知と同じく、前の日までの分を既読にしている
+    expect(production.some((row) => row.title.includes("必要日を過ぎました"))).toBe(true);
+    expect(purchasing.some((row) => row.title.includes("納期を過ぎました"))).toBe(true);
+    expect(purchasing.some((row) => row.title.includes("発注点を下回りました"))).toBe(true);
+    // 最後の日の朝の確認で、期限を過ぎていた発注には、どれも警告がある
+    const lastDay = (await loadCalendar(db)).align(addCalendarDays(businessToday(), -1), -1);
+    const late = await db.purchaseOrder.findMany({ where: latePurchaseOrders(lastDay), select: { number: true } });
+    for (const { number } of late) expect(purchasing.map((row) => row.title)).toContainEqual(expect.stringContaining(number));
   });
 
   test("まだ手配していない受注、出荷できる製品、締めていない売上", async () => {
