@@ -29,6 +29,7 @@ export async function SalesReport({ context }: { context: ReportContext }) {
     showCost && {
       type: "columns",
       title: "月別の売上高と粗利",
+      description: "このシステムで計上した分。使い始める前の売上は含みません",
       unit: "円",
       series: [
         { key: "amount", label: "売上高" },

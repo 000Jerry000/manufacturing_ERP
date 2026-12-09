@@ -21,7 +21,9 @@
     "db:seed": "prisma db seed",
     "db:seed:masters": "prisma db seed -- --masters-only",
     "db:reset": "prisma migrate reset && prisma db seed",
-    "db:copy": "tsx scripts/copy-database.ts"
+    "db:copy": "tsx scripts/copy-database.ts",
+    "demo:reset": "tsx scripts/demo.ts reset",
+    "demo:start": "tsx scripts/demo.ts start"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.12",

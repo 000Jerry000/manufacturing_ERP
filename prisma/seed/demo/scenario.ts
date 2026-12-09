@@ -47,7 +47,7 @@ export const ORDERS: OrderSeed[] = [
   { day: 84, customer: "C0014", lines: [["P00029", 40, 31]], quoted: 6 },
   { day: 82, customer: "C0002", lines: [["P00002", 50, 27]] },
   { day: 80, customer: "C0004", lines: [["P00012", 500, 21], ["P00012", 500, 35]], subject: "コネクタピン 2回分納" },
-  { day: 78, customer: "C0015", lines: [["P00001", 60, 17]] },
+  { day: 78, customer: "C0015", lines: [["P00001", 60, 17]], quoted: 5 },
   { day: 76, customer: "C0009", lines: [["P00015", 150, 32], ["P00016", 300, 19]], quoted: 7 },
   { day: 74, customer: "C0005", lines: [["P00008", 110, 31]], quoted: 9, subject: "アーム先端フランジ 量産分" },
   { day: 72, customer: "C0006", lines: [["P00010", 250, 19]] },
@@ -76,6 +76,8 @@ export const ORDERS: OrderSeed[] = [
   { day: 29, customer: "C0004", lines: [["P00012", 900, 21]] },
   { day: 27, customer: "C0006", lines: [["P00010", 220, 19], ["P00011", 270, 19]] },
   { day: 25, customer: "C0010", lines: [["P00014", 330, 31]], quoted: 10 },
+  // 製造が止まり、納期を過ぎている(DELAYED を参照)
+  { day: 24, customer: "C0006", lines: [["P00011", 120, 22]], subject: "ローラーブラケット 増設ライン分" },
   { day: 23, customer: "C0002", lines: [["P00002", 70, 27]] },
   { day: 21, customer: "C0011", lines: [["P00018", 110, 27]], quoted: 7 },
   { day: 19, customer: "C0013", lines: [["P00006", 700, 19]] },
@@ -89,13 +91,22 @@ export const ORDERS: OrderSeed[] = [
   { day: 5, customer: "C0007", lines: [["P00005", 200, 23]] },
   { day: 4, customer: "C0013", lines: [["P00017", 100, 25]], quoted: 6 },
   { day: 3, customer: "C0001", lines: [["P00026", 20, 30]], quoted: 8 },
+  // 在庫で足りるため、製造せずに出荷できる。納期は今日より後なので、出荷を待っている
+  { day: 3, customer: "C0015", lines: [["P00001", 30, 7]], subject: "ガイドシャフト 補給分" },
   { day: 2, customer: "C0004", lines: [["P00013", 110, 29]] },
   // 最後の日の受注は、生産計画をまだ立てていない
   { day: 1, customer: "C0005", lines: [["P00007", 90, 25]] },
   // 与信限度額を超えるため、承認待ちになる
-  { day: 1, customer: "C0015", lines: [["P00028", 60, 35]], subject: "展示機の量産化" },
+  { day: 1, customer: "C0015", lines: [["P00028", 60, 35]], quoted: 7, subject: "展示機の量産化" },
   { day: 1, customer: "C0002", lines: [["P00002", 60, 29]], outcome: "DRAFT" },
 ];
+
+/** 途中で治具が壊れて止まり、納期を迎えても在庫の分しか出荷できていない受注 */
+export const DELAYED = {
+  subject: "ローラーブラケット 増設ライン分",
+  process: "OP035",
+  notes: "穴あけ用の治具が破損したため、作り直しを手配中。治具が届きしだい、最優先で再開する。",
+};
 
 export type QuotationSeed = {
   day: number;
@@ -105,13 +116,14 @@ export type QuotationSeed = {
   lines: { product?: string; name?: string; quantity: number; unitPrice?: number }[];
   inquiry?: string;
 } & (
-  | { outcome: "LOST"; reason: string; after: number }
+  | { outcome: "LOST"; reason: string; after: number; endsTrading?: true }
   | { outcome: "REJECTED"; reason: string }
   | { outcome: "SUBMITTED" | "APPROVED" | "PENDING" | "DRAFT" }
 );
 
 /** 受注に至っていない見積 */
 export const QUOTATIONS: QuotationSeed[] = [
+  { day: 115, customer: "C0016", subject: "ガイドシャフト 補修用", lines: [{ product: "P00001", quantity: 30 }], inquiry: "古い設備の補修に使いたい。", outcome: "LOST", reason: "先方が廃業することになったため", after: 14, endsTrading: true },
   { day: 98, customer: "C0011", subject: "カムプレート 年間契約", lines: [{ product: "P00018", quantity: 1200, unitPrice: 5100 }], inquiry: "年間 1,200 枚での単価を知りたい。", outcome: "LOST", reason: "価格が他社より高かったため", after: 15 },
   { day: 79, customer: "C0007", subject: "防水センサーハウジング 試作", lines: [{ name: "防水センサーハウジング 試作品", quantity: 5, unitPrice: 28000 }], inquiry: "図面は検討中。概算でよい。", outcome: "LOST", reason: "先方の開発計画が中止になったため", after: 20 },
   { day: 55, customer: "C0014", subject: "エアチャックユニット 追加分", lines: [{ product: "P00029", quantity: 40 }], outcome: "LOST", reason: "希望の納期に間に合わなかったため", after: 8 },
@@ -121,7 +133,7 @@ export const QUOTATIONS: QuotationSeed[] = [
   { day: 14, customer: "C0008", subject: "振れ検査の自動化治具", lines: [{ name: "自動振れ検査治具", quantity: 2, unitPrice: 480000 }, { product: "P00027", quantity: 4 }], inquiry: "来期の設備投資として検討中。", outcome: "SUBMITTED" },
   { day: 9, customer: "C0010", subject: "スペーサー 第4ロット", lines: [{ product: "P00014", quantity: 300, unitPrice: 2550 }], outcome: "SUBMITTED" },
   { day: 6, customer: "C0001", subject: "リニアスライダーユニット 更新分", lines: [{ product: "P00028", quantity: 25 }], outcome: "SUBMITTED" },
-  // docs/workflow.md のデモの手順で、受注から入金まで進める見積
+  // docs/demo.md の 50 分の手順で、受注から入金まで進める見積
   { day: 5, customer: "C0013", subject: "ノズルボディ 増産分", lines: [{ product: "P00006", quantity: 800, unitPrice: 920 }], inquiry: "新しいラインの立ち上げに合わせて増産したい。", outcome: "SUBMITTED" },
   { day: 4, customer: "C0003", subject: "バルブスプール 増産分", lines: [{ product: "P00003", quantity: 300, unitPrice: 3750 }], outcome: "APPROVED" },
   { day: 3, customer: "C0009", subject: "電極端子 めっき仕様の追加", lines: [{ name: "電極端子 真鍮(金めっき)", quantity: 200, unitPrice: 1480 }], outcome: "REJECTED", reason: "めっき費の根拠を、外注先の見積で確認してください。" },

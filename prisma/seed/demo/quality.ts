@@ -31,13 +31,12 @@ const INSPECTOR = "E0019";
 type ItemSeed = (typeof DEFAULT_STANDARD)[number];
 type Defect = { code: string; quantity: string; notes: string };
 /** 対応を進めている不適合 */
-type Case = { id: string; seed: CaseSeed; opened: number; isNeglected: boolean };
+type Case = { id: string; seed: CaseSeed; opened: number };
 
 /** 検査、検査基準、不適合への対応 */
 export class Quality {
   private readonly random = createRandom(23);
   private readonly cases: Case[] = [];
-  private hasNeglected = false;
   private hasSpecial = false;
 
   constructor(private readonly staff: Staff) {}
@@ -272,10 +271,7 @@ export class Quality {
         reporterId: day.world.employees.get(INSPECTOR)!.id,
       }),
     );
-    // 最近の 1 件は、対策の期限を過ぎても終わっていないことにする
-    const isNeglected = !this.hasNeglected && day.daysAgo <= 24 && day.daysAgo > 9;
-    if (isNeglected) this.hasNeglected = true;
-    this.cases.push({ id, seed, opened: day.world.dates.indexOf(day.date), isNeglected });
+    this.cases.push({ id, seed, opened: day.world.dates.indexOf(day.date) });
   }
 
   private openFromInspection = (day: Day, row: Inspection, defect: Defect) =>
@@ -321,7 +317,7 @@ export class Quality {
   }
 
   /** 1 日目に原因と対策を決め、3 日目から 1 件ずつ実施し、7 日目に効果を確かめて、8 日目に完了にする */
-  private async advance(day: Day, { id, seed, isNeglected }: Case, age: number) {
+  private async advance(day: Day, { id, seed }: Case, age: number) {
     if (seed.actions.length === 0 || age < 1 || age > 8) return;
     const load = () =>
       db.defectReport.findUniqueOrThrow({
@@ -360,7 +356,7 @@ export class Quality {
     if (age === 3 || age === 5) {
       const [action] = actions.filter((row) => row.status === "OPEN");
       const isLast = actions.filter((row) => row.status === "OPEN").length === 1;
-      if (!action || (isNeglected && isLast)) return;
+      if (!action || (seed.isNeglected && isLast)) return;
       const { result } = action.seed;
       await defects.completeCorrectiveAction(day.as("worker"), { id: action.id, completedOn: day.date, result });
     }

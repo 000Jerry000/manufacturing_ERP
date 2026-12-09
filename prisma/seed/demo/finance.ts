@@ -3,7 +3,7 @@ import { createInvoicesSchema, individualInvoiceSchema } from "@/features/invoic
 import { createIndividualInvoice, createInvoices } from "@/features/invoices/service";
 import { paymentSchema } from "@/features/payments/schema";
 import { createPayment } from "@/features/payments/service";
-import { fromIsoDate, toIsoDate } from "@/lib/format";
+import { formatYen, fromIsoDate, toIsoDate } from "@/lib/format";
 import { sum } from "@/lib/money";
 import { nextClosingDate, paymentDueDate } from "@/lib/payment-terms";
 import { addCalendarDays } from "@/lib/work-calendar";
@@ -20,6 +20,10 @@ const ELECTRONIC = ["C0008"];
 /** 支払いが期限より遅れる得意先と、遅れる稼働日数 */
 const LATE_DAYS: Record<string, number> = { C0014: 8, C0011: 25 };
 const FEE = 440;
+/** 請求の一部だけが入金された日と、前払いを含む入金があった日(何稼働日前か) */
+const PARTIAL_DAY = 4;
+const PREPAID_DAY = 3;
+const PREPAID_AMOUNT = 200_000;
 
 /** 経理の 1 日。締日の翌稼働日に請求し、支払期限に入金を記録する */
 export class Accounting {
@@ -27,6 +31,7 @@ export class Accounting {
     for (const code of INDIVIDUAL) await this.billIndividually(day, code);
     await this.bill(day);
     await this.collect(day);
+    await this.collectEarly(day);
   }
 
   private async billIndividually(day: Day, code: string) {
@@ -93,22 +98,34 @@ export class Accounting {
         }),
       );
     }
-    // 請求の前に受け取り、まだ消し込んでいない入金
-    if (day.daysAgo === 3) {
-      const customer = await db.customer.findUniqueOrThrow({ where: { code: "C0014" } });
-      await createPayment(
-        day.as("accounting"),
-        paymentSchema.parse({
-          customerId: customer.id,
-          receivedOn: day.date,
-          method: "TRANSFER",
-          amount: "200000",
-          feeAmount: "",
-          payerName: customer.nameKana,
-          notes: "充てる請求を先方に確認中",
-          allocations: [],
-        }),
-      );
-    }
+  }
+
+  /** 支払期限より前に届いた入金。一部だけの入金と、次の注文の前払いを含む入金 */
+  private async collectEarly(day: Day) {
+    if (day.daysAgo !== PARTIAL_DAY && day.daysAgo !== PREPAID_DAY) return;
+    const invoices = await db.invoice.findMany({
+      where: { cancelledAt: null, paidAmount: 0, dueDate: { gte: fromIsoDate(day.world.today) } },
+      include: { customer: true },
+      orderBy: [{ totalAmount: "desc" }, { number: "asc" }],
+    });
+    const isPartial = day.daysAgo === PARTIAL_DAY;
+    const invoice = invoices.at(isPartial ? 0 : -1);
+    if (!invoice) throw new Error("支払期限の前の請求がないため、デモの入金を登録できません。");
+    const applied = isPartial ? invoice.totalAmount.div(20_000).floor().mul(10_000) : invoice.totalAmount;
+    await createPayment(
+      day.as("accounting"),
+      paymentSchema.parse({
+        customerId: invoice.customerId,
+        receivedOn: day.date,
+        method: "TRANSFER",
+        amount: applied.add(isPartial ? 0 : PREPAID_AMOUNT).toString(),
+        feeAmount: "",
+        payerName: invoice.customer.nameKana,
+        notes: isPartial
+          ? "先方の資金の都合により、半分を先に入金。残りは支払期限までに入金の予定。"
+          : `次の注文の前払い ${formatYen(PREPAID_AMOUNT)}を含む。`,
+        allocations: [{ invoiceId: invoice.id, amount: applied.toString() }],
+      }),
+    );
   }
 }

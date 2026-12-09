@@ -87,7 +87,8 @@ async function seedLeaveGrants() {
   }
 }
 
-async function seedCustomers() {
+/** 取引を停止した得意先は、取引の履歴も登録するなら、その途中で停止する */
+async function seedCustomers(withHistory: boolean) {
   const employeeId = idsByCode(await db.employee.findMany());
   await forMissing(CUSTOMERS, await db.customer.findMany(), async (row) => {
     const { terms, salesRep, isActive = true, ...values } = row;
@@ -107,7 +108,7 @@ async function seedCustomers() {
         paymentDay,
       }),
     );
-    if (!isActive) await customerLifecycle.setActive(SEED_CONTEXT, id, false);
+    if (!isActive && !withHistory) await customerLifecycle.setActive(SEED_CONTEXT, id, false);
   });
 }
 
@@ -213,12 +214,12 @@ async function seedPriorSales() {
   }
 }
 
-export async function seedMasters() {
+export async function seedMasters({ withHistory }: { withHistory: boolean }) {
   await seedDepartments();
   await seedPatterns();
   await seedEmployees();
   await seedLeaveGrants();
-  await seedCustomers();
+  await seedCustomers(withHistory);
   await seedSuppliers();
   await seedMaterials();
   await seedProducts();

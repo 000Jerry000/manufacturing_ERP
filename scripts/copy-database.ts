@@ -12,6 +12,7 @@
 import "dotenv/config";
 import { execFileSync } from "node:child_process";
 import { Client } from "pg";
+import { DEMO_DATABASE } from "./local-server";
 
 /** ログイン中の記録など、引き継がないもの */
 const SKIPPED = ["_prisma_migrations", "sessions", "verifications", "rate_limits"];
@@ -93,6 +94,9 @@ async function main() {
     const [a, b] = [await source.query(identity), await target.query(identity)];
     if (JSON.stringify(a.rows[0]) === JSON.stringify(b.rows[0])) {
       throw new Error("コピー元とコピー先が同じデータベースです。");
+    }
+    if (a.rows[0].name.startsWith(DEMO_DATABASE)) {
+      throw new Error("発表用のデモ環境は、パスワードを README に載せているため、ほかへコピーできません。");
     }
     await assertEmpty(target);
     console.log("コピー先にマイグレーションを適用しています。");

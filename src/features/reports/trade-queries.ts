@@ -23,7 +23,7 @@ const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - D
 // ---- 前年との比較 ------------------------------------------
 
 /** このシステムで計上した売上に、使い始める前の売上を加えた、月ごとの金額 */
-async function salesWithPrior(range: MonthRange) {
+export async function salesWithPrior(range: MonthRange) {
   const { start, end } = boundsOf(range);
   const [sales, prior] = await Promise.all([
     salesByMonth(range),

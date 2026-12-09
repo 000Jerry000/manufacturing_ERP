@@ -4,6 +4,40 @@
 
 > 会社名・人物・取引データはすべて架空のものです。特定の市販製品のソースコードや画面デザインは使用していません。
 
+## デモを始める
+
+必要なもの: Node.js 22.12 以上(動作確認は 26.13)と、Google Chrome などのブラウザー。PostgreSQL や Docker のインストール、`.env` の設定は不要です。
+
+```bash
+npm install
+npm run demo:reset    # デモのデータを用意する(その日の 1 回目は 3〜5 分、2 回目からは数秒)
+npm run demo:start    # http://localhost:3000 で起動する(最初だけ、画面のビルドに 1〜2 分)
+```
+
+架空の会社「株式会社アークテック製作所」の、6 か月前から昨日までの取引が入っています。どの担当でログインしても、ホームに今日の数字と次の仕事が出ます。
+
+`npm run demo:reset` は、発表で変えた内容を消し、最初の状態に戻します。アプリケーションを起動したままでも実行でき、終わったらログインし直します。開発用のデータベースには影響しません。
+
+発表の進め方は、[発表の手引き](docs/demo.md)にあります。
+
+### デモアカウント
+
+| ロール | ログイン ID | パスワード | できること |
+|---|---|---|---|
+| システム管理者 | `admin@arctech.example` | `Hotaru-Wakaba-6942` | すべての機能と、利用者・権限・設定の管理 |
+| 経営層 | `management@arctech.example` | `Suzume-Tombo-8993` | 全部門の参照と承認。伝票の入力はできない |
+| 営業 | `sales@arctech.example` | `Akatsuki-Tsubame-4896` | 得意先、見積、受注。売上と請求は参照だけ |
+| 生産管理 | `production@arctech.example` | `Minato-Kaede-7883` | 生産計画、製造指示、品質、原価 |
+| 製造作業者 | `worker@arctech.example` | `Isaribi-Komorebi-7115` | 作業実績と検査の入力。単価と原価は見えない |
+| 購買 | `purchasing@arctech.example` | `Shigure-Kogane-8003` | 仕入先、材料、購買依頼の承認、発注、入荷 |
+| 経理 | `accounting@arctech.example` | `Asagiri-Nagisa-8485` | 売上、請求、入金、原価 |
+| 倉庫 | `warehouse@arctech.example` | `Kazaoto-Yuzuriha-8423` | 入荷、在庫、棚卸、出荷。単価と原価は見えない |
+| 人事 | `hr@arctech.example` | `Susuki-Yamabiko-2766` | 社員、勤怠、休暇 |
+
+- ログイン画面の「デモアカウント」で選ぶと、ログイン ID が入ります。パスワードは画面に出しません。
+- 権限はサーバーで確認します。メニューにない画面の URL を直接開いても、表示も操作もできません。
+- **このパスワードは、ここで公開しているものです。** 使えるのは `npm run demo:reset` で作ったデモ環境だけで、アプリケーションもデータベースも、同じパソコンの中からしか接続できません。デモ環境は `npm run db:copy` でほかへ写せないようにしています。インターネットに公開するときは、[デプロイ](docs/deployment.md)の手順で、別のパスワードを設定してください。
+
 ## 開発状況
 
 | フェーズ | 内容 | 状況 |
@@ -31,11 +65,13 @@
 
 機能がそろったところで、画面の全体を作り直しました。12 のグループのメニュー、紺と青を基調にした配色、行の選択・まとめての承認・列の切り替えができる一覧、カレンダーと桁区切りのある入力欄、保存していない内容の確認、ノートパソコンからスマートフォンまでの表示をそろえています。
 
-最後に、見積から入金までを 1 つの流れとしてつなぎ直しました。製造指示の不足からの購買依頼、受注ごとの進み具合の表示、ほかの受注のために製造した分の確保、同じ送信や同時の操作による二重の登録の防止を加え、7 つの業務の通しのテストを作っています。結果は[業務の流れのテスト報告書](docs/workflow-test-report.md)にあります。
+続いて、見積から入金までを 1 つの流れとしてつなぎ直しました。製造指示の不足からの購買依頼、受注ごとの進み具合の表示、ほかの受注のために製造した分の確保、同じ送信や同時の操作による二重の登録の防止を加え、7 つの業務の通しのテストを作っています。結果は[業務の流れのテスト報告書](docs/workflow-test-report.md)にあります。
 
-## セットアップ
+そのうえで、お客さまへの発表に使うデモ環境を作りました。コマンド 1 つで戻せる専用のデータベース、利用者ごとのパスワード、見積から入金までがつながった 6 か月分の取引、担当ごとの仕事が並ぶホーム、[発表の手引き](docs/demo.md)を加えています。
 
-必要なもの: Node.js 22.12 以上(動作確認は 26.13)。PostgreSQL や Docker のインストールは不要です。
+## 開発環境のセットアップ
+
+デモ環境とは別のデータベース(`erp_dev`)を使います。
 
 ```bash
 npm install
@@ -46,29 +82,12 @@ npm run db:seed           # マスタと、6 か月分の取引を登録(数分�
 npm run dev               # http://localhost:3000
 ```
 
+- ログイン ID はデモ環境と同じで、パスワードは全員が `.env` の `DEMO_USER_PASSWORD` になります。
 - 開発用 PostgreSQL は npm パッケージ `embedded-postgres` に同梱のものです。データは `.local/postgres` に保存され、PC の再起動後は `npm run db:start` で再開します。停止は `npm run db:stop` です。
 - 取引の日付は、登録した日を基準に決まります。時間がたって古くなったら、`npm run db:reset` で作り直せます(開発用データベースの内容は、すべて消えます)。
 - `npm run db:seed` をもう一度実行すると、不足しているマスタだけを補います。取引は、取引や勤怠の記録が 1 件もないときだけ登録します。登録を途中で止めたときは、`npm run db:reset` でやり直してください。取引が不要な場合は `npm run db:seed:masters` を使います。
 - 既存の PostgreSQL を使う場合は、`.env` の `DATABASE_URL` を変更し、`db:start` を省略してください。
 - Linux x64 以外では、npm が `embedded-postgres` のインストールスクリプトの許可を求めることがあります。`npm install-scripts ls` で内容を確認してから許可してください。
-
-## デモアカウント
-
-パスワードは全員共通で、シード実行時の `DEMO_USER_PASSWORD` です。ログイン画面の「デモアカウント」からも選択できます。
-
-| ロール | ログイン ID |
-|---|---|
-| システム管理者 | admin@arctech.example |
-| 経営層 | management@arctech.example |
-| 営業 | sales@arctech.example |
-| 生産管理 | production@arctech.example |
-| 製造作業者 | worker@arctech.example |
-| 購買 | purchasing@arctech.example |
-| 経理 | accounting@arctech.example |
-| 倉庫 | warehouse@arctech.example |
-| 人事 | hr@arctech.example |
-
-ロールによって見える項目も変わります。たとえば製造作業者と倉庫は製品や材料を参照できますが、単価と原価は、画面にも、CSV などの出力にも出ません。
 
 ## 検証
 
@@ -76,7 +95,7 @@ npm run dev               # http://localhost:3000
 npm run typecheck   # 型チェック
 npm run lint        # ESLint
 npm test            # 単体・結合テスト(erp_test データベースを作り直して実行)
-npm run test:demo   # デモデータの検証(erp_demo データベースに登録し、在庫・原価・売掛金のつじつまを確認。数分かかります)
+npm run test:demo   # デモデータの検証(erp_demo_test データベースに登録し、在庫・原価・売掛金のつじつまを確認。数分かかります)
 npm run test:e2e    # 画面テスト(本番ビルドを erp_e2e データベースで起動。Google Chrome が必要)
 ```
 
@@ -84,7 +103,8 @@ npm run test:e2e    # 画面テスト(本番ビルドを erp_e2e データベー
 
 ## ドキュメント
 
-- [業務の流れとデモの手順](docs/workflow.md): 業務ごとの画面と担当、50 分ほどで一通り試す手順
+- [発表の手引き](docs/demo.md): 発表の準備、見せる伝票、15 分と 50 分の手順、困ったとき
+- [業務の流れ](docs/workflow.md): 業務ごとの画面と担当、自動で行われること
 - [業務の流れのテスト報告書](docs/workflow-test-report.md): 見積から入金まで、7 つの業務を通して確かめた内容、見つけて直した不具合、確かめていないこと
 - [アーキテクチャ](docs/architecture.md): 構成、権限と監査の仕組み、画面の共通ルール、帳票と出力、モジュールの追加手順
 - [データベース](docs/database.md): テーブル、制約、設計方針、要件の名称との対応

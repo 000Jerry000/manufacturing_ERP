@@ -1,20 +1,27 @@
 import "server-only";
-import { listMonthlyAttendance } from "@/features/attendance/queries";
-import { attendanceListSchema } from "@/features/attendance/schema";
+import { listLeaveAccounts, listLeaveRequests } from "@/features/attendance/leave-queries";
+import { listMissingDays, listMonthlyAttendance } from "@/features/attendance/queries";
+import { attendanceListSchema, leaveBalanceListSchema, leaveListSchema } from "@/features/attendance/schema";
 import { loadCalendar } from "@/features/calendar/service";
+import { listExpectedLines } from "@/features/goods-receipts/queries";
+import { expectedReceiptListSchema } from "@/features/goods-receipts/schema";
 import { getPositions } from "@/features/inventory/positions";
-import { OPEN_INVOICE } from "@/features/invoices/queries";
+import { OPEN_INVOICE, listBillingTargets, listInvoices } from "@/features/invoices/queries";
+import { invoiceListSchema } from "@/features/invoices/schema";
 import { boardSchema, getProcessBoard } from "@/features/process-board/queries";
 import { lateProductionOrders, listProcessLoads } from "@/features/production/queries";
 import { OPEN_PRODUCTION_STATUSES } from "@/features/production/schema";
 import { latePurchaseOrders } from "@/features/purchase-orders/queries";
+import { countWaitingLines } from "@/features/purchase-requests/queries";
 import { openQuotations } from "@/features/quotations/queries";
+import { getSuggestions } from "@/features/replenishment/queries";
+import { attendanceByMonth } from "@/features/reports/operations";
 import { backlogLines } from "@/features/reports/queries";
 import { lateSalesOrders } from "@/features/sales-orders/queries";
 import { listShippableLines } from "@/features/shipments/queries";
 import { businessToday, fromIsoDate, toIsoDate } from "@/lib/format";
 import { isOverdue } from "@/lib/line-progress";
-import { sum, toDecimal } from "@/lib/money";
+import { Decimal, sum, toDecimal } from "@/lib/money";
 import type { Permission } from "@/lib/permissions";
 import { addCalendarDays, addMonths, datesBetween, monthLabel, monthRange } from "@/lib/work-calendar";
 import type { CurrentUser } from "@/server/auth/session";
@@ -194,6 +201,60 @@ export async function processSummary() {
 export async function shippingSummary() {
   const lines = await listShippableLines();
   return { total: lines.length, ready: lines.filter((line) => line.isReady).length, next: lines.slice(0, LIST_LIMIT) };
+}
+
+/** まだ届いていない品物と、そのうち今日までに届くはずのもの */
+export async function expectedReceipts() {
+  const [{ total, rows }, due] = await Promise.all([
+    listExpectedLines(expectedReceiptListSchema.parse({})),
+    listExpectedLines(expectedReceiptListSchema.parse({ due: "TODAY" })),
+  ]);
+  return { total, due: due.total, next: rows.slice(0, LIST_LIMIT) };
+}
+
+/** 承認されて発注を待っている依頼の明細と、手配が必要な材料 */
+export async function purchasingSummary(today = businessToday()) {
+  const [waiting, suggestions] = await Promise.all([countWaitingLines(), getSuggestions(db, { today })]);
+  return { waiting, suggestions: suggestions.length, urgent: suggestions.filter((row) => row.urgency !== "LATER").length };
+}
+
+/** 締日を過ぎて、まだ請求を作っていない得意先 */
+export async function billingSummary(today = businessToday()) {
+  const targets = await listBillingTargets(today);
+  return { count: targets.length, amount: sum(targets.map((row) => row.totalAmount)) };
+}
+
+/** 入金を待っている請求を、支払期限の早い順に返す */
+export async function dueInvoices() {
+  const { rows } = await listInvoices(invoiceListSchema.parse({ status: "OPEN", sort: "dueDate", dir: "asc" }));
+  return rows.slice(0, LIST_LIMIT);
+}
+
+/** 打刻もれと、年 5 日の有給休暇をまだ取っていない人 */
+export async function staffSummary() {
+  const [missing, obligation] = await Promise.all([
+    listMissingDays({ q: "", department: "ALL" }),
+    listLeaveAccounts(leaveBalanceListSchema.parse({ state: "OBLIGATION" })),
+  ]);
+  return { missing: missing.length, obligation: obligation.length };
+}
+
+const OVERTIME_MONTHS = 6;
+
+/** 1 人あたりの残業時間 */
+export async function overtimeByMonth(today = businessToday()) {
+  const month = today.slice(0, 7);
+  const rows = await attendanceByMonth({ from: addMonths(month, 1 - OVERTIME_MONTHS), to: month });
+  return rows.map((row) => ({
+    month: row.month,
+    hours: toDecimal(row.overtimeMinutes).div(60).div(Math.max(1, row.employees)).toDecimalPlaces(1, Decimal.ROUND_HALF_UP),
+  }));
+}
+
+/** 承認待ちか承認済の、今日からの休暇 */
+export async function upcomingLeaves(today = businessToday()) {
+  const { rows } = await listLeaveRequests(leaveListSchema.parse({ from: today, dir: "asc" }));
+  return rows.filter((row) => row.status === "PENDING" || row.status === "APPROVED").slice(0, LIST_LIMIT);
 }
 
 /** 今日、出勤した人数と休みの人数 */
