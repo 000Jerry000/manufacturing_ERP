@@ -1,6 +1,7 @@
 import "server-only";
 import { PAYMENT_METHOD_LABELS } from "@/features/payments/schema";
 import { count, countOf, monthOf, table, totalOf, yen } from "@/features/reports/definition";
+import { asOfDate } from "@/features/reports/period";
 import { type BacklogLine, backlogLines, percentOf } from "@/features/reports/queries";
 import * as queries from "@/features/reports/trade-queries";
 import type { Column } from "@/lib/audit";
@@ -154,8 +155,8 @@ export const TRADE_TABLES = {
   }),
   "open-invoices": table<queries.OpenInvoice>({
     analysis: "receivables",
-    title: "入金が残っている請求(現在)",
-    scope: "NOW",
+    title: "入金が残っている請求",
+    scope: "AS_OF",
     columns: () => [
       ["請求番号", (row) => row.number],
       ["得意先コード", (row) => row.customer.code],
@@ -167,7 +168,7 @@ export const TRADE_TABLES = {
       ["入金済(円)", (row) => yen(row.paidAmount), "yen"],
       ["未回収(円)", (row) => yen(row.totalAmount.sub(row.paidAmount)), "yen"],
     ],
-    load: () => queries.openInvoices(),
+    load: (range) => queries.openInvoices(asOfDate(range)),
     rowKey: (row) => row.id,
     sums: ["請求額(円)", "入金済(円)", "未回収(円)"],
     screen: { limit: 50 },

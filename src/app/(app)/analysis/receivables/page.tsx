@@ -5,6 +5,7 @@ import { StatTiles } from "@/components/common/stat-tiles";
 import { listReceivables } from "@/features/invoices/queries";
 import { yen } from "@/features/reports/display";
 import { AGING_BUCKETS, receivableAging } from "@/features/reports/queries";
+import { asOfDate } from "@/features/reports/period";
 import { AnalysisPage, ReportTable, loadAnalysisContext } from "@/features/reports/report-page";
 import { sum } from "@/lib/money";
 import { hrefIf } from "@/lib/permissions";
@@ -13,7 +14,8 @@ export const metadata: Metadata = { title: "売掛金の分析" };
 
 export default async function ReceivableReportPage({ searchParams }: PageProps<"/analysis/receivables">) {
   const context = await loadAnalysisContext("receivables", await searchParams);
-  const [rows, receivables] = await Promise.all([receivableAging(), listReceivables()]);
+  const asOf = asOfDate(context.range);
+  const [rows, receivables] = await Promise.all([receivableAging(asOf), listReceivables()]);
   const buckets = AGING_BUCKETS.map((label, index) => ({
     label,
     amount: sum(rows.map((row) => row.buckets[index]!)),
@@ -24,8 +26,8 @@ export default async function ReceivableReportPage({ searchParams }: PageProps<"
     <AnalysisPage
       analysis="receivables"
       context={context}
-      hasPeriod={false}
-      description="入金が残っている請求を、支払期日からの日数で分けて確認します。金額は税込です。"
+      asOf
+      description="基準日に入金が残っていた請求を、支払期日からの日数で分けて確認します。過去の月末の残高も確かめられます。金額は税込です。"
     >
       <StatTiles
         stats={[
@@ -43,7 +45,7 @@ export default async function ReceivableReportPage({ searchParams }: PageProps<"
             alert: overdue.gt(0),
           },
           {
-            label: "まだ消し込んでいない入金",
+            label: "まだ消し込んでいない入金(現在)",
             value: yen(sum(receivables.map((row) => row.unapplied))),
             note: "請求に充てると、未回収の請求が減ります",
           },

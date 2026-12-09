@@ -147,8 +147,12 @@ export type MaterialMonth = Awaited<ReturnType<typeof materialUsageByMonth>>[num
 // ---- 在庫 --------------------------------------------------
 
 /** 品目ごとの在庫の評価。移動平均の単価と、在庫照会と同じ端数処理を使う */
-export async function stockValuation() {
-  const [positions, items] = await Promise.all([
+/**
+ * 品目ごとの在庫の評価。基準日(asOf)が今日より前なら、それより後の入出庫を今の在庫から差し引いて、
+ * その日の在庫数と金額を求める(月別の在庫金額と同じ求め方で、合計が一致する)。
+ */
+export async function stockValuation(asOf = businessToday()) {
+  const [positions, items, later] = await Promise.all([
     getPositions(db),
     db.item.findMany({
       select: {
@@ -157,21 +161,34 @@ export async function stockValuation() {
         product: { select: { category: { select: { id: true, name: true } } } },
       },
     }),
+    asOf >= businessToday()
+      ? []
+      : db.$queryRaw<{ item_id: string; quantity: Prisma.Decimal; amount: Prisma.Decimal }[]>`
+          SELECT item_id, SUM(quantity) AS quantity, SUM(amount) AS amount
+          FROM stock_movements WHERE moved_on > ${asOf}::date GROUP BY item_id`,
   ]);
   const categoryOf = new Map(items.map((item) => [item.id, (item.material ?? item.product)!.category]));
+  const laterOf = new Map(later.map((row) => [row.item_id, row]));
   const rows = positions
-    .filter((row) => row.onHand.gt(0))
-    .map((row) => ({
-      itemId: row.itemId,
-      type: row.type,
-      category: categoryOf.get(row.itemId)!,
-      code: row.code,
-      name: row.name,
-      unit: row.unit,
-      onHand: row.onHand,
-      unitCost: row.unitCost,
-      value: valueOf(row.onHand, row.unitCost),
-    }));
+    .map((row) => {
+      const change = laterOf.get(row.itemId);
+      const onHand = change ? row.onHand.sub(toDecimal(change.quantity)) : row.onHand;
+      const value = change
+        ? valueOf(row.onHand, row.unitCost).sub(toDecimal(change.amount)).toDecimalPlaces(0, Decimal.ROUND_HALF_UP)
+        : valueOf(row.onHand, row.unitCost);
+      return {
+        itemId: row.itemId,
+        type: row.type,
+        category: categoryOf.get(row.itemId)!,
+        code: row.code,
+        name: row.name,
+        unit: row.unit,
+        onHand,
+        unitCost: change ? (onHand.gt(0) ? value.div(onHand) : toDecimal(0)) : row.unitCost,
+        value,
+      };
+    })
+    .filter((row) => row.onHand.gt(0));
   const total = sum(rows.map((row) => row.value));
   return rows
     .map((row) => ({ ...row, share: percentOf(row.value, total) }))
@@ -181,8 +198,8 @@ export async function stockValuation() {
 export type ValuationRow = Awaited<ReturnType<typeof stockValuation>>[number];
 
 /** 種類と区分ごとの在庫金額。品目ごとの金額と合計が一致する */
-export async function stockByCategory() {
-  const groups = Map.groupBy(await stockValuation(), (row) => row.category.id);
+export async function stockByCategory(asOf = businessToday()) {
+  const groups = Map.groupBy(await stockValuation(asOf), (row) => row.category.id);
   const rows = [...groups.values()].map((items) => ({
     id: items[0]!.category.id,
     name: items[0]!.category.name,

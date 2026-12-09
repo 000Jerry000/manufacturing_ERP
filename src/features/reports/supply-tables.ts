@@ -12,7 +12,7 @@ import { suggestionColumns } from "@/features/replenishment/columns";
 import type { Suggestion } from "@/features/replenishment/queries";
 import { marginColumns } from "@/features/reports/columns";
 import { type Permissions, count, countOf, monthOf, table, totalOf, yen } from "@/features/reports/definition";
-import type { MonthRange } from "@/features/reports/period";
+import { type MonthRange, asOfDate } from "@/features/reports/period";
 import { type SalesShare, percentOf } from "@/features/reports/queries";
 import * as queries from "@/features/reports/supply-queries";
 import { supplierPerformanceColumns } from "@/features/supplier-performance/columns";
@@ -252,8 +252,8 @@ export const SUPPLY_TABLES = {
   }),
   "stock-valuation": table<queries.ValuationRow>({
     analysis: "inventory",
-    title: "品目別の在庫の評価(現在)",
-    scope: "NOW",
+    title: "品目別の在庫の評価",
+    scope: "AS_OF",
     columns: () => [
       ["種類", (row) => ITEM_TYPE_LABELS[row.type]],
       ["区分", (row) => row.category.name],
@@ -265,7 +265,7 @@ export const SUPPLY_TABLES = {
       ["在庫金額(円)", (row) => yen(row.value), "yen"],
       ["構成比(%)", (row) => row.share, "number"],
     ],
-    load: queries.stockValuation,
+    load: (range) => queries.stockValuation(asOfDate(range)),
     rowKey: (row) => row.itemId,
     sums: ["在庫金額(円)"],
     screen: { limit: 50 },
@@ -273,8 +273,8 @@ export const SUPPLY_TABLES = {
   }),
   "stock-by-category": table<queries.StockCategory>({
     analysis: "inventory",
-    title: "区分別の在庫金額(現在)",
-    scope: "NOW",
+    title: "区分別の在庫金額",
+    scope: "AS_OF",
     columns: () => [
       ["種類", (row) => ITEM_TYPE_LABELS[row.type]],
       ["区分", (row) => row.name],
@@ -282,7 +282,7 @@ export const SUPPLY_TABLES = {
       ["在庫金額(円)", (row) => yen(row.value), "yen"],
       ["構成比(%)", (row) => row.share, "number"],
     ],
-    load: queries.stockByCategory,
+    load: (range) => queries.stockByCategory(asOfDate(range)),
     rowKey: (row) => `${row.type}-${row.id}`,
     sums: ["品目", "在庫金額(円)"],
   }),

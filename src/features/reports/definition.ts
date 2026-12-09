@@ -51,8 +51,11 @@ export type ReportTableDefinition<Row> = {
   columns: (permissions: Permissions) => readonly Column<Row>[];
   load: (range: MonthRange) => Promise<Row[]>;
   rowKey: (row: Row) => string;
-  /** 期間ではなく、現在の状態(NOW)や、すべての期間(ALL)を集計する表 */
-  scope?: "NOW" | "ALL";
+  /**
+   * 期間ではなく、現在の状態(NOW)や、すべての期間(ALL)を集計する表。
+   * AS_OF は、期間の最後の月の末日(今月なら今日)の残高を集計する表
+   */
+  scope?: "NOW" | "ALL" | "AS_OF";
   /** 合計の行。CSV には含めない */
   total?: (rows: Row[]) => Row;
   /** 明細の表で、値を足して合計の行にする列 */
