@@ -22,7 +22,7 @@ export default async function LoginPage() {
     <div className="w-full max-w-sm">
       <h1 className="text-xl font-bold">ログイン</h1>
       <p className="mt-1 mb-5 text-[13px] text-muted-foreground">ログインIDとパスワードを入力してください。</p>
-      <LoginForm demoAccounts={demoAccounts} />
+      <LoginForm demoAccounts={demoAccounts} demoPassword={env.DEMO_LOGIN_PASSWORD} />
     </div>
   );
 }

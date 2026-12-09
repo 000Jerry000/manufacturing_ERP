@@ -34,7 +34,7 @@ npm run demo:start    # http://localhost:3000 で起動する(最初だけ、画
 | 倉庫 | `warehouse@arctech.example` | `Kazaoto-Yuzuriha-8423` | 入荷、在庫、棚卸、出荷。単価と原価は見えない |
 | 人事 | `hr@arctech.example` | `Susuki-Yamabiko-2766` | 社員、勤怠、休暇 |
 
-- ログイン画面の「デモアカウント」で選ぶと、ログイン ID が入ります。パスワードは画面に出しません。
+- ログイン画面の「デモアカウント」で選ぶと、ログイン ID が入ります。このデモ環境ではパスワードは入らないため、上の表からコピーします。開発用の環境と、`DEMO_USER_PASSWORD` を設定した公開のデモでは、パスワードも入ります([デプロイ](docs/deployment.md#7-デモアカウントの用意))。
 - 権限はサーバーで確認します。メニューにない画面の URL を直接開いても、表示も操作もできません。
 - **このパスワードは、ここで公開しているものです。** 使えるのは `npm run demo:reset` で作ったデモ環境だけで、アプリケーションもデータベースも、同じパソコンの中からしか接続できません。デモ環境は `npm run db:copy` でほかへ写せないようにしています。インターネットに公開するときは、[デプロイ](docs/deployment.md)の手順で、別のパスワードを設定してください。
 
@@ -82,7 +82,7 @@ npm run db:seed:demo      # デモデータ(マスタと、6 か月分の取引)
 npm run dev               # http://localhost:3000
 ```
 
-- ログイン ID はデモ環境と同じで、パスワードは全員が `.env` の `DEMO_USER_PASSWORD` になります。
+- ログイン ID はデモ環境と同じで、パスワードは全員が `.env` の `DEMO_USER_PASSWORD` になります。ログイン画面でデモアカウントを選ぶと、パスワードも入ります。
 - 開発用 PostgreSQL は npm パッケージ `embedded-postgres` に同梱のものです。データは `.local/postgres` に保存され、PC の再起動後は `npm run db:start` で再開します。停止は `npm run db:stop` です。
 - 取引の日付は、登録した日を基準に決まります。時間がたって古くなったら、`npm run db:reset` で作り直せます(開発用データベースの内容は、すべて消えます)。
 - `npm run db:seed:demo` をもう一度実行すると、不足しているマスタだけを補います。取引は、取引や勤怠の記録が 1 件もないときだけ登録します。登録を途中で止めたときは、`npm run db:reset` でやり直してください。取引が不要な場合は `npm run db:seed:demo:masters` を使います。

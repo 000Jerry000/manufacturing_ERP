@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CircleAlert, Loader2 } from "lucide-react";
 import { useState } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { FormField, fieldAria } from "@/components/common/form-field";
 import { Button } from "@/components/ui/button";
@@ -28,18 +28,27 @@ function errorMessage(status: number): string {
   return "ログインできませんでした。時間をおいて再度お試しください。";
 }
 
-export function LoginForm({ demoAccounts }: { demoAccounts: { email: string; label: string }[] }) {
+export function LoginForm({
+  demoAccounts,
+  demoPassword,
+}: {
+  demoAccounts: { email: string; label: string }[];
+  /** デモアカウントを選んだときに入れるパスワード。null なら入れず、利用者が入力する */
+  demoPassword: string | null;
+}) {
   const [error, setError] = useState<string | null>(null);
   const {
     control,
     register,
     handleSubmit,
     setFocus,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm({
     resolver: zodResolver(loginSchema),
     defaultValues: { email: "", password: "" },
   });
+  const email = useWatch({ control, name: "email" });
 
   const onSubmit = handleSubmit(async (values) => {
     setError(null);
@@ -70,32 +79,30 @@ export function LoginForm({ demoAccounts }: { demoAccounts: { email: string; lab
       className="space-y-4 rounded-lg border bg-card p-6 shadow-panel"
     >
       {demoAccounts.length > 0 && (
-        <Controller
-          control={control}
-          name="email"
-          render={({ field }) => (
-            <FormField id="demo-account" label="デモアカウント">
-              <Select
-                value={demoAccounts.some((a) => a.email === field.value) ? field.value : ""}
-                onValueChange={(email) => {
-                  field.onChange(email);
-                  setTimeout(() => setFocus("password"), 0);
-                }}
-              >
-                <SelectTrigger id="demo-account" className="w-full">
-                  <SelectValue placeholder="選択するとログインIDに反映されます" />
-                </SelectTrigger>
-                <SelectContent>
-                  {demoAccounts.map((account) => (
-                    <SelectItem key={account.email} value={account.email}>
-                      {account.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </FormField>
-          )}
-        />
+        <FormField id="demo-account" label="デモアカウント">
+          <Select
+            value={demoAccounts.some((a) => a.email === email) ? email : ""}
+            onValueChange={(selected) => {
+              // ログインIDの欄は register で登録しているため、setValue で入れないと画面の欄に表示されない
+              setValue("email", selected, { shouldDirty: true, shouldValidate: true });
+              if (demoPassword) setValue("password", demoPassword, { shouldDirty: true, shouldValidate: true });
+              setTimeout(() => setFocus("password"), 0);
+            }}
+          >
+            <SelectTrigger id="demo-account" className="w-full">
+              <SelectValue
+                placeholder={demoPassword ? "選択するとログインIDとパスワードが入ります" : "選択するとログインIDに反映されます"}
+              />
+            </SelectTrigger>
+            <SelectContent>
+              {demoAccounts.map((account) => (
+                <SelectItem key={account.email} value={account.email}>
+                  {account.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </FormField>
       )}
       <FormField id="email" label="ログインID(メールアドレス)" error={errors.email?.message}>
         <Input
