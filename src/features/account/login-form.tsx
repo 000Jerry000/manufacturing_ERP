@@ -15,6 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import type { DemoLoginAccount } from "./demo-login";
 
 const loginSchema = z.object({
   email: z.string().trim().pipe(z.email("メールアドレスの形式で入力してください")),
@@ -28,14 +29,7 @@ function errorMessage(status: number): string {
   return "ログインできませんでした。時間をおいて再度お試しください。";
 }
 
-export function LoginForm({
-  demoAccounts,
-  demoPassword,
-}: {
-  demoAccounts: { email: string; label: string }[];
-  /** デモアカウントを選んだときに入れるパスワード。null なら入れず、利用者が入力する */
-  demoPassword: string | null;
-}) {
+export function LoginForm({ demoAccounts }: { demoAccounts: DemoLoginAccount[] }) {
   const [error, setError] = useState<string | null>(null);
   const {
     control,
@@ -83,16 +77,16 @@ export function LoginForm({
           <Select
             value={demoAccounts.some((a) => a.email === email) ? email : ""}
             onValueChange={(selected) => {
-              // ログインIDの欄は register で登録しているため、setValue で入れないと画面の欄に表示されない
-              setValue("email", selected, { shouldDirty: true, shouldValidate: true });
-              if (demoPassword) setValue("password", demoPassword, { shouldDirty: true, shouldValidate: true });
+              const account = demoAccounts.find((a) => a.email === selected);
+              if (!account) return;
+              // 欄は register で登録しているため、setValue で入れないと画面の欄に表示されない
+              setValue("email", account.email, { shouldDirty: true, shouldValidate: true });
+              setValue("password", account.password, { shouldDirty: true, shouldValidate: true });
               setTimeout(() => setFocus("password"), 0);
             }}
           >
             <SelectTrigger id="demo-account" className="w-full">
-              <SelectValue
-                placeholder={demoPassword ? "選択するとログインIDとパスワードが入ります" : "選択するとログインIDに反映されます"}
-              />
+              <SelectValue placeholder="選択するとログインIDとパスワードが入ります" />
             </SelectTrigger>
             <SelectContent>
               {demoAccounts.map((account) => (

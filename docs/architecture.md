@@ -594,7 +594,7 @@ Next.js(App Router)の単一アプリケーションと PostgreSQL で構成し�
 
 原本には、作った日付と、初期データ、業務処理、マイグレーションの内容から計算した値を、データベースのコメントとして付けています。どれかが変わると、次の `demo:reset` か `demo:start` が原本から作り直します。
 
-パスワードは `prisma/seed/demo-credentials.ts` にあり、`prisma/seed.ts` に `--demo` を付けたときだけ使います。開発用のデータベースと、インターネットに公開するデモでは、`DEMO_USER_PASSWORD` を使います。
+パスワードは `prisma/seed/demo-credentials.ts` にあり、`prisma/seed.ts` に `--demo` を付けたときと、`npm run db:demo-passwords`(誰でも試せる公開のデモを README の値にそろえる)で使います。開発用のデータベースと、見せる相手だけに限る公開のデモでは、`DEMO_USER_PASSWORD` を使います。ログイン画面でデモアカウントを選ぶと、`DEMO_USER_PASSWORD` があればその値、なければ README の値が入ります(`src/features/account/demo-login.ts`)。
 
 ## 数値の扱い
 

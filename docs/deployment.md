@@ -67,8 +67,8 @@ Vercel のプロジェクトの「Settings → Environment Variables」に設定
 | `DIRECT_URL` | 場合による | Production、Preview | 直接の接続文字列。`DATABASE_URL_UNPOOLED` があれば不要(Marketplace の Neon は自動で設定する) |
 | `BETTER_AUTH_SECRET` | 必須 | Production、Preview | セッションの署名に使う 32 文字以上のランダムな文字列(一般的な `AUTH_SECRET` にあたる)。`openssl rand -base64 32` で作り、環境ごとに別の値にする。変えると全員がログアウトする |
 | `BETTER_AUTH_URL` | 場合による | Production | 公開 URL(一般的な `AUTH_URL` にあたる)。Vercel では省略でき、本番は本番用のドメイン、プレビューはプレビューの URL を使う。独自ドメインで公開するときだけ設定する(例: `https://erp.example.co.jp`) |
-| `SHOW_DEMO_ACCOUNTS` | 任意 | Production | `true` でログイン画面にデモアカウントの選択欄を出す。選ぶとログイン ID が入る。本番では設定しない(`false` と同じ) |
-| `DEMO_USER_PASSWORD` | 任意 | Production | 公開するデモでだけ設定する。`SHOW_DEMO_ACCOUNTS=true` のとき、デモアカウントを選ぶと、この値がパスワードの欄にも入る。ページを開いた人は誰でも、システム管理者を含むどのアカウントでもログインできるようになる。手元の `.env` の `DEMO_USER_PASSWORD`(`npm run db:seed:demo` がデモアカウントに登録するパスワード)と同じ値にする。本番では設定しない |
+| `SHOW_DEMO_ACCOUNTS` | 任意 | Production | `true` でログイン画面にデモアカウントの選択欄を出す。選ぶとログイン ID とパスワード(`DEMO_USER_PASSWORD`、未設定なら README の値)が入る。ページを開いた人は誰でも、システム管理者を含むどのアカウントでもログインできるようになる。本番では設定しない(`false` と同じ) |
+| `DEMO_USER_PASSWORD` | 任意 | Production | README と違う共通のパスワードで作ったデモデータを、誰でも試せるように公開するときだけ設定する。デモアカウントを選ぶと、この値が入る。README のパスワードにそろえた(`npm run db:demo-passwords`)デモと、本番では設定しない |
 | `CRON_SECRET` | 任意 | Production | 期限の警告(`/api/cron/alerts`)を呼び出すための 16 文字以上のランダムな文字列。`openssl rand -base64 32` で作る。Vercel Cron は、この値を `Authorization` ヘッダーに付けて呼ぶ。未設定なら、この URL は 503 を返し、期限の警告は届かない(在庫の警告は入出庫のときに送るため、設定がなくても届く) |
 | `MIGRATE_PREVIEW_DATABASE` | 任意 | Preview | `true` でプレビューのビルドでもマイグレーションを適用する。プレビュー用に別のデータベースがあるときだけ |
 
@@ -224,14 +224,17 @@ VERIFY_EMAIL=admin@example.co.jp VERIFY_PASSWORD='…' npm run verify:deployment
 | `npm run db:seed:demo` | マスタ、デモアカウント、6 か月分の取引を登録する |
 | `npm run db:seed:demo:masters` | マスタとデモアカウントだけを登録する |
 | `npm run db:copy` | 手元のデータベースの中身を、空のデータベースにコピーする |
+| `npm run db:demo-passwords` | デモアカウント(9 人)のパスワードを README の値にそろえ、ログインの停止も解除する。`-- --check` を付けると、確かめるだけで変更しない |
 
 `db:seed:demo` は、手元の PC のデータベース(`localhost`、`127.0.0.1`)にだけ登録できます。ほかの接続先と、Vercel のビルドの中では、何もせずに止まります。登録には 10 万回を超える問い合わせを行うため、手元で作ってから、まとめてコピーします。
 
 ### 公開するデモ環境を作る
 
 1. Neon に、デモ用のデータベースを作ります。本番とは別のプロジェクトにします。リージョンは本番と同じにします。
-2. デモ用の Vercel プロジェクトを作り、このデータベースをつなぎます。`SHOW_DEMO_ACCOUNTS=true` を設定すると、ログイン画面でデモアカウントを選べます(ログイン ID が入ります)。
-3. 手元の `.env` に、**README に載せていない**パスワードを `DEMO_USER_PASSWORD` として設定します。README のパスワードは公開しているため、公開するデモでは使えません。
+2. デモ用の Vercel プロジェクトを作り、このデータベースをつなぎます。公開のしかたを、次のどちらかに決めます。
+   - **URL を知っている人が誰でも試せる**: `SHOW_DEMO_ACCOUNTS=true` を設定します。ログイン画面でデモアカウントを選ぶと、ログイン ID と README のパスワードが入ります。
+   - **見せる相手だけがログインできる**: `SHOW_DEMO_ACCOUNTS` は設定しません。手順 3 のパスワードを、見せる相手にだけ伝えます。
+3. 手元の `.env` に、デモデータに登録するパスワードを `DEMO_USER_PASSWORD` として設定します。見せる相手だけに限る場合は、**README に載せていない**値にします。
 4. 手元でデモデータを作ります。**手元の開発用データベース(`erp_dev`)の内容は、すべて消えます。**
 
    ```bash
@@ -249,10 +252,18 @@ VERIFY_EMAIL=admin@example.co.jp VERIFY_PASSWORD='…' npm run verify:deployment
    - コピー先に利用者や業務のデータが 1 件でもあれば、何も変更せずに止まります。`db:init` を実行したデータベースにもコピーできません。
    - 発表用のデモ環境(`npm run demo:reset` で作る `erp_demo`)は、README のパスワードを使っているため、コピー元にできません。
    - 終わったら、`.env` から `TARGET_DATABASE_URL` を消します。
-6. デプロイして、`npm run verify:deployment` で確かめます。
-7. デモアカウントのログイン ID は README の一覧と同じで、パスワードは全員、手順 3 の値です。どちらかを選びます。
-   - **見せる相手だけがログインできるようにする**(おすすめ): パスワードは Vercel に設定せず、見せる相手にだけ伝えます。
-   - **URL を知っている人が誰でも試せるようにする**: Vercel の Production に `DEMO_USER_PASSWORD` として手順 3 と同じ値を設定し、もう一度デプロイします。デモアカウントを選ぶと、パスワードも入ります。システム管理者のアカウントも使えるため、利用者の追加やパスワードの変更もできます。データが荒らされたら、デモ用のデータベースを空にして、手順 4 から作り直します。
+6. **誰でも試せるようにする場合**は、デモアカウントのパスワードを README の値にそろえます。デモ用のデータベースの直接の接続文字列を入力します(画面には出ません)。
+
+   ```bash
+   read -rsp 'デモ用のデータベースの接続文字列: ' DEMO_DB; echo
+   DATABASE_URL="$DEMO_DB" npm run db:demo-passwords
+   unset DEMO_DB
+   ```
+
+   9 人とも「OK」になれば完了です。見せる相手だけに限る場合は、この手順を飛ばします。
+7. デプロイして、`npm run verify:deployment` で確かめます。デモアカウントのログイン ID は README の一覧と同じです。パスワードは、誰でも試せるデモでは README の値、見せる相手だけに限るデモでは手順 3 の値です。
+
+誰でも試せるデモでは、システム管理者のアカウントも使えるため、利用者の追加やパスワードの変更もできます。デモアカウントでログインできなくなったら、手順 6 をもう一度実行して README の値に戻します(`-- --check` を付けると、確かめるだけで変更しません)。データが荒らされたら、デモ用のデータベースを空にして、手順 4 から作り直します。
 
 デモデータの日付は、作った日が基準です。古くなったら、デモ用のデータベースを空にして(Neon で作り直して)手順 4 から行います。
 
@@ -273,6 +284,7 @@ VERIFY_EMAIL=admin@example.co.jp VERIFY_PASSWORD='…' npm run verify:deployment
 | `/api/health` の `initialized` が `false` | `npm run db:init` を実行していない |
 | ログインすると 403 になる | ログインした URL が、受け付ける接続元にない。独自ドメインの場合は `BETTER_AUTH_URL` にそのドメインを設定して、もう一度デプロイする。Vercel のログに「Invalid origin」が出る |
 | ログインすると 429 になる | 同じログイン ID でパスワードを 10 回間違えると、5 分間ログインを止める。待つか、システム管理者が「利用者」の画面でパスワードを再設定すると解除される |
+| 誰でも試せるデモで、デモアカウントを選んでもログインできない | だれかがパスワードを変えたか、デモデータを `DEMO_USER_PASSWORD` のまま作った。`DATABASE_URL="デモ用の接続文字列" npm run db:demo-passwords` で README の値に戻す。Vercel に `DEMO_USER_PASSWORD` を設定していれば消して、もう一度デプロイする |
 | 最初の表示だけ数秒かかる | Neon は使っていない間、データベースを停止する。最初の接続で起動を待つ(数秒) |
 | どの画面も遅い | Vercel の関数とデータベースのリージョンが違う。`/api/health` の `region` と、Neon のリージョンを確かめる |
 | 大きな一覧の PDF が「時間がかかりすぎた」で止まる | 1 つの PDF は 60 秒で打ち切る。条件で行を絞るか、CSV・Excel で出力する。PDF は 1,000 行まで |

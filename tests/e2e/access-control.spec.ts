@@ -266,7 +266,7 @@ for (const account of DEMO_ACCOUNTS) {
   });
 }
 
-// テストのサーバーは SHOW_DEMO_ACCOUNTS と DEMO_USER_PASSWORD を設定しているため、パスワードも入る
+// テストのサーバーは DEMO_USER_PASSWORD を設定しているため、README の値ではなく、その値が入る
 test("デモアカウントを選ぶと、ログインIDとパスワードが入り、そのアカウントでログインできる", async ({ page }) => {
   const sales = DEMO_ACCOUNTS.find((account) => account.roleCodes[0] === "SALES")!;
   await page.goto("/login");
