@@ -104,13 +104,17 @@ export default async function SaleDetailPage({ params }: PageProps<"/sales/[id]"
             ],
             [
               "出荷",
-              <RelatedLink
-                key="shipment"
-                href={`/shipments/${sale.shipment.id}`}
-                allowed={permissions.has("shipments.view")}
-              >
-                {sale.shipment.number}
-              </RelatedLink>,
+              sale.shipment ? (
+                <RelatedLink
+                  key="shipment"
+                  href={`/shipments/${sale.shipment.id}`}
+                  allowed={permissions.has("shipments.view")}
+                >
+                  {sale.shipment.number}
+                </RelatedLink>
+              ) : (
+                "出荷によらない売上(追加請求)"
+              ),
             ],
             [
               "請求",

@@ -4,6 +4,7 @@ import { type SaleDetail, saleInclude } from "@/features/sales/queries";
 import {
   type AcceptShipmentInput,
   SALE_TYPE_LABELS,
+  type SalesChargeInput,
   type SalesDiscountInput,
   type SalesReturnInput,
 } from "@/features/sales/schema";
@@ -11,7 +12,7 @@ import { loadShipmentForUpdate } from "@/features/shipments/lock";
 import type { ShipmentDetail } from "@/features/shipments/queries";
 import type { Prisma } from "@/generated/prisma/client";
 import { businessToday, formatDecimal, formatYen, fromIsoDate, toIsoDate } from "@/lib/format";
-import { type Decimal, salesAmount, sum, taxRateLabel, toDecimal } from "@/lib/money";
+import { type Decimal, lineAmount, salesAmount, sum, taxRateLabel, toDecimal } from "@/lib/money";
 import { writeAudit } from "@/server/audit";
 import { BusinessError, type ServiceContext, nowOf } from "@/server/context";
 import { db } from "@/server/db";
@@ -210,11 +211,11 @@ export async function cancelAcceptance(
   });
 }
 
-/** 返品と値引の対象にできる売上か */
+/** 返品・値引・増額の対象にできる売上か */
 async function loadAdjustable(tx: Prisma.TransactionClient, context: ServiceContext, id: string, salesDate: string) {
   const sale = await loadSaleForUpdate(tx, id);
   if (sale.type !== "SALE" || sale.reversesId || sale.reversedBy) {
-    throw new BusinessError("取り消していない売上だけ、返品や値引を登録できます。");
+    throw new BusinessError("取り消していない売上だけ、返品・値引・増額を登録できます。");
   }
   const dateError =
     salesDate > businessToday(nowOf(context))
@@ -358,6 +359,59 @@ export async function createSalesDiscount(context: ServiceContext, input: SalesD
           unit: "式",
           unitPrice: input.amount,
           amount: `-${input.amount}`,
+          taxRate: input.taxRate,
+          cost: "0",
+        },
+      ],
+    });
+    return { id: row.id, href: `/sales/${row.id}` };
+  });
+}
+
+/**
+ * 追加請求を計上する。型代・送料・設計費などのほか、売上を選んだ場合は単価の訂正による増額として扱う。
+ * 在庫は動かさず、原価は 0 にする。次の請求に含める
+ */
+export async function createSalesCharge(context: ServiceContext, input: SalesChargeInput) {
+  return db.$transaction(async (tx) => {
+    const found = await tx.salesOrder.findUnique({ where: { id: input.salesOrderId } });
+    if (!found) throw new BusinessError("対象の受注が見つかりません。");
+    await lockRow(tx, "customers", found.customerId);
+    const order = await tx.salesOrder.findUniqueOrThrow({ where: { id: found.id } });
+    if (!["CONFIRMED", "COMPLETED"].includes(order.status)) {
+      throw new BusinessError("確定した受注か、出荷を終えた受注だけ、追加請求を登録できます。");
+    }
+    const original = input.originalId ? await loadAdjustable(tx, context, input.originalId, input.salesDate) : null;
+    if (original && original.salesOrderId !== order.id) {
+      throw new BusinessError("増額する売上が、受注と一致しません。画面を再読み込みしてください。");
+    }
+    const dateError =
+      input.salesDate > businessToday(nowOf(context))
+        ? "今日までの日付を入力してください。"
+        : input.salesDate < toIsoDate(order.orderDate)
+          ? "受注日以降の日付を入力してください。"
+          : null;
+    if (dateError) throw new BusinessError(dateError, { salesDate: dateError });
+    const amount = lineAmount(input.quantity, input.unitPrice);
+    if (amount.lte(0)) {
+      const message = "金額が 1 円以上になるように入力してください";
+      throw new BusinessError(`${message}。`, { unitPrice: message });
+    }
+    const row = await createSale(tx, context, {
+      type: "CHARGE",
+      customerId: order.customerId,
+      salesOrderId: order.id,
+      shipmentId: original?.shipmentId ?? null,
+      originalId: original?.id ?? null,
+      salesDate: input.salesDate,
+      reason: input.reason,
+      lines: [
+        {
+          name: input.name,
+          quantity: input.quantity,
+          unit: input.unit,
+          unitPrice: input.unitPrice,
+          amount: amount.toString(),
           taxRate: input.taxRate,
           cost: "0",
         },

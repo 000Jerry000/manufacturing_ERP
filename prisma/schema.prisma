@@ -2387,6 +2387,8 @@ enum SaleType {
   RETURN
   /// 値引
   DISCOUNT
+  /// 追加請求。型代・送料・設計費や、単価の訂正による増額など、出荷によらない売上
+  CHARGE
 }
 
 /// 売上。登録後は変更も削除もせず、誤りは金額を反対にした行(赤伝)で取り消す
@@ -2396,8 +2398,9 @@ model Sale {
   type         SaleType
   customerId   String   @map("customer_id") @db.Uuid
   salesOrderId String   @map("sales_order_id") @db.Uuid
-  shipmentId   String   @map("shipment_id") @db.Uuid
-  /// 返品・値引の対象になる売上
+  /// 出荷による売上と、その返品・値引で持つ。追加請求では NULL
+  shipmentId   String?  @map("shipment_id") @db.Uuid
+  /// 返品・値引・増額の対象になる売上
   originalId   String?  @map("original_id") @db.Uuid
   /// 取り消す対象。1 つの売上は 1 回だけ取り消せる
   reversesId   String?  @unique @map("reverses_id") @db.Uuid
@@ -2413,7 +2416,7 @@ model Sale {
 
   customer    Customer      @relation(fields: [customerId], references: [id], onDelete: Restrict)
   salesOrder  SalesOrder    @relation(fields: [salesOrderId], references: [id], onDelete: Restrict)
-  shipment    Shipment      @relation(fields: [shipmentId], references: [id], onDelete: Restrict)
+  shipment    Shipment?     @relation(fields: [shipmentId], references: [id], onDelete: Restrict)
   original    Sale?         @relation("SaleAdjustment", fields: [originalId], references: [id], onDelete: Restrict)
   adjustments Sale[]        @relation("SaleAdjustment")
   reverses    Sale?         @relation("SaleReversal", fields: [reversesId], references: [id], onDelete: Restrict)

@@ -401,6 +401,7 @@ export async function closeSalesOrder(context: ServiceContext, target: Target, r
 /** 生産や出荷の手配をした受注は、内容を変えられない */
 async function assertNotStarted(tx: Prisma.TransactionClient, row: SalesOrderDetail) {
   assertNotShipped(row);
+  await assertNoCharges(tx, row);
   const production = await tx.productionOrder.findFirst({
     where: { salesOrderLine: { salesOrderId: row.id }, status: { not: "CANCELLED" } },
   });
@@ -415,6 +416,17 @@ async function assertNotStarted(tx: Prisma.TransactionClient, row: SalesOrderDet
 function assertNotShipped(row: SalesOrderDetail) {
   if (row.lines.some((line) => !line.shippedQuantity.isZero())) {
     throw new BusinessError("既に出荷しているため、この操作は行えません。");
+  }
+}
+
+/** 型代などの追加請求を計上した受注は、取り消したり未確定に戻したりできない */
+async function assertNoCharges(tx: Prisma.TransactionClient, row: SalesOrderDetail) {
+  const charge = await tx.sale.findFirst({
+    where: { salesOrderId: row.id, type: "CHARGE", reversesId: null, reversedBy: null },
+    orderBy: { number: "asc" },
+  });
+  if (charge) {
+    throw new BusinessError(`追加請求「${charge.number}」を計上しているため、この操作は行えません。先に売上の画面で取り消してください。`);
   }
 }
 
@@ -438,6 +450,7 @@ export async function cancelSalesOrder(context: ServiceContext, target: Target, 
   await db.$transaction(async (tx) => {
     const row = await findForTransition(tx, target);
     assertNotShipped(row);
+    await assertNoCharges(tx, row);
     const productions = await tx.productionOrder.findMany({
       where: { salesOrderLine: { salesOrderId: row.id }, status: { not: "CANCELLED" } },
       include: { item: { select: { name: true, unit: true } } },

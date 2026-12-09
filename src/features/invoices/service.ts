@@ -201,7 +201,7 @@ async function issueInvoice(
             saleLineId: line.id,
             saleType: sale.type,
             salesDate: sale.salesDate,
-            shipmentNumber: sale.shipment.number,
+            shipmentNumber: sale.shipment?.number ?? "",
             name: line.name,
             specification: line.specification,
             quantity: line.quantity,

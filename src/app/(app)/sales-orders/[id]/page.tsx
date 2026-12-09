@@ -254,7 +254,7 @@ export default async function SalesOrderDetailPage({ params }: PageProps<"/sales
             { label: "売上番号", value: (row) => <PrimaryLink href={`/sales/${row.id}`}>{row.number}</PrimaryLink> },
             { label: "種類", value: (row) => saleTypeLabel(row) },
             { label: "計上日", value: (row) => formatDate(row.salesDate) },
-            { label: "出荷番号", value: (row) => row.shipment.number },
+            { label: "出荷番号", value: (row) => row.shipment?.number ?? "–" },
             { label: "金額(税抜)", align: "right", value: (row) => formatYen(row.amount) },
             {
               label: "請求",

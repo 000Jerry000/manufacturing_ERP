@@ -10,8 +10,8 @@ import * as invoices from "@/features/invoices/service";
 import { allocatePaymentSchema, paymentSchema } from "@/features/payments/schema";
 import * as payments from "@/features/payments/service";
 import { getCreditStatus } from "@/features/sales-orders/credit";
-import { closeSalesOrder } from "@/features/sales-orders/service";
-import { SCRAP, salesDiscountSchema, salesReturnSchema } from "@/features/sales/schema";
+import { cancelSalesOrder, closeSalesOrder, reopenSalesOrder } from "@/features/sales-orders/service";
+import { SCRAP, salesChargeSchema, salesDiscountSchema, salesReturnSchema } from "@/features/sales/schema";
 import * as salesService from "@/features/sales/service";
 import * as shipments from "@/features/shipments/service";
 import { toIsoDate } from "@/lib/format";
@@ -218,6 +218,76 @@ describe("検収・返品・値引", () => {
     await expect(salesService.cancelAdjustment(accounting, sale.id, "誤り")).rejects.toThrow(
       "出荷または検収を取り消すと",
     );
+  });
+
+  it("追加請求と増額は、出荷によらずに売上にして請求に入れ、受注や出荷の取消を止める", async () => {
+    const customer = await newCustomer();
+    const orderDate = addCalendarDays(inPeriod, -10);
+    const order = await confirmSalesOrder(customer.id, [{ product: FIRST, quantity: "2", unitPrice: "1000" }], orderDate);
+    const charge = (input: Record<string, string> = {}) =>
+      salesService.createSalesCharge(
+        accounting,
+        salesChargeSchema.parse({
+          salesOrderId: order.orderId,
+          originalId: "",
+          salesDate: inPeriod,
+          name: "金型代",
+          quantity: "1",
+          unit: "式",
+          unitPrice: "50000",
+          taxRate: "10",
+          reason: "専用の金型を製作",
+          ...input,
+        }),
+      );
+
+    await expect(charge({ salesDate: addCalendarDays(orderDate, -1) })).rejects.toThrow("受注日以降の日付");
+    await expect(charge({ salesDate: addCalendarDays(today, 1) })).rejects.toThrow("今日までの日付");
+    await expect(charge({ quantity: "0.001", unitPrice: "0.01" })).rejects.toThrow("1 円以上");
+    // 型代は出荷の前でも売上にでき、原価は持たない
+    const mold = await db.sale.findUniqueOrThrow({ where: { id: (await charge()).id } });
+    expect(mold).toMatchObject({ type: "CHARGE", shipmentId: null, salesOrderId: order.orderId });
+    expect([mold.amount, mold.cost].map(String)).toEqual(["50000", "0"]);
+    for (const run of [
+      async () => cancelSalesOrder(sales, await versionOf("salesOrder", order.orderId), "誤り"),
+      async () => reopenSalesOrder(sales, await versionOf("salesOrder", order.orderId)),
+    ]) {
+      await expect(run()).rejects.toThrow(`追加請求「${mold.number}」を計上しているため`);
+    }
+
+    // 出荷した売上の単価を訂正する増額。ほかの受注の売上には付けられない
+    const shipment = await ship(order, ["2"], inPeriod);
+    const [sale] = await salesOf(shipment.id);
+    const other = await postedSale(customer.id, "100");
+    await expect(charge({ originalId: other.sale.id })).rejects.toThrow("受注と一致しません");
+    await expect(charge({ originalId: sale!.id, salesDate: addCalendarDays(inPeriod, -1) })).rejects.toThrow(
+      "売上の計上日以降の日付",
+    );
+    const increase = await charge({ originalId: sale!.id, name: "単価訂正", quantity: "2", unitPrice: "150" });
+    expect(await db.sale.findUniqueOrThrow({ where: { id: increase.id } })).toMatchObject({
+      type: "CHARGE",
+      shipmentId: shipment.id,
+      originalId: sale!.id,
+    });
+    await expect(shipments.cancelShipment(warehouse, await versionOf("shipment", shipment.id), "誤り")).rejects.toThrow(
+      "先にそちらを取り消してください",
+    );
+
+    // 締めの請求には、型代、売上、増額、ほかの売上がすべて入る
+    const invoice = await invoiceOf(await bill(customer.id, closing));
+    expect([invoice.subtotal, invoice.taxAmount, invoice.totalAmount].map(String)).toEqual(["52400", "5240", "57640"]);
+    await expectReceivable(customer.id, "57640");
+    await expect(salesService.cancelAdjustment(accounting, mold.id, "誤り")).rejects.toThrow("請求「");
+
+    // 請求を取り消せば、追加請求を取り消して、出荷と受注も取り消せる
+    await invoices.cancelInvoice(accounting, await versionOf("invoice", invoice.id), "金額の誤り");
+    await salesService.cancelAdjustment(accounting, increase.id, "単価の誤り");
+    await salesService.cancelAdjustment(accounting, mold.id, "型代は別の受注で請求");
+    await expect(salesService.cancelAdjustment(accounting, mold.id, "もう一度")).rejects.toThrow("既に取り消しています");
+    await shipments.cancelShipment(warehouse, await versionOf("shipment", shipment.id), "誤り");
+    await cancelSalesOrder(sales, await versionOf("salesOrder", order.orderId), "誤り");
+    expect((await getUnbilledSales(customer.id))!.sales.map((row) => row.id)).toEqual([other.sale.id]);
+    await expectReceivable(customer.id, "0");
   });
 
   it("受注の値引率を、出荷ごとの売上、返品、請求の明細まで引き継ぐ", async () => {
