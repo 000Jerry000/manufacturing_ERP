@@ -1,5 +1,6 @@
 import "server-only";
 import { assertSelectableCategory } from "@/features/categories/service";
+import { assertUnitChangeable } from "@/features/items/unit";
 import { PRODUCT_COLUMNS } from "@/features/products/columns";
 import { productInclude } from "@/features/products/queries";
 import type { CreateProductInput, ProductInput } from "@/features/products/schema";
@@ -67,6 +68,7 @@ export async function updateProduct(
       await tx.productCategory.findUnique({ where: { id: input.categoryId } }),
       before.categoryId,
     );
+    await assertUnitChangeable(tx, id, { before: before.item.unit, after: input.unit });
     const data = splitInput(input);
     await tx.item.update({ where: { id }, data: { ...data.item, version: { increment: 1 } } });
     const after = await tx.product.update({

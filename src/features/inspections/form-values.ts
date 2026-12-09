@@ -48,6 +48,8 @@ export const inspectionFormValues = (row: InspectionDetail): InspectionFormValue
     quantity: line.quantity.toString(),
     notes: line.notes,
   })),
+  rejectScope: row.rejectsLot ? "LOT" : "DEFECTS",
+  disposition: row.disposition ?? "",
 });
 
 /** 入力画面で、検査基準の内容を示すための情報 */

@@ -11,7 +11,7 @@ import { defectRateText, passedQuantity } from "@/features/inspections/columns";
 import { InspectionActions } from "@/features/inspections/inspection-actions";
 import { InspectionResultBadge, InspectionStatusBadge } from "@/features/inspections/inspection-status";
 import { getInspection } from "@/features/inspections/queries";
-import { INSPECTION_TYPE_LABELS } from "@/features/inspections/schema";
+import { INSPECTION_TYPE_LABELS, REJECT_DISPOSITION_LABELS } from "@/features/inspections/schema";
 import { formatDate, formatDateTime, formatDecimal } from "@/lib/format";
 import { findByRouteId } from "@/lib/route-params";
 import { requirePermission } from "@/server/auth/session";
@@ -97,6 +97,32 @@ export default async function InspectionDetailPage({ params }: PageProps<"/inspe
                 {formatDecimal(inspection.allowedDefectRate)}%)
               </span>,
             ],
+            ...(type === "RECEIVING" && inspection.disposition
+              ? ([
+                  [
+                    "在庫から除く数",
+                    `${quantity(inspection.rejectedQuantity)}${inspection.rejectsLot ? "(ロット全体を不合格)" : ""}`,
+                  ],
+                  [
+                    "不合格品の扱い",
+                    <span key="disposition">
+                      {REJECT_DISPOSITION_LABELS[inspection.disposition]}
+                      {inspection.purchaseReturn && (
+                        <>
+                          {"("}
+                          <RelatedLink
+                            href={`/goods-receipts/returns/${inspection.purchaseReturn.id}`}
+                            allowed={permissions.has("goodsReceipts.view")}
+                          >
+                            返品 {inspection.purchaseReturn.number}
+                          </RelatedLink>
+                          {inspection.purchaseReturn.cancelledAt ? " 取消済)" : ")"}
+                        </>
+                      )}
+                    </span>,
+                  ],
+                ] as const)
+              : []),
             [
               "検査基準",
               inspection.standard ? (

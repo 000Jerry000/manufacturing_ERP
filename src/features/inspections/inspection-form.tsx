@@ -26,6 +26,8 @@ import type { StandardNotice } from "@/features/inspections/form-values";
 import {
   type InspectionFormValues,
   JUDGEMENT_LABELS,
+  REJECT_DISPOSITION_LABELS,
+  REJECT_SCOPE_LABELS,
   inspectionSchema,
   judgeMeasurement,
 } from "@/features/inspections/schema";
@@ -325,6 +327,24 @@ export function InspectionForm({
           </Button>
         </div>
       </section>
+      {type === "RECEIVING" && (
+        <FormSection title="不合格品の扱い" columns={2}>
+          <SelectField
+            control={control}
+            name="rejectScope"
+            label="在庫から除く範囲"
+            hint={`抜き取りで不合格になったときは、ロット全体(${formatDecimal(available)}${unit})を不合格にできます。全数を選別した場合は、検査数を選別した数にして、不合格数だけを除きます`}
+            options={optionsOf(REJECT_SCOPE_LABELS)}
+          />
+          <SelectField
+            control={control}
+            name="disposition"
+            label="除いた品物の扱い"
+            hint="不合格がある場合に選びます。承認すると、返品なら仕入先への返品を記録し(代替品は発注残に戻します)、廃棄なら在庫の調整として記録します"
+            options={optionsOf(REJECT_DISPOSITION_LABELS)}
+          />
+        </FormSection>
+      )}
       <FormSection title="備考">
         <TextareaField
           control={control}

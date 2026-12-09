@@ -27,6 +27,27 @@ async function toData(tx: Prisma.TransactionClient, { type, ...fields }: Process
   return { ...fields, isOutsourced, supplierId: isOutsourced ? fields.supplierId : null };
 }
 
+/**
+ * 社内と外注を切り替えると、工程順序の時間や外注単価が合わなくなり、計画中の工程も負荷から外れる。
+ * 使用中の工程順序と、終わっていない製造指示で使っていないときだけ切り替えられる。
+ */
+async function assertTypeChangeable(tx: Prisma.TransactionClient, id: string) {
+  const routing = await tx.routingStep.findFirst({
+    where: { processId: id, routing: { isCurrent: true } },
+    select: { routing: { select: { product: { select: { item: { select: { code: true, name: true } } } } } } },
+  });
+  const operation = await tx.productionOrderOperation.findFirst({
+    where: { processId: id, productionOrder: { status: { in: ["PLANNED", "RELEASED", "IN_PROGRESS", "INSPECTION"] } } },
+    select: { productionOrder: { select: { number: true } } },
+  });
+  if (!routing && !operation) return;
+  const usage = routing
+    ? `製品「${routing.routing.product.item.code} ${routing.routing.product.item.name}」の工程順序`
+    : `製造指示「${operation!.productionOrder.number}」`;
+  const message = `${usage}などで使っているため、社内と外注を切り替えられません。新しい工程を登録し、製品の工程順序を変更してください。`;
+  throw new BusinessError(message, { type: message });
+}
+
 export async function createProcess(
   context: ServiceContext,
   { code: inputCode, laborRate, overheadRate, ...input }: CreateProcessInput,
@@ -80,6 +101,7 @@ export async function updateProcess(
   await db.$transaction(async (tx) => {
     await lockRow(tx, "processes", id, version);
     const before = await tx.process.findUniqueOrThrow({ where: { id }, include: processInclude() });
+    if (before.isOutsourced !== (input.type === "OUTSOURCED")) await assertTypeChangeable(tx, id);
     const after = await tx.process.update({
       where: { id },
       data: { ...(await toData(tx, input)), version: { increment: 1 } },

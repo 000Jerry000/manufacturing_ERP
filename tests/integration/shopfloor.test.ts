@@ -9,6 +9,8 @@ import { listBomLines, listRoutingSteps } from "@/features/products/queries";
 import { updateRouting } from "@/features/products/routing-service";
 import { bomSchema, routingSchema } from "@/features/products/schema";
 import * as purchasing from "@/features/purchase-orders/service";
+import { returnableInclude, returnableQuantityOf } from "@/features/purchase-returns/queries";
+import * as purchaseReturns from "@/features/purchase-returns/service";
 import { finishWorkSchema, workLogSchema } from "@/features/work-logs/schema";
 import * as work from "@/features/work-logs/service";
 import { totalCost } from "@/features/production/cost";
@@ -360,13 +362,92 @@ describe("品質検査", () => {
     const target = { type: "RECEIVING", targetId: line.id, warehouseId: materialWarehouse.id } as const;
     await expect(createInspection({ ...target, quantity: "21" })).rejects.toThrow("超えています");
 
-    const inspection = await createInspection({ ...target, quantity: "20", defect: "4" });
+    await expect(createInspection({ ...target, quantity: "20", defect: "4" })).rejects.toThrow("不合格品の扱い");
+    const inspection = await createInspection({ ...target, quantity: "20", defect: "4", disposition: "SCRAP" });
+    // 入荷の 1 明細に、受入検査は 1 つまで
+    await expect(createInspection({ ...target, quantity: "5" })).rejects.toThrow(inspection.number);
     await approveInspection(inspection.id);
     expect((await positionOf(material.id)).onHand.sub(before.onHand).toString()).toBe("-4");
     await expect(cancelGoodsReceipt(warehouse, await receiptTarget(receipt.id), "誤り")).rejects.toThrow(
       inspection.number,
     );
     await inspections.cancelInspection(management, await inspectionTarget(inspection.id), "再検査で合格");
+    expect((await positionOf(material.id)).onHand.toString()).toBe(before.onHand.toString());
+    await cancelGoodsReceipt(warehouse, await receiptTarget(receipt.id), "試験の終了");
+  });
+
+  it("受入検査の不合格品を返品すると、返品と発注残に反映し、検査の取消で元に戻す", async () => {
+    const material = await itemByCode("M00015");
+    const created = await orderMaterial(material.id, "20");
+    await approve(created.id);
+    const receipt = await receive(created.id, "20");
+    const line = await db.goodsReceiptLine.findFirstOrThrow({ where: { goodsReceiptId: receipt.id } });
+    const before = await positionOf(material.id);
+    const target = { type: "RECEIVING", targetId: line.id, warehouseId: materialWarehouse.id } as const;
+
+    const inspection = await createInspection({ ...target, quantity: "20", defect: "3", disposition: "RETURN_REPLACE" });
+    await approveInspection(inspection.id);
+    const returned = await db.purchaseReturn.findUniqueOrThrow({
+      where: { inspectionId: inspection.id },
+      include: { lines: true },
+    });
+    expect(returned.isReplacement).toBe(true);
+    expect(returned.lines[0]!.quantity.toString()).toBe("3");
+    expect(returned.amount.toString()).toBe(line.unitPrice.mul(3).floor().toString());
+    expect((await positionOf(material.id)).onHand.sub(before.onHand).toString()).toBe("-3");
+    const movement = await db.stockMovement.findFirstOrThrow({
+      where: { purchaseReturnLine: { purchaseReturnId: returned.id } },
+    });
+    expect(movement.type).toBe("PURCHASE_RETURN");
+    // 代替品を待つため、発注残に戻る
+    const reopened = await db.purchaseOrder.findUniqueOrThrow({ where: { id: created.id }, include: { lines: true } });
+    expect(reopened.status).toBe("ORDERED");
+    expect(reopened.lines[0]!.receivedQuantity.toString()).toBe("17");
+    // 検査から作った返品は、返品の画面からは取り消せない
+    await expect(
+      purchaseReturns.cancelPurchaseReturn(warehouse, { id: returned.id, version: returned.version }, "誤り"),
+    ).rejects.toThrow(inspection.number);
+    // 返品した分は、もう一度返品できない
+    const receiptLine = await db.goodsReceiptLine.findUniqueOrThrow({ where: { id: line.id }, include: returnableInclude });
+    expect(returnableQuantityOf(receiptLine).toString()).toBe("17");
+
+    await inspections.cancelInspection(management, await inspectionTarget(inspection.id), "再検査で合格");
+    expect((await positionOf(material.id)).onHand.toString()).toBe(before.onHand.toString());
+    expect((await db.purchaseReturn.findUniqueOrThrow({ where: { id: returned.id } })).cancelledAt).not.toBeNull();
+    const restored = await db.purchaseOrder.findUniqueOrThrow({ where: { id: created.id }, include: { lines: true } });
+    expect(restored.status).toBe("COMPLETED");
+    expect(restored.lines[0]!.receivedQuantity.toString()).toBe("20");
+    await cancelGoodsReceipt(warehouse, await receiptTarget(receipt.id), "試験の終了");
+  });
+
+  it("抜き取りで不合格のロットは全数を除き、合格した検査ではロットを不合格にできない", async () => {
+    const material = await itemByCode("M00015");
+    const created = await orderMaterial(material.id, "20");
+    await approve(created.id);
+    const receipt = await receive(created.id, "20");
+    const line = await db.goodsReceiptLine.findFirstOrThrow({ where: { goodsReceiptId: receipt.id } });
+    const before = await positionOf(material.id);
+    const target = { type: "RECEIVING", targetId: line.id, warehouseId: materialWarehouse.id } as const;
+    await expect(createInspection({ ...target, quantity: "5", rejectScope: "LOT", disposition: "SCRAP" })).rejects.toThrow(
+      "検査が不合格のとき",
+    );
+    const inspection = await createInspection({
+      ...target,
+      quantity: "5",
+      defect: "2",
+      rejectScope: "LOT",
+      disposition: "RETURN_REFUND",
+    });
+    expect((await db.inspection.findUniqueOrThrow({ where: { id: inspection.id } })).rejectedQuantity.toString()).toBe(
+      "20",
+    );
+    await approveInspection(inspection.id);
+    expect((await positionOf(material.id)).onHand.sub(before.onHand).toString()).toBe("-20");
+    const returned = await db.purchaseReturn.findUniqueOrThrow({ where: { inspectionId: inspection.id } });
+    expect(returned.isReplacement).toBe(false);
+    // 代金を引いてもらう返品では、発注は完了のまま
+    expect((await db.purchaseOrder.findUniqueOrThrow({ where: { id: created.id } })).status).toBe("COMPLETED");
+    await inspections.cancelInspection(management, await inspectionTarget(inspection.id), "試験の終了");
     expect((await positionOf(material.id)).onHand.toString()).toBe(before.onHand.toString());
     await cancelGoodsReceipt(warehouse, await receiptTarget(receipt.id), "試験の終了");
   });

@@ -1599,6 +1599,8 @@ model PurchaseReturn {
   reason         String    @db.VarChar(200)
   /// true = 代替品を受け取る(発注残に戻す)、false = 返金などで処理し、もう届かない
   isReplacement  Boolean   @map("is_replacement")
+  /// 受入検査の不合格から作った返品。検査の承認と同時に作り、単独では取り消せない
+  inspectionId   String?   @unique @map("inspection_id") @db.Uuid
   /// 返品した分の金額(税抜、正の数)
   amount         Decimal   @db.Decimal(14, 0)
   notes          String    @default("") @db.VarChar(1000)
@@ -1615,6 +1617,7 @@ model PurchaseReturn {
   warehouse    Warehouse            @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
   createdBy    User?                @relation("PurchaseReturnCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   cancelledBy  User?                @relation("PurchaseReturnCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict)
+  inspection   Inspection?          @relation(fields: [inspectionId], references: [id], onDelete: Restrict)
   lines        PurchaseReturnLine[]
 
   @@index([goodsReceiptId])
@@ -1971,6 +1974,16 @@ enum SamplingMethod {
   SAMPLE
 }
 
+/// 受入検査で不合格にした品物の扱い
+enum RejectDisposition {
+  /// 仕入先へ返品し、代替品を受け取る(発注残に戻す)
+  RETURN_REPLACE
+  /// 仕入先へ返品し、代金を引いてもらう
+  RETURN_REFUND
+  /// 社内で廃棄する
+  SCRAP
+}
+
 enum InspectionStatus {
   DRAFT
   PENDING
@@ -1979,39 +1992,45 @@ enum InspectionStatus {
 }
 
 model Inspection {
-  id                 String           @id @default(uuid(7)) @db.Uuid
-  number             String           @unique @db.VarChar(20)
+  id                 String             @id @default(uuid(7)) @db.Uuid
+  number             String             @unique @db.VarChar(20)
   type               InspectionType
-  status             InspectionStatus @default(DRAFT)
-  itemId             String           @map("item_id") @db.Uuid
+  status             InspectionStatus   @default(DRAFT)
+  itemId             String             @map("item_id") @db.Uuid
   /// 受入検査の対象
-  goodsReceiptLineId String?          @map("goods_receipt_line_id") @db.Uuid
+  goodsReceiptLineId String?            @map("goods_receipt_line_id") @db.Uuid
   /// 工程内検査と最終検査の対象
-  productionOrderId  String?          @map("production_order_id") @db.Uuid
-  operationId        String?          @map("operation_id") @db.Uuid
+  productionOrderId  String?            @map("production_order_id") @db.Uuid
+  operationId        String?            @map("operation_id") @db.Uuid
   /// 最終検査では完成品の入庫先、受入検査では材料のある倉庫
-  warehouseId        String?          @map("warehouse_id") @db.Uuid
-  inspectionDate     DateTime         @map("inspection_date") @db.Date
-  inspectorId        String           @map("inspector_id") @db.Uuid
+  warehouseId        String?            @map("warehouse_id") @db.Uuid
+  inspectionDate     DateTime           @map("inspection_date") @db.Date
+  inspectorId        String             @map("inspector_id") @db.Uuid
   /// 検査に使った検査基準の版。基準を決めていない品目では NULL
-  standardId         String?          @map("standard_id") @db.Uuid
+  standardId         String?            @map("standard_id") @db.Uuid
   /// 検査した数。合格数は、ここから不合格数を引いて求める
-  quantity           Decimal          @db.Decimal(14, 3)
-  defectQuantity     Decimal          @default(0) @map("defect_quantity") @db.Decimal(14, 3)
+  quantity           Decimal            @db.Decimal(14, 3)
+  defectQuantity     Decimal            @default(0) @map("defect_quantity") @db.Decimal(14, 3)
   /// 合格と判定できる不良率の上限(%)
-  allowedDefectRate  Decimal          @default(0) @map("allowed_defect_rate") @db.Decimal(5, 2)
+  allowedDefectRate  Decimal            @default(0) @map("allowed_defect_rate") @db.Decimal(5, 2)
   /// ロット全体の判定
   result             InspectionResult
-  notes              String           @default("") @db.VarChar(1000)
-  requestedById      String?          @map("requested_by_id") @db.Uuid
-  approvedById       String?          @map("approved_by_id") @db.Uuid
-  approvedAt         DateTime?        @map("approved_at") @db.Timestamptz(3)
-  rejectionReason    String           @default("") @map("rejection_reason") @db.VarChar(500)
-  cancelReason       String           @default("") @map("cancel_reason") @db.VarChar(500)
-  createdById        String?          @map("created_by_id") @db.Uuid
-  version            Int              @default(1)
-  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// 受入検査で、抜き取りの結果からロット全体を不合格にするか。false なら不合格数だけを除く(選別した場合)
+  rejectsLot         Boolean            @default(false) @map("rejects_lot")
+  /// 受入検査で在庫から除く数。承認したときの数で確定する
+  rejectedQuantity   Decimal            @default(0) @map("rejected_quantity") @db.Decimal(14, 3)
+  /// 受入検査で不合格にした品物の扱い。除く数がないときは NULL
+  disposition        RejectDisposition?
+  notes              String             @default("") @db.VarChar(1000)
+  requestedById      String?            @map("requested_by_id") @db.Uuid
+  approvedById       String?            @map("approved_by_id") @db.Uuid
+  approvedAt         DateTime?          @map("approved_at") @db.Timestamptz(3)
+  rejectionReason    String             @default("") @map("rejection_reason") @db.VarChar(500)
+  cancelReason       String             @default("") @map("cancel_reason") @db.VarChar(500)
+  createdById        String?            @map("created_by_id") @db.Uuid
+  version            Int                @default(1)
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   item             Item                      @relation(fields: [itemId], references: [id], onDelete: Restrict)
   goodsReceiptLine GoodsReceiptLine?         @relation(fields: [goodsReceiptLineId], references: [id], onDelete: Restrict)
@@ -2023,6 +2042,7 @@ model Inspection {
   approvedBy       User?                     @relation("InspectionApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
   createdBy        User?                     @relation("InspectionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   standard         InspectionStandard?       @relation(fields: [standardId], references: [id], onDelete: Restrict)
+  purchaseReturn   PurchaseReturn?
   measurements     InspectionMeasurement[]
   defects          InspectionDefect[]
   stockMovements   StockMovement[]

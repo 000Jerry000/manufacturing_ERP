@@ -152,6 +152,8 @@ export class Quality {
         defects: defect
           ? [{ defectCategoryId: day.world.defectId(defect.code), quantity: defect.quantity, notes: defect.notes }]
           : [],
+        // 受入検査で不合格にした材料は、仕入先へ返品して代替品を受け取る
+        disposition: input.type === "RECEIVING" && defect ? "RETURN_REPLACE" : "",
       }),
     );
     await inspections.requestInspectionApproval(day.as("worker"), { id, version: 1 });

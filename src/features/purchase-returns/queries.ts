@@ -12,6 +12,7 @@ export const purchaseReturnInclude = {
   warehouse: { select: { id: true, name: true } },
   createdBy: { select: { name: true } },
   cancelledBy: { select: { name: true } },
+  inspection: { select: { id: true, number: true } },
   goodsReceipt: {
     select: { id: true, number: true, purchaseOrder: { select: { id: true, number: true } } },
   },
@@ -85,7 +86,10 @@ export async function getPurchaseReturn(id: string) {
 /** 入荷の明細ごとに、返品できる数を求めるための関連 */
 export const returnableInclude = {
   returnLines: { where: { purchaseReturn: { cancelledAt: null } }, select: { quantity: true } },
-  inspections: { where: { status: { not: "CANCELLED" } }, select: { defectQuantity: true } },
+  inspections: {
+    where: { status: { not: "CANCELLED" } },
+    select: { status: true, rejectedQuantity: true, disposition: true },
+  },
 } satisfies Prisma.GoodsReceiptLineInclude;
 
 type Quantity = { toString(): string };
@@ -93,12 +97,16 @@ type Quantity = { toString(): string };
 export const returnedQuantityOf = (line: { returnLines: { quantity: Quantity }[] }): Decimal =>
   sum(line.returnLines.map((row) => row.quantity));
 
-/** 返品できる数。受入検査で不合格にした分は、在庫から除くため(承認前でも)含めない */
+/** 受入検査で不合格にし、まだ返品の記録になっていない数。承認前の検査や、廃棄にした分 */
+const heldByInspection = (row: { status: string; rejectedQuantity: Quantity; disposition: string | null }) =>
+  row.status === "APPROVED" && row.disposition?.startsWith("RETURN") ? 0 : row.rejectedQuantity;
+
+/** 返品できる数。受入検査で不合格にした分は、検査の承認で在庫から除くため(承認前でも)含めない */
 export const returnableQuantityOf = (line: {
   acceptedQuantity: Quantity;
   returnLines: { quantity: Quantity }[];
-  inspections: { defectQuantity: Quantity }[];
+  inspections: { status: string; rejectedQuantity: Quantity; disposition: string | null }[];
 }): Decimal =>
   toDecimal(line.acceptedQuantity)
     .sub(returnedQuantityOf(line))
-    .sub(sum(line.inspections.map((row) => row.defectQuantity)));
+    .sub(sum(line.inspections.map(heldByInspection)));

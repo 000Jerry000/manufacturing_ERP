@@ -78,9 +78,20 @@ type InspectionOptions = {
   quantity: string;
   defect?: string;
   warehouseId?: string;
+  /** 受入検査で、不合格品の扱い */
+  disposition?: "RETURN_REPLACE" | "RETURN_REFUND" | "SCRAP";
+  rejectScope?: "DEFECTS" | "LOT";
 };
 
-export async function createInspection({ type, targetId, quantity, defect, warehouseId = "" }: InspectionOptions) {
+export async function createInspection({
+  type,
+  targetId,
+  quantity,
+  defect,
+  warehouseId = "",
+  disposition,
+  rejectScope = "DEFECTS",
+}: InspectionOptions) {
   return inspections.createInspection(
     worker,
     inspectionSchema.parse({
@@ -96,6 +107,8 @@ export async function createInspection({ type, targetId, quantity, defect, wareh
         { standardItemId: "", name: "外径", lowerLimit: "19.98", upperLimit: "20.02", unit: "mm", measuredValue: "20.01", judgement: "PASS", notes: "" },
       ],
       defects: defect ? [{ defectCategoryId: await defectId("APPEARANCE"), quantity: defect, notes: "打痕" }] : [],
+      disposition: disposition ?? "",
+      rejectScope,
     }),
   );
 }

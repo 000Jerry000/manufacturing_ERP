@@ -34,6 +34,7 @@ export const inspectionInclude = {
   measurements: { orderBy: { lineNumber: "asc" } },
   defects: { orderBy: { lineNumber: "asc" }, include: { defectCategory: { select: { name: true } } } },
   standard: { include: { items: { orderBy: { lineNumber: "asc" } } } },
+  purchaseReturn: { select: { id: true, number: true, cancelledAt: true } },
 } satisfies Prisma.InspectionInclude;
 
 export type InspectionDetail = Prisma.InspectionGetPayload<{ include: typeof inspectionInclude }>;

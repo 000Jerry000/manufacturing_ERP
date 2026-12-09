@@ -146,6 +146,10 @@ it("足りない分の購買を、2 人が同時に依頼しても、1 回だけ
   expect(await listRequestsOf(id)).toHaveLength(1);
   await send(planner, production.cancelProductionOrderAction, { ...target, reason: "試験の後始末" });
   await refused(planner, requests.requestShortagesAction, await targetOf("productionOrder", id), "完成か取消のあとは");
+  // 製造指示を取り消すと、そのために出した、まだ発注していない購買依頼も取り消す
+  const [request] = await listRequestsOf(id);
+  expect(request).toMatchObject({ status: "CANCELLED" });
+  expect(request!.closeReason).toContain("試験の後始末");
   await expectConsistent();
 });
 
@@ -155,6 +159,8 @@ it("確定していない受注、ほかの製品、工程のない製品、端�
   const other = await newProduct("工程を決めていない製品");
   await refused(planner, production.createProductionOrderAction, planInput(other, lineId, "5"), "受注と異なる製品");
   await refused(planner, production.createProductionOrderAction, planInput(other, "", "5"), "工程が登録されていません");
+  // 不良を見込んで多めに作れるのは、残りの 1 割まで。それより多い分は在庫用の計画にする
+  await refused(planner, production.createProductionOrderAction, planInput(shop.shaft, lineId, "7"), "6 までにしてください", "quantity");
   for (const quantity of ["0", "-1", "1.5"]) {
     await refused(planner, production.createProductionOrderAction, planInput(shop.shaft, lineId, quantity), "入力してください", "quantity");
   }
