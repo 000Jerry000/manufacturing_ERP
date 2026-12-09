@@ -13,7 +13,7 @@ const schema = z.object({
     .enum(["true", "false", ""])
     .optional()
     .transform((value) => value === "true"),
-  // デモアカウントのパスワード。SHOW_DEMO_ACCOUNTS が true のときだけ、ログイン画面で選んだときに入れる
+  // デモアカウント共通のパスワード。SHOW_DEMO_ACCOUNTS が true なら、ログイン画面で選んだときに入れる(未設定なら README の値)
   DEMO_USER_PASSWORD: optional,
   // 期限の警告(/api/cron/alerts)を呼び出すための合言葉。未設定なら、その URL を使えない
   CRON_SECRET: z.union([z.literal(""), z.string().min(16, "CRON_SECRET は 16 文字以上で設定してください")]).optional(),
@@ -39,8 +39,8 @@ function loadEnvironment() {
     DATABASE_URL,
     BETTER_AUTH_SECRET,
     SHOW_DEMO_ACCOUNTS,
-    /** ログイン画面に入れるデモアカウントのパスワード。デモアカウントを出さないとき、または未設定なら null */
-    DEMO_LOGIN_PASSWORD: (SHOW_DEMO_ACCOUNTS && DEMO_USER_PASSWORD) || null,
+    /** デモアカウント共通のパスワード。未設定なら null(ログイン画面では README の値を入れる) */
+    DEMO_USER_PASSWORD: DEMO_USER_PASSWORD || null,
     /** 未設定なら null */
     CRON_SECRET: CRON_SECRET || null,
     /** ログインに使う公開 URL */

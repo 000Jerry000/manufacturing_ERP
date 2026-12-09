@@ -1,9 +1,10 @@
 import type { DEMO_ACCOUNTS } from "@/lib/demo-accounts";
 
 /**
- * 発表用のデモ環境(npm run demo:reset)のパスワード。
- * README に載せているため、このパソコンの中だけで動くデモ環境のほかでは使わない。
- * 開発用のデータベースとインターネットに公開するデモでは、DEMO_USER_PASSWORD を使う。
+ * README に載せているデモアカウントのパスワード。
+ * 発表用のデモ環境(npm run demo:reset)と、誰でも試せる公開のデモ(npm run db:demo-passwords でそろえる)で使う。
+ * ログイン画面でデモアカウントを選ぶと、DEMO_USER_PASSWORD がなければ、この値が入る。
+ * 開発用のデータベースと、見せる相手だけに限る公開のデモでは、DEMO_USER_PASSWORD を使う。
  */
 export const DEMO_PASSWORDS: Record<(typeof DEMO_ACCOUNTS)[number]["email"], string> = {
   "admin@arctech.example": "Hotaru-Wakaba-6942",

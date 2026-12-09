@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
+import { demoLoginAccounts } from "@/features/account/demo-login";
 import { DEMO_ACCOUNTS } from "@/lib/demo-accounts";
 import { newPasswordSchema } from "@/lib/password-policy";
 import { ROLE_DEFAULTS } from "@/lib/permissions";
@@ -12,6 +13,17 @@ describe("デモアカウント", () => {
     const rows = [...readme.matchAll(/^\| (\S+) \| `(\S+@arctech\.example)` \| `(\S+)` \|/gm)].map((row) => row.slice(1));
     expect(rows).toEqual(
       DEMO_ACCOUNTS.map(({ email, roleCodes }) => [ROLE_DEFAULTS[roleCodes[0]].name, email, DEMO_PASSWORDS[email]]),
+    );
+  });
+
+  test("ログイン画面で選ぶと入るパスワードは、DEMO_USER_PASSWORD があればその値、なければ README の値", () => {
+    expect(demoLoginAccounts(false, null)).toEqual([]);
+    expect(demoLoginAccounts(false, "Shared-Password-1")).toEqual([]);
+    expect(demoLoginAccounts(true, "Shared-Password-1").map((a) => a.password)).toEqual(
+      DEMO_ACCOUNTS.map(() => "Shared-Password-1"),
+    );
+    expect(demoLoginAccounts(true, null).map((a) => [a.email, a.password])).toEqual(
+      DEMO_ACCOUNTS.map(({ email }) => [email, DEMO_PASSWORDS[email]]),
     );
   });
 

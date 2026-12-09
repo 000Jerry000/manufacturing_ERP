@@ -6,7 +6,9 @@ import { db } from "@/server/db";
 export const MAX_ATTEMPTS = 10;
 export const ATTEMPT_WINDOW_MINUTES = 5;
 
-const keyOf = (account: string) => `password:${account.toLowerCase().slice(0, 254)}`;
+/** rate_limits の key。ログイン ID ごとに 1 行 */
+export const attemptKey = (account: string) => `password:${account.toLowerCase().slice(0, 254)}`;
+const keyOf = attemptKey;
 
 /**
  * パスワードを照合する前に、アカウントごとの回数を 1 つ進める。上限を超えたら allowed が false になる。
