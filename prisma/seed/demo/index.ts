@@ -66,6 +66,8 @@ export async function seedDemoHistory({ opening, today }: { opening: string; tod
     where: { createdAt: { lt: startOfBusinessDay(world.dates.at(-1)!) } },
     data: { readAt: startOfBusinessDay(world.dates.at(-1)!) },
   });
+  // 片付けた古い警告のうち、まだ期限を過ぎたままの書類は、最後の日の朝の確認で、もう一度知らせる
+  await sendDueAlerts({ ...SYSTEM_CONTEXT, now: timeOn(world.dates.at(-1)!, "08:30") });
   return true;
 }
 
