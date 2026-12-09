@@ -7,18 +7,34 @@
  *   TARGET_DATABASE_URL="postgresql://..." npm run db:copy
  *
  * コピー元は DATABASE_URL。コピー先には、接続プールを経由しない接続先を指定する。
- * コピー先にデータがある場合は、何も変更せずに終了する。
+ * コピー先にデータがある場合は、何も変更せずに終了する。マイグレーションだけを適用したデータベースは、空とみなす。
  */
 import "dotenv/config";
 import { execFileSync } from "node:child_process";
+import { readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
 import { Client } from "pg";
+import { describeDatabase, pinDatabase } from "./database-url";
 import { DEMO_DATABASE } from "./local-server";
 
 /** ログイン中の記録など、引き継がないもの */
 const SKIPPED = ["_prisma_migrations", "sessions", "verifications", "rate_limits"];
-/** マイグレーションが登録する表。コピー先の内容は捨て、コピー元の内容に置き換える */
-const PRESET = ["permissions", "product_categories", "material_categories"];
 const BATCH_SIZE = 1000;
+const MIGRATIONS = path.resolve(import.meta.dirname, "../prisma/migrations");
+
+/**
+ * マイグレーションが行を登録する表(権限の一覧、品目の分類、通知の基準など)。
+ * コピー先の内容は捨て、コピー元の内容に置き換える。それ以外の表に行があれば、コピー先は空ではない。
+ */
+function presetTables(): Set<string> {
+  const tables = new Set<string>();
+  for (const folder of readdirSync(MIGRATIONS, { withFileTypes: true })) {
+    if (!folder.isDirectory()) continue;
+    const sql = readFileSync(path.join(MIGRATIONS, folder.name, "migration.sql"), "utf8");
+    for (const [, table] of sql.matchAll(/INSERT INTO "?(\w+)"?/g)) tables.add(table!);
+  }
+  return tables;
+}
 
 const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
@@ -47,13 +63,22 @@ async function tablesInOrder(client: Client): Promise<string[]> {
   return ordered.filter((name) => !SKIPPED.includes(name));
 }
 
-async function assertEmpty(target: Client) {
+async function assertEmpty(target: Client, preset: Set<string>) {
   for (const table of await tablesInOrder(target)) {
-    if (PRESET.includes(table)) continue;
+    if (preset.has(table)) continue;
     const { rowCount } = await target.query(`SELECT 1 FROM ${quote(table)} LIMIT 1`);
     if (rowCount) {
       throw new Error(`コピー先に既にデータがあるため、中止しました(${table})。空のデータベースを指定してください。`);
     }
+  }
+}
+
+/** 表の形が違うと、列の値が欠けたままコピーされるため、両方のマイグレーションをそろえる */
+async function assertSameMigrations(source: Client, target: Client) {
+  const applied = "SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY 1";
+  const [a, b] = [await source.query(applied), await target.query(applied)];
+  if (JSON.stringify(a.rows) !== JSON.stringify(b.rows)) {
+    throw new Error("コピー元のマイグレーションが最新ではありません。コピー元で npm run db:deploy を実行してから、やり直してください。");
   }
 }
 
@@ -98,18 +123,23 @@ async function main() {
     if (a.rows[0].name.startsWith(DEMO_DATABASE)) {
       throw new Error("発表用のデモ環境は、パスワードを README に載せているため、ほかへコピーできません。");
     }
-    await assertEmpty(target);
-    console.log("コピー先にマイグレーションを適用しています。");
+    const preset = presetTables();
+    await assertEmpty(target, preset);
+    console.log(`コピー先(${describeDatabase(to)})にマイグレーションを適用しています。`);
     execFileSync("npx", ["prisma", "migrate", "deploy"], {
-      env: { ...process.env, DATABASE_URL: to, DIRECT_DATABASE_URL: to },
+      env: { ...process.env, ...pinDatabase(to) },
       stdio: ["ignore", "ignore", "inherit"],
     });
+    await assertSameMigrations(source, target);
 
     const tables = await tablesInOrder(source);
     // 途中で失敗したときに半端なデータを残さないよう、まとめて確定する
     await source.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     await target.query("BEGIN");
-    for (const table of PRESET) await target.query(`DELETE FROM ${quote(table)}`);
+    // 参照する側の表から消す
+    for (const table of (await tablesInOrder(target)).toReversed()) {
+      if (preset.has(table)) await target.query(`DELETE FROM ${quote(table)}`);
+    }
     let total = 0;
     for (const table of tables) total += await copyTable(source, target, table);
     await target.query("COMMIT");

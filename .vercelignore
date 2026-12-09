@@ -1,0 +1,23 @@
+# Vercel CLI(vercel deploy)で送らないもの。書式は .gitignore と同じ。
+# Git 連携のデプロイでは、Git に入っているファイルだけが送られる。
+
+# 秘密の値(.env.example だけは送る)
+.env
+.env.*
+!.env.example
+
+# 開発用 PostgreSQL のデータ(手元の業務データが入っている)
+/.local/
+
+# 生成物と依存パッケージ(Vercel のビルドで作り直す)
+/.next/
+/node_modules/
+/src/generated/
+*.tsbuildinfo
+
+# テストの結果と記録
+/test-results/
+/playwright-report/
+/tests/e2e/.auth/
+/coverage/
+*.log
