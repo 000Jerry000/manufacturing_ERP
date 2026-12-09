@@ -2411,6 +2411,8 @@ model Sale {
   /// 出荷したときの在庫の評価額(売上原価)
   cost         Decimal  @db.Decimal(16, 2)
   reason       String   @default("") @db.VarChar(500)
+  /// 返品した数を受注残に戻し、代わりの品を出荷する返品
+  reopensOrder Boolean  @default(false) @map("reopens_order")
   createdById  String?  @map("created_by_id") @db.Uuid
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
