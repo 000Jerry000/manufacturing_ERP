@@ -67,6 +67,17 @@ export function ReturnForm({ defaultValues, lines, warehouses }: ReturnFormProps
             { value: SCRAP, label: "在庫に戻さず廃棄する" },
           ]}
         />
+        <SelectField
+          control={control}
+          name="reship"
+          label="代わりの品"
+          required
+          hint="出荷する場合は、返品した数を受注残に戻し、受注から出荷できるようにします"
+          options={[
+            { value: "NO", label: "出荷しない(返金・値引で精算する)" },
+            { value: "YES", label: "代わりの品を出荷する" },
+          ]}
+        />
       </FormSection>
       <section className="border-b">
         <FormTable>

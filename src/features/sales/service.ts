@@ -247,8 +247,67 @@ export function returnableOf(sale: SaleDetail, line: SaleDetail["lines"][number]
   };
 }
 
+/**
+ * 代わりの品を出荷する返品で、返品した数を受注残に戻す(direction 1)。返品を取り消すときは、元に戻す(-1)。
+ * 受注の行をロックしてから呼ぶこと(出荷と同じく、受注 → 得意先の順にロックする)。
+ */
+async function moveOrderBacklog(
+  tx: Prisma.TransactionClient,
+  context: ServiceContext,
+  returned: { id: string; number: string; salesOrderId: string },
+  direction: 1 | -1,
+) {
+  const order = await tx.salesOrder.findUniqueOrThrow({ where: { id: returned.salesOrderId }, include: { lines: true } });
+  const lines = await tx.saleLine.findMany({
+    where: { saleId: returned.id },
+    select: { name: true, unit: true, quantity: true, shipmentLine: { select: { salesOrderLineId: true } } },
+  });
+  const shipped = new Map(order.lines.map((line) => [line.id, line.shippedQuantity]));
+  for (const line of lines) {
+    const ordered = order.lines.find((row) => row.id === line.shipmentLine?.salesOrderLineId)!;
+    // 返品の数量は負。受注残に戻すときは出荷済の数を減らす
+    const next = shipped.get(ordered.id)!.add(line.quantity.mul(direction));
+    if (next.gt(ordered.quantity)) {
+      throw new BusinessError(
+        `受注「${order.number}」の${line.name}は、代わりの品を既に出荷しているため、返品を取り消せません。先にその出荷を取り消してください。`,
+      );
+    }
+    shipped.set(ordered.id, next);
+  }
+  for (const [id, quantity] of shipped) {
+    await tx.salesOrderLine.update({ where: { id }, data: { shippedQuantity: quantity } });
+  }
+  const isCompleted = order.lines.every((line) => shipped.get(line.id)!.gte(line.quantity));
+  const status = isCompleted ? "COMPLETED" : "CONFIRMED";
+  await tx.salesOrder.update({ where: { id: order.id }, data: { status, version: { increment: 1 } } });
+  const quantities = lines.map((line) => `${line.name} ${formatDecimal(line.quantity.abs())}${line.unit}`).join("、");
+  await auditStatusChange(tx, context, {
+    entityType: "salesOrder",
+    entityId: order.id,
+    label: order.number,
+    summary:
+      direction === 1
+        ? `返品「${returned.number}」で、代わりの品を出荷するため、受注残に戻しました(${quantities})`
+        : `返品「${returned.number}」の取消で、受注残に戻した数を元に戻しました(${quantities})`,
+    before: order.status === "COMPLETED" ? "出荷済" : "確定",
+    after: status === "COMPLETED" ? "出荷済" : "確定",
+    details: { 返品: returned.number },
+  });
+}
+
 export async function createSalesReturn(context: ServiceContext, input: SalesReturnInput) {
   return db.$transaction(async (tx) => {
+    if (input.reship) {
+      const found = await tx.sale.findUnique({ where: { id: input.originalId }, select: { salesOrderId: true } });
+      if (found) {
+        await lockRow(tx, "sales_orders", found.salesOrderId);
+        const order = await tx.salesOrder.findUniqueOrThrow({ where: { id: found.salesOrderId } });
+        if (order.closeReason) {
+          const message = "残りの出荷を打ち切った受注のため、代わりの品は、新しい受注で出荷してください";
+          throw new BusinessError(`${message}。`, { reship: message });
+        }
+      }
+    }
     const sale = await loadAdjustable(tx, context, input.originalId, input.salesDate);
     const warehouse = input.warehouseId && (await tx.warehouse.findUnique({ where: { id: input.warehouseId } }));
     if (input.warehouseId && (!warehouse || !warehouse.isActive)) {
@@ -309,8 +368,10 @@ export async function createSalesReturn(context: ServiceContext, input: SalesRet
       originalId: sale.id,
       salesDate: input.salesDate,
       reason: input.reason,
+      reopensOrder: input.reship,
       lines: lines.map((line) => line.data),
     });
+    if (input.reship) await moveOrderBacklog(tx, context, row, 1);
     if (warehouse) {
       const movements: NewMovement[] = [];
       for (const [index, line] of row.lines.entries()) {
@@ -428,7 +489,9 @@ export async function cancelAdjustment(context: ServiceContext, id: string, reas
     if (sale?.type === "SALE") {
       throw new BusinessError("売上は、出荷または検収を取り消すと、取り消されます。");
     }
+    if (sale?.reopensOrder) await lockRow(tx, "sales_orders", sale.salesOrderId);
     const reversal = await reverseSale(tx, context, id, reason);
+    if (sale?.reopensOrder) await moveOrderBacklog(tx, context, sale, -1);
     await reverseMovements(
       tx,
       context,

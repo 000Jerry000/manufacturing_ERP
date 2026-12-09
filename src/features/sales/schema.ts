@@ -37,6 +37,11 @@ export const salesReturnSchema = z
       .union([z.literal(SCRAP), z.uuid()], "戻ってきた製品の扱いを選択してください")
       .transform((value) => (value === SCRAP ? null : value)),
     reason,
+    /** 返品した数を受注残に戻し、代わりの品を出荷する */
+    reship: z
+      .enum(["NO", "YES"], "代わりの品を出荷するかを選択してください")
+      .default("NO")
+      .transform((value) => value === "YES"),
     lines: z
       .array(
         z.object({

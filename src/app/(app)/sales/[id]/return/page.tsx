@@ -48,6 +48,7 @@ export default async function SalesReturnPage({ params }: PageProps<"/sales/[id]
           originalId: sale.id,
           salesDate: businessToday(),
           warehouseId: warehouse.id,
+          reship: "NO",
           reason: "",
           lines: lines.map((line) => ({ saleLineId: line.id, quantity: "" })),
         }}

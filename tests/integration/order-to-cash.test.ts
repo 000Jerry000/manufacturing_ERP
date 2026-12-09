@@ -222,6 +222,46 @@ describe("検収・返品・値引", () => {
     );
   });
 
+  it("代わりの品を出荷する返品は、受注残に戻し、返品を取り消すと元に戻す", async () => {
+    const customer = await newCustomer();
+    const order = await confirmSalesOrder(customer.id, [{ product: FIRST, quantity: "5", unitPrice: "1000" }], addCalendarDays(inPeriod, -10));
+    const [sale] = await salesOf((await ship(order, ["5"], inPeriod)).id);
+    const giveBack = (originalId: string, saleLineId: string, quantity: string) =>
+      salesService.createSalesReturn(
+        accounting,
+        salesReturnSchema.parse({
+          originalId,
+          salesDate: today,
+          warehouseId: productWarehouse.id,
+          reason: "傷があった",
+          reship: "YES",
+          lines: [{ saleLineId, quantity }],
+        }),
+      );
+    expect((await orderOf(order.orderId)).status).toBe("COMPLETED");
+    const returned = await giveBack(sale!.id, sale!.lines[0]!.id, "2");
+    let current = await orderOf(order.orderId);
+    expect([current.status, String(current.lines[0]!.shippedQuantity)]).toEqual(["CONFIRMED", "3"]);
+    expect(await db.sale.findUniqueOrThrow({ where: { id: returned.id } })).toMatchObject({ reopensOrder: true });
+
+    // 代わりの品は、同じ受注から出荷して、もう一度売上にする
+    const replacement = await ship(order, ["2"]);
+    expect((await orderOf(order.orderId)).status).toBe("COMPLETED");
+    await expect(salesService.cancelAdjustment(accounting, returned.id, "誤り")).rejects.toThrow(
+      "代わりの品を既に出荷しているため",
+    );
+    await shipments.cancelShipment(warehouse, await versionOf("shipment", replacement.id), "誤り");
+    await salesService.cancelAdjustment(accounting, returned.id, "返品の取りやめ");
+    current = await orderOf(order.orderId);
+    expect([current.status, String(current.lines[0]!.shippedQuantity)]).toEqual(["COMPLETED", "5"]);
+
+    // 残りを打ち切った受注では、代わりの品の出荷に使えない
+    const partial = await confirmSalesOrder(customer.id, [{ product: FIRST, quantity: "5", unitPrice: "1000" }], addCalendarDays(inPeriod, -10));
+    const [first] = await salesOf((await ship(partial, ["3"], inPeriod)).id);
+    await closeSalesOrder(sales, await versionOf("salesOrder", partial.orderId), "残りは不要");
+    await expect(giveBack(first!.id, first!.lines[0]!.id, "1")).rejects.toThrow("新しい受注で出荷してください");
+  });
+
   it("追加請求と増額は、出荷によらずに売上にして請求に入れ、受注や出荷の取消を止める", async () => {
     const customer = await newCustomer();
     const orderDate = addCalendarDays(inPeriod, -10);
