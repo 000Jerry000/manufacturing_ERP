@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { DocumentHistory } from "@/features/audit-logs/document-history";
 import { cancelInvoiceAction } from "@/features/invoices/actions";
 import { InvoiceStatusBadge } from "@/features/invoices/invoice-status";
-import { getInvoice, invoiceTaxOf } from "@/features/invoices/queries";
+import { closingBalanceOf, getInvoice, invoiceTaxOf } from "@/features/invoices/queries";
 import { billingLabel } from "@/features/invoices/schema";
 import { PAYMENT_METHOD_LABELS } from "@/features/payments/schema";
 import { SALE_TYPE_LABELS } from "@/features/sales/schema";
@@ -30,6 +30,7 @@ export default async function InvoiceDetailPage({ params }: PageProps<"/invoices
   const { permissions } = await requirePermission("invoices.view");
   const invoice = await findByRouteId(params, getInvoice);
   const outstanding = invoice.totalAmount.sub(invoice.paidAmount);
+  const balance = invoice.billingType === "CLOSING" ? closingBalanceOf(invoice) : null;
   const isOpen = !invoice.cancelledAt && outstanding.gt(0);
   const { lines } = invoice;
   const allocations = invoice.allocations.filter((row) => !row.payment.cancelledAt);
@@ -109,8 +110,13 @@ export default async function InvoiceDetailPage({ params }: PageProps<"/invoices
             ["請求額(税込)", formatYen(invoice.totalAmount)],
             ["入金済", formatYen(invoice.paidAmount)],
             ["未入金", invoice.cancelledAt ? "" : <strong key="outstanding">{formatYen(outstanding)}</strong>],
-            ...(invoice.billingType === "CLOSING"
-              ? ([["前回までの未入金", `${formatYen(invoice.carriedOver)}(請求を作成した時点)`]] as const)
+            ...(balance
+              ? ([
+                  ["前回御請求額", formatYen(balance.previousBilled)],
+                  ["御入金額(前回の請求から作成まで)", formatYen(balance.received)],
+                  ["繰越金額(作成した時点の未入金)", formatYen(balance.carriedOver)],
+                  ["今回御請求額(繰越を含む)", formatYen(balance.billed)],
+                ] as const)
               : []),
           ]}
         />

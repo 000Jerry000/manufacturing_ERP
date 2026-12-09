@@ -1,13 +1,14 @@
 import "server-only";
-import { type InvoiceDetail, invoiceTaxOf } from "@/features/invoices/queries";
+import { type InvoiceDetail, closingBalanceOf, invoiceTaxOf } from "@/features/invoices/queries";
 import { SALE_TYPE_LABELS } from "@/features/sales/schema";
 import { formatDate, formatDecimal } from "@/lib/format";
-import { taxRateLabel, toDecimal } from "@/lib/money";
+import { taxRateLabel } from "@/lib/money";
 import { BusinessDocument, salesPriceColumns, yen } from "@/server/pdf/business-document";
 
 /** 適格請求書の記載事項(登録番号、取引日、税率ごとの対象額と消費税額)を満たす請求書 */
 export function InvoicePdf({ invoice }: { invoice: InvoiceDetail }) {
-  const carriedOver = toDecimal(invoice.carriedOver);
+  // 締めの請求書は、前回の請求からの繰越を含めた合計を請求する
+  const balance = invoice.billingType === "CLOSING" ? closingBalanceOf(invoice) : null;
   return (
     <BusinessDocument
       title="請求書"
@@ -28,7 +29,19 @@ export function InvoicePdf({ invoice }: { invoice: InvoiceDetail }) {
       }}
       showRegistrationNumber
       greeting="下記のとおり、ご請求申し上げます。"
-      total={{ label: "ご請求金額", value: invoice.totalAmount }}
+      total={balance ? { label: "今回御請求額", value: balance.billed } : { label: "ご請求金額", value: invoice.totalAmount }}
+      summaryBoxes={
+        balance
+          ? [
+              ["前回御請求額", yen(balance.previousBilled)],
+              ["御入金額", yen(balance.received)],
+              ["繰越金額", yen(balance.carriedOver)],
+              ["今回御買上額", yen(balance.subtotal)],
+              ["消費税額", yen(balance.taxAmount)],
+              ["今回御請求額", yen(balance.billed)],
+            ]
+          : undefined
+      }
       details={[
         ...(invoice.billingType === "CLOSING" ? ([["締日", formatDate(invoice.closingDate)]] as const) : []),
         ["お支払期限", formatDate(invoice.dueDate)],
@@ -49,14 +62,6 @@ export function InvoicePdf({ invoice }: { invoice: InvoiceDetail }) {
       ]}
       rows={invoice.lines}
       tax={invoiceTaxOf(invoice)}
-      extraSummary={
-        carriedOver.gt(0)
-          ? [
-              ["前回までの未入金", yen(carriedOver)],
-              ["お支払いの合計", yen(carriedOver.add(toDecimal(invoice.totalAmount)))],
-            ]
-          : undefined
-      }
       notes={invoice.notes}
       watermark={invoice.cancelledAt ? "取消" : undefined}
     />

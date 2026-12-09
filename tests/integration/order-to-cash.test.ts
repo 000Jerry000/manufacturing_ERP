@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { InvoicePdf } from "@/features/invoices/pdf";
 import {
+  closingBalanceOf,
   getInvoice,
   getUnbilledSales,
   listBillingTargets,
@@ -19,6 +20,7 @@ import { sum } from "@/lib/money";
 import { latestClosingDate, paymentDueDate } from "@/lib/payment-terms";
 import { addCalendarDays } from "@/lib/work-calendar";
 import { db } from "@/server/db";
+import { renderPdf } from "@/server/pdf/render";
 import { expectReceivable } from "../support/consistency";
 import {
   accounting,
@@ -572,6 +574,56 @@ describe("都度請求", () => {
 });
 
 describe("入金", () => {
+  it("締めの請求書は、前回御請求額・御入金額・繰越金額を載せ、繰越を含めて請求する", async () => {
+    const customer = await newCustomer();
+    const previous = latestClosingDate(addCalendarDays(closing, -1), 31);
+    const older = await confirmSalesOrder(
+      customer.id,
+      [{ product: FIRST, quantity: "1", unitPrice: "5000" }],
+      addCalendarDays(previous, -10),
+    );
+    await ship(older, ["1"], addCalendarDays(previous, -3));
+    const first = await invoiceOf(await bill(customer.id, previous));
+    expect([first.previousBilled, first.carriedOver].map(String)).toEqual(["0", "0"]);
+    await pay(customer.id, "2000", [[first.id, "2000"]]);
+    await postedSale(customer.id, "10000");
+
+    const second = await invoiceOf(await bill(customer.id, closing));
+    const balance = closingBalanceOf(second);
+    expect(
+      [balance.previousBilled, balance.received, balance.carriedOver, balance.subtotal, balance.taxAmount, balance.billed].map(
+        String,
+      ),
+    ).toEqual(["5500", "2000", "3500", "10000", "1000", "14500"]);
+    const document = InvoicePdf({ invoice: (await getInvoice(second.id))! });
+    expect(Buffer.from(await renderPdf(document)).subarray(0, 5).toString()).toBe("%PDF-");
+    const printed = document.props;
+    expect(printed.total).toEqual({ label: "今回御請求額", value: balance.billed });
+    expect(printed.summaryBoxes).toEqual([
+      ["前回御請求額", "¥5,500"],
+      ["御入金額", "¥2,000"],
+      ["繰越金額", "¥3,500"],
+      ["今回御買上額", "¥10,000"],
+      ["消費税額", "¥1,000"],
+      ["今回御請求額", "¥14,500"],
+    ]);
+    // 都度請求には、繰越の内訳を載せない
+    const { sale } = await postedSale(customer.id, "100");
+    const { id } = await invoices.createIndividualInvoice(
+      accounting,
+      individualInvoiceSchema.parse({
+        customerId: customer.id,
+        issueDate: today,
+        dueDate: addCalendarDays(today, 10),
+        notes: "",
+        saleIds: [sale.id],
+      }),
+    );
+    const individual = InvoicePdf({ invoice: (await getInvoice(id))! }).props;
+    expect(individual.summaryBoxes).toBeUndefined();
+    expect(String((await invoiceOf(id)).previousBilled)).toBe("0");
+  });
+
   it("複数の請求への消込、一部入金、振込手数料、取消", async () => {
     const customer = await newCustomer();
     await postedSale(customer.id, "10000");

@@ -2520,6 +2520,8 @@ model Invoice {
   paidAmount               Decimal     @default(0) @map("paid_amount") @db.Decimal(14, 0)
   /// 作成した時点で残っていた、前回までの締め請求の未入金額。都度請求では 0
   carriedOver              Decimal     @default(0) @map("carried_over") @db.Decimal(14, 0)
+  /// 作成した時点の、前回の締め請求の「今回御請求額」(繰越 + 今回分)。前回請求額 − 繰越 が、その間の御入金額になる。都度請求では 0
+  previousBilled           Decimal     @default(0) @map("previous_billed") @db.Decimal(14, 0)
   notes                    String      @default("") @db.VarChar(1000)
   cancelledAt              DateTime?   @map("cancelled_at") @db.Timestamptz(3)
   cancelledById            String?     @map("cancelled_by_id") @db.Uuid
