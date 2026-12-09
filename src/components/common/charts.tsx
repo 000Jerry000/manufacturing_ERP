@@ -23,7 +23,8 @@ import { formatCount } from "@/lib/format";
  * 値は描画と目安の表示だけに使うため数値で受け取る。正確な金額は、同じ画面の表で確認できるようにすること。
  */
 
-export type ChartUnit = "円" | "件" | "個" | "時間" | "%" | "回" | "日";
+/** 空にすると、数だけを表示する(単位の違うものを合計した数など) */
+export type ChartUnit = "円" | "件" | "個" | "時間" | "%" | "回" | "日" | "";
 /** 値が null の点は、線をつながずに空ける */
 export type ChartPoint = { label: string } & Record<string, number | string | null>;
 export type ChartSeries = {

@@ -133,9 +133,10 @@ export async function clockOut(context: ServiceContext) {
       record.breaks.length > 0
         ? punchedBreakMinutes(record.breaks)
         : standardBreak(record.clockInAt, now, { ...setting, ...(hours && { breakMinutes: hours.breakMinutes }) });
-    // 作業中のまま帰ると、工数が勤怠の外にはみ出すため、先に作業の終了を記録してもらう
+    // 作業中のまま帰ると、工数が勤怠の外にはみ出すため、先に作業の終了を記録してもらう。
+    // 出勤の打刻は、もう変えられない。出勤より前の作業は、退勤を止めずに照合の画面で知らせ、修正の申請で直す
     const employee = await tx.employee.findUniqueOrThrow({ where: { id: record.employeeId } });
-    await assertWorkFits(tx, employee, date, { type: record.type, clockInAt: record.clockInAt, clockOutAt: now });
+    await assertWorkFits(tx, employee, date, { type: record.type, clockInAt: null, clockOutAt: now });
     await tx.attendanceRecord.update({ where: { id: record.id }, data: { clockOutAt: now, breakMinutes } });
     return { message: `退勤を記録しました(${formatTime(now)})。お疲れさまでした。` };
   });

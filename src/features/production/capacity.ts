@@ -18,11 +18,12 @@ const percentOf = (minutes: number, capacity: number) => (capacity > 0 ? Math.ro
 /**
  * これから 10 稼働日の、工程ごとの能力と仕事の量。
  * 予定の時間から、作業した時間を引いた残りで数える。予定の日を過ぎた仕事は、期間の中で片付けるものとして加える。
+ * 日ごとの負荷も同じ残りの時間で数え、合計と日ごとの山の数字をそろえる(予定の日を過ぎた仕事は、日を決められないため、合計にだけ入れる)。
  */
 export async function getCapacityOutlook(today: string, calendar: WorkCalendar) {
   const from = calendar.align(today, 1);
   const to = calendar.shift(from, CAPACITY_DAYS - 1);
-  const [processes, operations, loads] = await Promise.all([
+  const [processes, operations] = await Promise.all([
     db.process.findMany({
       where: { isOutsourced: false, isActive: true },
       orderBy: [{ sortOrder: "asc" }, { code: "asc" }],
@@ -42,11 +43,11 @@ export async function getCapacityOutlook(today: string, calendar: WorkCalendar) 
         workLogs: { where: { cancelledAt: null }, select: { minutes: true } },
       },
     }),
-    listProcessLoads(from, to, calendar),
   ]);
   const rows = processes.map((process) => {
     let overdueMinutes = 0;
     let plannedMinutes = 0;
+    const byDate = new Map<string, number>();
     for (const operation of operations.filter((row) => row.processId === process.id)) {
       const spent = operation.workLogs.reduce((total, log) => total + (log.minutes ?? 0), 0);
       const remaining = Math.max(operation.plannedMinutes.toNumber() - spent, 0);
@@ -58,10 +59,13 @@ export async function getCapacityOutlook(today: string, calendar: WorkCalendar) 
       }
       // 期間の終わりをまたぐ仕事は、期間に入る日の割合だけを数える
       const dates = workingDatesOf(start < from ? from : start, end, calendar);
-      plannedMinutes += (remaining * dates.filter((date) => date <= to).length) / dates.length;
+      for (const date of dates.filter((value) => value <= to)) {
+        plannedMinutes += remaining / dates.length;
+        byDate.set(date, (byDate.get(date) ?? 0) + remaining / dates.length);
+      }
     }
     const capacityMinutes = process.dailyCapacityMinutes * CAPACITY_DAYS;
-    const daily = [...loads.find((load) => load.id === process.id)!.minutes].map(([date, minutes]) => ({
+    const daily = [...byDate].map(([date, minutes]) => ({
       date,
       percent: percentOf(minutes, process.dailyCapacityMinutes),
     }));

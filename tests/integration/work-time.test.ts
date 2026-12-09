@@ -134,4 +134,20 @@ describe("工数と勤怠", () => {
       "退勤(08:50)より後の時刻です",
     );
   });
+
+  it("出勤の打刻を忘れて作業を始めても、あとから出勤と退勤を打刻でき、出勤前の作業を照合で知らせる", async () => {
+    const late = await newWorker("打刻 忘れ");
+    const at = (time: string) => ({ ...late, now: timeOn(today, time) });
+    const { id } = await work.startWork(at("07:30"), { operationId, workType: "SETUP" });
+    const { version } = await db.workLog.findUniqueOrThrow({ where: { id } });
+    await work.finishWork(
+      at("07:50"),
+      finishWorkSchema.parse({ id, version, breakMinutes: "0", goodQuantity: "", defectQuantity: "", defectCategoryId: "", notes: "", complete: "NO" }),
+    );
+    await attendance.clockIn(at("08:00"));
+    // 出勤の打刻はもう変えられないため、退勤を止めない
+    await attendance.clockOut(at("17:00"));
+    const { issues } = await getWorkTimeReconciliation(today.slice(0, 7));
+    expect(issues.find((row) => row.employeeId === late.employeeId && row.date === today)?.issues).toEqual(["OUTSIDE"]);
+  });
 });
