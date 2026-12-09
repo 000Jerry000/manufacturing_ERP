@@ -1,6 +1,5 @@
-import { expect, test } from "@playwright/test";
 import { DEMO_PASSWORD } from "../support/test-env";
-import { choose, loginAs, pick } from "./helpers";
+import { choose, expect, loginAs, pick, test } from "./helpers";
 
 test("得意先: 登録、編集、取引停止、削除", async ({ page }) => {
   await loginAs(page, "sales", DEMO_PASSWORD);

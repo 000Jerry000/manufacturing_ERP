@@ -6,8 +6,13 @@ import { z } from "zod";
  */
 const toHalfWidth = (value: string) => value.normalize("NFKC").trim();
 
-export const optionalText = (max: number) =>
-  z.string().trim().max(max, `${max}文字以内で入力してください`);
+/** 前後の空白と、ほかのソフトから貼り付けたときに混ざる制御文字を除く。PostgreSQL は NUL を含む文字列を受け付けない */
+export const plainText = z
+  .string()
+  .overwrite((value) => value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, ""))
+  .trim();
+
+export const optionalText = (max: number) => plainText.max(max, `${max}文字以内で入力してください`);
 
 export const requiredText = (label: string, max: number) =>
   optionalText(max).min(1, `${label}を入力してください`);
@@ -135,14 +140,21 @@ export const integer = (label: string, max: number) =>
     .transform(Number)
     .pipe(z.number().max(max, `${max}以下で入力してください`));
 
+/**
+ * 1900 年から 2099 年までの日付。年の打ち間違い(0026 年、9999 年など)を、どの画面でも受け付けない。
+ * 9999 年の翌日のような 5 桁の年は文字列の大小で比べられず、期間の日付を並べる処理が終わらなくなる。
+ */
+const DATE_PATTERN = new RegExp(`^(?=19|20)${z.regexes.date.source.replace(/^\^/, "")}`);
+const DATE_MESSAGE = "1900年から2099年までの日付を入力してください";
+
+export const isoDate = z.string(DATE_MESSAGE).regex(DATE_PATTERN, DATE_MESSAGE);
+
 export const requiredDate = (label: string) => {
   const message = `${label}を入力してください`;
-  return z.string(message).check(readable(z.regexes.date, message));
+  return z.string(message).check(readable(DATE_PATTERN, DATE_MESSAGE, message));
 };
 
-export const optionalDate = z
-  .union([z.literal(""), z.iso.date("日付の形式で入力してください")])
-  .transform((value) => value || null);
+export const optionalDate = z.union([z.literal(""), isoDate], DATE_MESSAGE).transform((value) => value || null);
 
 /** 未選択("")を null にする参照先の ID */
 export const optionalId = z
@@ -188,7 +200,7 @@ export const idInput = z.object({ id: z.uuid() });
 export const versionedId = idInput.extend({ version: versionNumber });
 
 export const reasonInput = versionedId.extend({
-  reason: z.string().trim().min(1, "理由を入力してください").max(500, "500文字以内で入力してください"),
+  reason: plainText.min(1, "理由を入力してください").max(500, "500文字以内で入力してください"),
 });
 
 export const setActiveInput = idInput.extend({ isActive: z.boolean() });

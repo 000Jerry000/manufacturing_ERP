@@ -1,9 +1,8 @@
-import { expect, test } from "@playwright/test";
 import { businessToday } from "../../src/lib/format";
 import { latestClosingDate } from "../../src/lib/payment-terms";
 import { addCalendarDays } from "../../src/lib/work-calendar";
 import { DEMO_PASSWORD } from "../support/test-env";
-import { isoDate, loginAs, onHand, pick } from "./helpers";
+import { expect, isoDate, loginAs, onHand, pick, test } from "./helpers";
 
 // セイラン医療機器は、末日締めで検収基準。前の月の取引として登録し、締め処理の対象にする
 const CUSTOMER = "株式会社セイラン医療機器";

@@ -11,8 +11,8 @@ import { listConditions } from "@/server/export/conditions";
 import { type ExportDocument, prepareTable } from "@/server/export/document";
 import { toExcel } from "@/server/export/excel";
 import { fileResponse } from "@/server/export/file-response";
-import { TablePdf } from "@/server/export/table-pdf";
-import { pdfResponse } from "@/server/pdf/render";
+import { renderTablePdf } from "@/server/export/render-table-pdf";
+import { pdfFileResponse } from "@/server/pdf/render";
 
 const FORMATS = { csv: "CSV", xlsx: "Excel", pdf: "PDF" } as const;
 type ExportFormat = keyof typeof FORMATS;
@@ -113,7 +113,7 @@ export async function exportDocument(
   const fileName = `${document.title.replaceAll(" ", "_")}_${businessToday()}`;
   const response =
     format === "pdf"
-      ? await pdfResponse(fileName, TablePdf({ document, company, issuedAt }))
+      ? pdfFileResponse(fileName, await renderTablePdf({ document, company, issuedAt }))
       : fileResponse(`${fileName}.xlsx`, EXCEL_TYPE, await toExcel(document, { companyName: company.name, issuedAt }));
   await auditExport(context, entityType, document.title, format, count);
   return response;

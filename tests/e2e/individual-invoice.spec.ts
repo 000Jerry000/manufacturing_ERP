@@ -1,6 +1,5 @@
-import { expect, test } from "@playwright/test";
 import { DEMO_PASSWORD } from "../support/test-env";
-import { isoDate, loginAs, pick } from "./helpers";
+import { expect, isoDate, loginAs, pick, test } from "./helpers";
 
 // 出荷基準の得意先。10 個のうち 4 個を先に出荷し、その分だけを請求する
 const CUSTOMER = "C0003";

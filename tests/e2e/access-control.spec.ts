@@ -1,11 +1,10 @@
-import { expect, test } from "@playwright/test";
 import { MASTER_PERMISSIONS } from "../../src/features/masters/access";
 import { ANALYSIS_PERMISSIONS, REPORT_PERMISSIONS } from "../../src/features/reports/access";
 import { DEMO_ACCOUNTS } from "../../src/lib/demo-accounts";
 import { visibleNavigation } from "../../src/lib/navigation";
 import { ALL_PERMISSIONS, type Permission, ROLE_DEFAULTS, withRequiredViews } from "../../src/lib/permissions";
 import { DEMO_PASSWORD } from "../support/test-env";
-import { login, submitLogin } from "./helpers";
+import { expect, login, submitLogin, test } from "./helpers";
 
 /** permission が配列の画面は、どれか 1 つの権限があれば開ける */
 const SCREENS: { path: string; title: string; permission: Permission | readonly Permission[] }[] = [
@@ -285,6 +284,15 @@ test("ログイン以外の認証 API は公開しない", async ({ request }) =
     expect(response.status(), path).toBe(404);
   }
   expect((await request.get("/api/auth/get-session")).status()).toBe(405);
+});
+
+test("別のサイトからは、正しいパスワードでもログインさせられない", async ({ request }) => {
+  const response = await request.post("/api/auth/sign-in/email", {
+    headers: { origin: "https://evil.example" },
+    data: { email: "sales@arctech.example", password: DEMO_PASSWORD },
+  });
+  expect(response.status()).toBe(403);
+  expect(response.headers()["set-cookie"]).toBeUndefined();
 });
 
 test("誤ったパスワードではログインできず、監査ログに残る", async ({ page }) => {

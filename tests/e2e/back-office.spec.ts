@@ -1,8 +1,7 @@
-import { expect, test } from "@playwright/test";
 import { businessToday } from "../../src/lib/format";
 import { addMonths } from "../../src/lib/work-calendar";
 import { DEMO_PASSWORD } from "../support/test-env";
-import { choose, loginAs, onHand } from "./helpers";
+import { choose, expect, loginAs, onHand, test } from "./helpers";
 
 test("棚卸で数えた差異が、承認すると在庫に反映される", async ({ page }) => {
   // ロットごとにすべて数えるため、標準の制限時間では足りないことがある

@@ -1,4 +1,31 @@
-import { type Page, expect } from "@playwright/test";
+import { type Page, test as base, expect } from "@playwright/test";
+
+export { expect };
+
+/**
+ * どの画面テストでも、画面のプログラムのエラー、コンソールのエラー、サーバーのエラーが出たら失敗にする。
+ * 断られることを確かめる通信(401、403、404、422)は、ブラウザーがコンソールに出すため、ここでは数えない。
+ */
+export const test = base.extend<{ watchErrors: void; expectedError: RegExp | null }>({
+  /** テストがわざと起こすエラー。test.use で、そのテストだけに指定する */
+  expectedError: [null, { option: true }],
+  watchErrors: [
+    async ({ context, expectedError }, use) => {
+      const problems: string[] = [];
+      context.on("weberror", (error) => problems.push(`${error.page()?.url()} ${error.error().message}`));
+      context.on("console", (message) => {
+        if (message.type() !== "error" || message.text().startsWith("Failed to load resource")) return;
+        problems.push(`${message.page()?.url()} ${message.text()}`);
+      });
+      context.on("response", (response) => {
+        if (response.status() >= 500) problems.push(`${response.status()} ${response.url()}`);
+      });
+      await use();
+      expect(problems.filter((problem) => !expectedError?.test(problem)), "画面かサーバーのエラー").toEqual([]);
+    },
+    { auto: true },
+  ],
+});
 
 export async function submitLogin(page: Page, email: string, password: string) {
   await page.goto("/login");
@@ -9,7 +36,8 @@ export async function submitLogin(page: Page, email: string, password: string) {
 
 export async function login(page: Page, email: string, password: string) {
   await submitLogin(page, email, password);
-  await expect(page.getByRole("heading", { name: /お疲れさまです/ })).toBeVisible();
+  // サーバーを起動した直後の 1 回目は、パスワードの照合とホームの読み込みに時間がかかる
+  await expect(page.getByRole("heading", { name: /お疲れさまです/ })).toBeVisible({ timeout: 15_000 });
 }
 
 /** 検索して選ぶ入力欄から 1 件を選ぶ */

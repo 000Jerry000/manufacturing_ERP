@@ -24,7 +24,7 @@ const loginSchema = z.object({
 function errorMessage(status: number): string {
   if (status === 401) return "ログインIDまたはパスワードが正しくありません。";
   if (status === 403) return "このアカウントは利用できません。システム管理者にお問い合わせください。";
-  if (status === 429) return "ログインの試行回数が多すぎます。1分ほど待ってから再度お試しください。";
+  if (status === 429) return "ログインの試行回数が多すぎます。5分ほど待ってから再度お試しください。";
   return "ログインできませんでした。時間をおいて再度お試しください。";
 }
 

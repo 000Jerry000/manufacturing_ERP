@@ -1,6 +1,5 @@
-import { expect, test } from "@playwright/test";
 import { DEMO_PASSWORD } from "../support/test-env";
-import { login, openFromMenu, submitLogin } from "./helpers";
+import { expect, login, openFromMenu, submitLogin, test } from "./helpers";
 
 test("利用者の登録から初回ログイン、権限変更、利用停止まで", async ({ page, browser }) => {
   const email = "okubo@arctech.example";

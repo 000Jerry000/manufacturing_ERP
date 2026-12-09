@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
+import { calendarDaySchema } from "@/features/calendar/schema";
 import { goodsReceiptSchema } from "@/features/goods-receipts/schema";
 import { inspectionSchema } from "@/features/inspections/schema";
 import { createMaterialSchema } from "@/features/materials/schema";
@@ -16,13 +17,16 @@ import {
   integer,
   kanaText,
   masterCode,
+  optionalDate,
   optionalDecimal,
   optionalId,
   optionalRegistrationNumber,
   positiveDecimal,
+  requiredDate,
   requiredPhone,
 } from "@/lib/fields";
 import { formatDate, formatDecimal, fromIsoDate, toIsoDate } from "@/lib/format";
+import { listParams } from "@/lib/list-params";
 import { formatPaymentTerms, isPaymentAfterClosing } from "@/lib/payment-terms";
 import { toKatakana } from "@/lib/search-text";
 
@@ -199,6 +203,32 @@ describe("日付と数値の表示", () => {
 
   it("桁数の大きい数値も丸めずに区切る", () => {
     expect(formatDecimal(new Prisma.Decimal("123456789012.99"))).toBe("123,456,789,012.99");
+  });
+});
+
+describe("日付の入力", () => {
+  const message = "1900年から2099年までの日付を入力してください";
+
+  it.each(["1900-01-01", "2028-02-29", "2099-12-31"])("%s は入力できる", (value) => {
+    expect(requiredDate("納期").parse(value)).toBe(value);
+    expect(optionalDate.parse(value)).toBe(value);
+    expect(listParams.date.parse(value)).toBe(value);
+  });
+
+  // 年の打ち間違い。期間の日付を並べる処理が、終わらなくなっていた
+  it.each(["0001-01-01", "0026-12-08", "1899-12-31", "2100-01-01", "9999-12-31", "2027-02-29", "2026-13-01"])(
+    "%s は断り、一覧の条件では指定がないものとして扱う",
+    (value) => {
+      expect(requiredDate("納期").safeParse(value).error?.issues[0]?.message).toBe(message);
+      expect(optionalDate.safeParse(value).error?.issues[0]?.message).toBe(message);
+      expect(calendarDaySchema.shape.to.safeParse(value).error?.issues[0]?.message).toBe(message);
+      expect(listParams.date.parse(value)).toBe("");
+    },
+  );
+
+  it("空欄", () => {
+    expect(requiredDate("納期").safeParse("").error?.issues[0]?.message).toBe("納期を入力してください");
+    expect(optionalDate.parse("")).toBeNull();
   });
 });
 

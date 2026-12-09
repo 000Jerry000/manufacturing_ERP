@@ -16,5 +16,7 @@ export default defineConfig({
     env: testEnvironment("erp_test"),
     // 結合テストは同じデータベースを使うため、ファイル間では並列に実行しない
     fileParallelism: false,
+    // 受注から出荷までを通すテストは、ほかの処理で混んでいる PC では、既定の 5 秒を超えることがある
+    testTimeout: 20_000,
   },
 });

@@ -2,6 +2,7 @@ import "server-only";
 import { hashPassword, verifyPassword } from "better-auth/crypto";
 import type { ChangePasswordInput } from "@/features/account/schema";
 import { writeAudit } from "@/server/audit";
+import { ATTEMPT_WINDOW_MINUTES, clearAttempts, countAttempt } from "@/server/auth/attempts";
 import { type Actor, BusinessError, type ServiceContext } from "@/server/context";
 import { db } from "@/server/db";
 
@@ -12,6 +13,9 @@ export async function changeOwnPassword(
   currentSessionToken: string | null,
 ) {
   const userId = context.actor.id;
+  if (!(await countAttempt(userId)).allowed) {
+    throw new BusinessError(`現在のパスワードの間違いが続きました。${ATTEMPT_WINDOW_MINUTES}分ほど待ってから、もう一度お試しください。`);
+  }
   const account = await db.account.findFirst({ where: { userId, providerId: "credential" } });
   const matches =
     account?.password &&
@@ -20,6 +24,8 @@ export async function changeOwnPassword(
     const message = "現在のパスワードが正しくありません。";
     throw new BusinessError(message, { currentPassword: message });
   }
+
+  await clearAttempts(userId);
 
   const password = await hashPassword(input.newPassword);
   await db.$transaction(async (tx) => {

@@ -7,7 +7,7 @@ import type {
   LeaveRequestStatus,
   LeaveType,
 } from "@/generated/prisma/enums";
-import { enumOf, integer, optionalText, positiveDecimal, requiredDate, requiredId } from "@/lib/fields";
+import { enumOf, integer, optionalText, plainText, positiveDecimal, requiredDate, requiredId } from "@/lib/fields";
 import { businessToday } from "@/lib/format";
 import { listParams } from "@/lib/list-params";
 import { datesBetween } from "@/lib/work-calendar";
@@ -65,7 +65,7 @@ export const correctionSchema = z
     endTime: time,
     breakMinutes: integer("休憩時間", 480),
     notes: optionalText(200),
-    reason: z.string().trim().min(1, "修正の理由を入力してください").max(500, "500文字以内で入力してください"),
+    reason: plainText.min(1, "修正の理由を入力してください").max(500, "500文字以内で入力してください"),
   })
   // 欠勤と、記録を消す場合は、画面に残っている時刻を使わない。null は、記録を消すことを表す
   .transform(({ type, ...value }) =>

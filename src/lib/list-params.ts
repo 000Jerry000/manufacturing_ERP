@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isoDate, plainText } from "@/lib/fields";
 import { businessToday } from "@/lib/format";
 
 export type RawSearchParams = Record<string, string | string[] | undefined>;
@@ -9,7 +10,7 @@ const first = (value: unknown) => (Array.isArray(value) ? value[0] : value);
 
 /** 一覧画面の URL パラメーター(不正な値は既定値に置き換え、エラーにはしない) */
 export const listParams = {
-  text: z.preprocess(first, z.string().trim().max(100).catch("").default("")),
+  text: z.preprocess(first, plainText.max(100).catch("").default("")),
   page: z.preprocess(first, z.coerce.number().int().min(1).max(100_000).catch(1).default(1)),
   size: z.preprocess(
     first,
@@ -19,7 +20,7 @@ export const listParams = {
       .catch(PAGE_SIZES[0])
       .default(PAGE_SIZES[0]),
   ),
-  date: z.preprocess(first, z.iso.date().or(z.literal("")).catch("").default("")),
+  date: z.preprocess(first, isoDate.or(z.literal("")).catch("").default("")),
   /** 「YYYY-MM」。指定がなければ今月 */
   month: z.preprocess(
     first,
