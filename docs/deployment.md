@@ -67,7 +67,8 @@ Vercel のプロジェクトの「Settings → Environment Variables」に設定
 | `DIRECT_URL` | 場合による | Production、Preview | 直接の接続文字列。`DATABASE_URL_UNPOOLED` があれば不要(Marketplace の Neon は自動で設定する) |
 | `BETTER_AUTH_SECRET` | 必須 | Production、Preview | セッションの署名に使う 32 文字以上のランダムな文字列(一般的な `AUTH_SECRET` にあたる)。`openssl rand -base64 32` で作り、環境ごとに別の値にする。変えると全員がログアウトする |
 | `BETTER_AUTH_URL` | 場合による | Production | 公開 URL(一般的な `AUTH_URL` にあたる)。Vercel では省略でき、本番は本番用のドメイン、プレビューはプレビューの URL を使う。独自ドメインで公開するときだけ設定する(例: `https://erp.example.co.jp`) |
-| `SHOW_DEMO_ACCOUNTS` | 任意 | Production | `true` でログイン画面にデモアカウントの選択欄を出す。本番では設定しない(`false` と同じ) |
+| `SHOW_DEMO_ACCOUNTS` | 任意 | Production | `true` でログイン画面にデモアカウントの選択欄を出す。選ぶとログイン ID が入る。本番では設定しない(`false` と同じ) |
+| `DEMO_USER_PASSWORD` | 任意 | Production | 公開するデモでだけ設定する。`SHOW_DEMO_ACCOUNTS=true` のとき、デモアカウントを選ぶと、この値がパスワードの欄にも入る。ページを開いた人は誰でも、システム管理者を含むどのアカウントでもログインできるようになる。手元の `.env` の `DEMO_USER_PASSWORD`(`npm run db:seed:demo` がデモアカウントに登録するパスワード)と同じ値にする。本番では設定しない |
 | `CRON_SECRET` | 任意 | Production | 期限の警告(`/api/cron/alerts`)を呼び出すための 16 文字以上のランダムな文字列。`openssl rand -base64 32` で作る。Vercel Cron は、この値を `Authorization` ヘッダーに付けて呼ぶ。未設定なら、この URL は 503 を返し、期限の警告は届かない(在庫の警告は入出庫のときに送るため、設定がなくても届く) |
 | `MIGRATE_PREVIEW_DATABASE` | 任意 | Preview | `true` でプレビューのビルドでもマイグレーションを適用する。プレビュー用に別のデータベースがあるときだけ |
 
@@ -77,7 +78,6 @@ Vercel が自動で設定する `VERCEL_ENV`、`VERCEL_URL`、`VERCEL_BRANCH_URL
 
 | 名前 | 使うコマンド |
 |---|---|
-| `DEMO_USER_PASSWORD` | `npm run db:seed:demo`(デモアカウントのパスワード) |
 | `TARGET_DATABASE_URL` | `npm run db:copy`(デモデータのコピー先) |
 | `VERIFY_EMAIL`、`VERIFY_PASSWORD` | `npm run verify:deployment`(ログインしての確認) |
 
@@ -230,7 +230,7 @@ VERIFY_EMAIL=admin@example.co.jp VERIFY_PASSWORD='…' npm run verify:deployment
 ### 公開するデモ環境を作る
 
 1. Neon に、デモ用のデータベースを作ります。本番とは別のプロジェクトにします。リージョンは本番と同じにします。
-2. デモ用の Vercel プロジェクトを作り、このデータベースをつなぎます。`SHOW_DEMO_ACCOUNTS=true` を設定すると、ログイン画面でデモアカウントを選べます(パスワードは表示しません)。
+2. デモ用の Vercel プロジェクトを作り、このデータベースをつなぎます。`SHOW_DEMO_ACCOUNTS=true` を設定すると、ログイン画面でデモアカウントを選べます(ログイン ID が入ります)。
 3. 手元の `.env` に、**README に載せていない**パスワードを `DEMO_USER_PASSWORD` として設定します。README のパスワードは公開しているため、公開するデモでは使えません。
 4. 手元でデモデータを作ります。**手元の開発用データベース(`erp_dev`)の内容は、すべて消えます。**
 
@@ -250,7 +250,9 @@ VERIFY_EMAIL=admin@example.co.jp VERIFY_PASSWORD='…' npm run verify:deployment
    - 発表用のデモ環境(`npm run demo:reset` で作る `erp_demo`)は、README のパスワードを使っているため、コピー元にできません。
    - 終わったら、`.env` から `TARGET_DATABASE_URL` を消します。
 6. デプロイして、`npm run verify:deployment` で確かめます。
-7. デモアカウントのログイン ID は README の一覧と同じで、パスワードは全員、手順 3 の値です。見せる相手にだけ伝えてください。
+7. デモアカウントのログイン ID は README の一覧と同じで、パスワードは全員、手順 3 の値です。どちらかを選びます。
+   - **見せる相手だけがログインできるようにする**(おすすめ): パスワードは Vercel に設定せず、見せる相手にだけ伝えます。
+   - **URL を知っている人が誰でも試せるようにする**: Vercel の Production に `DEMO_USER_PASSWORD` として手順 3 と同じ値を設定し、もう一度デプロイします。デモアカウントを選ぶと、パスワードも入ります。システム管理者のアカウントも使えるため、利用者の追加やパスワードの変更もできます。データが荒らされたら、デモ用のデータベースを空にして、手順 4 から作り直します。
 
 デモデータの日付は、作った日が基準です。古くなったら、デモ用のデータベースを空にして(Neon で作り直して)手順 4 から行います。
 

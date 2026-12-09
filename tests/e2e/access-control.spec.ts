@@ -266,6 +266,23 @@ for (const account of DEMO_ACCOUNTS) {
   });
 }
 
+// テストのサーバーは SHOW_DEMO_ACCOUNTS と DEMO_USER_PASSWORD を設定しているため、パスワードも入る
+test("デモアカウントを選ぶと、ログインIDとパスワードが入り、そのアカウントでログインできる", async ({ page }) => {
+  const sales = DEMO_ACCOUNTS.find((account) => account.roleCodes[0] === "SALES")!;
+  await page.goto("/login");
+  await page.getByRole("combobox", { name: "デモアカウント" }).click();
+  await page.getByRole("option", { name: `${ROLE_DEFAULTS.SALES.name}(${sales.name})` }).click();
+
+  await expect(page.getByLabel("ログインID(メールアドレス)")).toHaveValue(sales.email);
+  const password = page.getByLabel("パスワード", { exact: true });
+  await expect(password).toHaveValue(DEMO_PASSWORD);
+  // パスワードの欄で Enter を押せば、そのままログインできる
+  await expect(password).toBeFocused();
+
+  await password.press("Enter");
+  await expect(page.getByRole("heading", { name: `${sales.name} さん、お疲れさまです` })).toBeVisible({ timeout: 15_000 });
+});
+
 test("未ログインでは画面もデータも取得できない", async ({ page, request }) => {
   await page.goto("/users");
   await expect(page).toHaveURL("/login");

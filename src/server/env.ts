@@ -13,6 +13,8 @@ const schema = z.object({
     .enum(["true", "false", ""])
     .optional()
     .transform((value) => value === "true"),
+  // デモアカウントのパスワード。SHOW_DEMO_ACCOUNTS が true のときだけ、ログイン画面で選んだときに入れる
+  DEMO_USER_PASSWORD: optional,
   // 期限の警告(/api/cron/alerts)を呼び出すための合言葉。未設定なら、その URL を使えない
   CRON_SECRET: z.union([z.literal(""), z.string().min(16, "CRON_SECRET は 16 文字以上で設定してください")]).optional(),
   VERCEL_ENV: optional,
@@ -32,11 +34,13 @@ function loadEnvironment() {
     // 値そのものは出力しない
     throw new Error(`環境変数の設定に誤りがあります(.env.example を参照)\n${issues.join("\n")}`);
   }
-  const { DATABASE_URL, BETTER_AUTH_SECRET, SHOW_DEMO_ACCOUNTS, CRON_SECRET } = parsed.data;
+  const { DATABASE_URL, BETTER_AUTH_SECRET, SHOW_DEMO_ACCOUNTS, DEMO_USER_PASSWORD, CRON_SECRET } = parsed.data;
   return {
     DATABASE_URL,
     BETTER_AUTH_SECRET,
     SHOW_DEMO_ACCOUNTS,
+    /** ログイン画面に入れるデモアカウントのパスワード。デモアカウントを出さないとき、または未設定なら null */
+    DEMO_LOGIN_PASSWORD: (SHOW_DEMO_ACCOUNTS && DEMO_USER_PASSWORD) || null,
     /** 未設定なら null */
     CRON_SECRET: CRON_SECRET || null,
     /** ログインに使う公開 URL */

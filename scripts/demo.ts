@@ -36,6 +36,8 @@ const environment = (database: string, port = DEFAULT_PORT) => ({
   // .env がなくても動くように、起動するたびに作る。起動し直すと、ログインもやり直しになる
   BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET || randomBytes(32).toString("base64"),
   SHOW_DEMO_ACCOUNTS: "true",
+  // パスワードは利用者ごとに違う(README)ため、.env の DEMO_USER_PASSWORD をログイン画面に入れない
+  DEMO_USER_PASSWORD: "",
   // 発表中の画面に、部品の将来の変更についての英語の警告を出さない
   NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --disable-warning=DeprecationWarning`.trim(),
 });
