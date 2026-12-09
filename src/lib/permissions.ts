@@ -54,6 +54,7 @@ export const MODULES = {
   stocktakes: { label: "棚卸", actions: ["view", "edit", "approve"] },
   invoices: { label: "請求", actions: ["view", "edit", "approve"] },
   payments: { label: "入金", actions: ["view", "edit"] },
+  closing: { label: "月次締め", actions: ["view", "edit"] },
   attendance: { label: "勤怠", actions: ["view", "edit", "approve"] },
   employees: { label: "社員", actions: ["view", "edit"] },
   reports: { label: "経営分析", actions: ["view"] },
@@ -165,7 +166,7 @@ export const ROLE_DEFAULTS: Record<SystemRoleCode, RoleDefault> = {
     name: "経理",
     description: "売上の確定、請求、入金消込、原価の管理",
     permissions: [
-      ...full("sales", "invoices", "payments", "costs"),
+      ...full("sales", "invoices", "payments", "costs", "closing"),
       ...view("customers", "suppliers", "salesOrders", "shipments", "purchaseRequests", "purchaseOrders"),
       ...view("goodsReceipts", "reports", "settings"),
     ],

@@ -7,6 +7,7 @@ import { formatDecimal, fromIsoDate } from "@/lib/format";
 import { Decimal, type DecimalInput, sum, toDecimal } from "@/lib/money";
 import { BusinessError, type ServiceContext } from "@/server/context";
 import { nextDocumentNumber } from "@/server/numbering";
+import { assertOpenPeriod } from "@/server/closing";
 
 /**
  * 在庫の入出庫。在庫数を変える処理は、必ずここを通す。
@@ -177,6 +178,11 @@ export async function postMovements(
 ) {
   const posted: Prisma.StockMovementGetPayload<object>[] = [];
   if (movements.length === 0) return posted;
+  await assertOpenPeriod(
+    tx,
+    movements.map((movement) => movement.movedOn),
+    "在庫の入出庫",
+  );
   const stocks = await lockStocks(
     tx,
     movements.map((movement) => movement.itemId),

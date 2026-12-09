@@ -14,6 +14,7 @@ import { db } from "@/server/db";
 import { auditStatusChange } from "@/server/documents";
 import { lockRow } from "@/server/locks";
 import { nextDocumentNumber } from "@/server/numbering";
+import { assertOpenPeriod } from "@/server/closing";
 
 /** 先の日付の請求書は作らない */
 function assertIssued(context: ServiceContext, issueDate: string) {
@@ -164,6 +165,7 @@ async function issueInvoice(
     customer.taxRounding,
   );
   if (tax.totalAmount.isNegative()) throw new BusinessError(negative);
+  await assertOpenPeriod(tx, [draft.issueDate], "請求");
   const company = await tx.companySetting.findUniqueOrThrow({ where: { id: 1 } });
   const row = await tx.invoice.create({
     data: {
@@ -259,6 +261,7 @@ export async function cancelInvoice(
     await lockRow(tx, "invoices", target.id, target.version);
     const row = await tx.invoice.findUniqueOrThrow({ where: { id: target.id }, include: { customer: true } });
     if (row.cancelledAt) throw new BusinessError("この請求は、既に取り消しています。");
+    await assertOpenPeriod(tx, [row.issueDate], "請求の取消");
     if (!row.paidAmount.isZero()) {
       throw new BusinessError("入金を消し込んでいるため、取り消せません。先に入金を取り消してください。");
     }

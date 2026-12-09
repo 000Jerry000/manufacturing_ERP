@@ -47,6 +47,7 @@ export const AUDIT_ENTITIES = {
   priorSale: "導入前の売上",
   invoice: "請求",
   payment: "入金",
+  monthlyClosing: "月次締め",
   stocktake: "棚卸",
   attendance: "勤怠",
   attendanceCorrection: "勤怠の修正",
@@ -93,7 +94,7 @@ export const AUDIT_MODULES = {
     entities: ["inspection", "inspectionStandard", "defectCategory", "defectReport"],
   },
   shipping: { label: NAV_GROUP_LABELS.shipping, entities: ["shipment"] },
-  finance: { label: NAV_GROUP_LABELS.finance, entities: ["invoice", "payment"] },
+  finance: { label: NAV_GROUP_LABELS.finance, entities: ["invoice", "payment", "monthlyClosing"] },
   hr: {
     label: NAV_GROUP_LABELS.hr,
     entities: [

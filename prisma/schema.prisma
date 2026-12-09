@@ -58,6 +58,7 @@ model User {
   purchaseRequestsApproved   PurchaseRequest[]      @relation("PurchaseRequestApprovedBy")
   purchaseReturnsCreated     PurchaseReturn[]       @relation("PurchaseReturnCreatedBy")
   purchaseReturnsCancelled   PurchaseReturn[]       @relation("PurchaseReturnCancelledBy")
+  monthlyClosings            MonthlyClosing[]       @relation("MonthlyClosingClosedBy")
   workLogsCreated            WorkLog[]              @relation("WorkLogCreatedBy")
   workLogsCancelled          WorkLog[]              @relation("WorkLogCancelledBy")
   inspectionsCreated         Inspection[]           @relation("InspectionCreatedBy")
@@ -353,6 +354,23 @@ model NotificationPreference {
 }
 
 /// 自社情報。常に id = 1 の 1 行だけを持つ(CHECK 制約あり)
+/// 月次締めを済ませた月。締めた月の日付では、在庫の入出庫、売上、請求、入金を登録・取消できない。
+/// 締めは古い月から 1 か月ずつ行い、解除は最後に締めた月から行う。解除すると行を消し、記録は監査ログに残す
+model MonthlyClosing {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  /// 締めた月の 1 日
+  month      DateTime @unique @db.Date
+  notes      String   @default("") @db.VarChar(500)
+  closedById String?  @map("closed_by_id") @db.Uuid
+  closedAt   DateTime @default(now()) @map("closed_at") @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  closedBy User? @relation("MonthlyClosingClosedBy", fields: [closedById], references: [id], onDelete: Restrict)
+
+  @@map("monthly_closings")
+}
+
 model CompanySetting {
   id                        Int      @id @default(1)
   name                      String   @db.VarChar(100)
