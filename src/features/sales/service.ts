@@ -19,6 +19,7 @@ import { auditStatusChange } from "@/server/documents";
 import { lockRow } from "@/server/locks";
 import { nextDocumentNumber } from "@/server/numbering";
 import { type NewMovement, partsToReturn, postMovements, reverseMovements } from "@/server/stock";
+import { assertOpenPeriod } from "@/server/closing";
 
 /**
  * 売上の計上と取消。
@@ -33,6 +34,7 @@ type NewSale = Omit<
 > & { salesDate: string; lines: NewSaleLine[] };
 
 async function createSale(tx: Prisma.TransactionClient, context: ServiceContext, { lines, salesDate, ...data }: NewSale) {
+  await assertOpenPeriod(tx, [salesDate], data.reversesId ? "売上の取消" : "売上");
   const row = await tx.sale.create({
     data: {
       ...data,

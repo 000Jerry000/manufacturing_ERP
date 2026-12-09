@@ -1,3 +1,5 @@
+import { nextClosingMonth } from "@/features/closing/queries";
+import { closeMonth } from "@/features/closing/service";
 import { getUnbilledSales, listBillingTargets } from "@/features/invoices/queries";
 import { createInvoicesSchema, individualInvoiceSchema } from "@/features/invoices/schema";
 import { createIndividualInvoice, createInvoices } from "@/features/invoices/service";
@@ -32,6 +34,15 @@ export class Accounting {
     await this.bill(day);
     await this.collect(day);
     await this.collectEarly(day);
+    await this.closeBooks(day);
+  }
+
+  /** 毎月 10 日を過ぎたら、前の月を締める。デモの日が 10 日より前なら、先月は締めずに残る */
+  private async closeBooks(day: Day) {
+    if (Number(day.date.slice(8)) < 10) return;
+    const month = await nextClosingMonth(day.date);
+    if (!month || month >= day.date.slice(0, 7)) return;
+    await closeMonth(day.as("accounting"), { month, notes: "" });
   }
 
   private async billIndividually(day: Day, code: string) {

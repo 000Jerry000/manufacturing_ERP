@@ -92,6 +92,7 @@ const ITEMS: Record<NavGroupKey, readonly NavItem[]> = {
     { label: "請求", href: "/invoices", permission: "invoices.view" },
     { label: "売掛金", href: "/invoices/receivables", permission: "invoices.view" },
     { label: "入金", href: "/payments", permission: "payments.view" },
+    { label: "月次締め", href: "/monthly-closing", permission: "closing.view" },
   ],
   hr: [
     { label: "自分の勤怠", href: "/my-attendance" },

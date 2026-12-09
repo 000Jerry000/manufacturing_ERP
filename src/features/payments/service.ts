@@ -11,6 +11,7 @@ import { db } from "@/server/db";
 import { auditStatusChange } from "@/server/documents";
 import { lockRow } from "@/server/locks";
 import { nextDocumentNumber } from "@/server/numbering";
+import { assertOpenPeriod } from "@/server/closing";
 
 type Target = { id: string; version: number };
 type Allocation = { invoiceId: string; amount: string };
@@ -64,6 +65,7 @@ export async function createPayment(context: ServiceContext, input: PaymentInput
       throw new BusinessError(message, { receivedOn: message });
     }
     await lockRow(tx, "customers", input.customerId);
+    await assertOpenPeriod(tx, [input.receivedOn], "入金");
     const { allocations, receivedOn, ...fields } = input;
     const row = await tx.payment.create({
       data: {
@@ -137,6 +139,7 @@ export async function allocatePayment(context: ServiceContext, { allocations, ..
 export async function cancelPayment(context: ServiceContext, target: Target, reason: string) {
   await db.$transaction(async (tx) => {
     const row = await loadForUpdate(tx, target);
+    await assertOpenPeriod(tx, [row.receivedOn], "入金の取消");
     for (const { invoiceId, amount } of row.allocations) {
       await tx.invoice.update({
         where: { id: invoiceId },
