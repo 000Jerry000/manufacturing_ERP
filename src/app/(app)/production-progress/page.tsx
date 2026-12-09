@@ -141,11 +141,14 @@ export default async function ProductionProgressPage({ searchParams }: PageProps
         }
       />
       <div className="grid gap-4 xl:grid-cols-2">
-        <SectionCard title="毎日の出来高" description="最後の工程の良品数と、その日に完了する予定だった製造数">
-          <ColumnChart title="毎日の出来高と計画" data={toChart(days)} series={SERIES} unit="個" />
+        <SectionCard
+          title="毎日の出来高"
+          description="最後の工程の良品数と、その日に完了する予定だった製造数。個と台など、製品の単位をそろえずに合計した数です"
+        >
+          <ColumnChart title="毎日の出来高と計画" data={toChart(days)} series={SERIES} unit="" />
         </SectionCard>
         <SectionCard title="計画と実績の累計" description={`${monthDay(from)}からの合計。実績が下にあるほど、計画から遅れています`}>
-          <TrendChart title="計画と実績の累計" data={toChart(cumulative)} series={SERIES} unit="個" />
+          <TrendChart title="計画と実績の累計" data={toChart(cumulative)} series={SERIES} unit="" />
         </SectionCard>
       </div>
       <TableCard

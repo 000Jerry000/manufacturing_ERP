@@ -39,10 +39,12 @@ describe("サーバー側での権限の確認", () => {
 
   /** ログインせずに使う入り口。稼働の確認は、利用者のデータを返さない */
   const PUBLIC_ROUTES = ["src/app/api/health/route.ts"];
+  /** Vercel Cron が呼ぶ入り口。ログインの代わりに、環境変数 CRON_SECRET の合言葉を確かめる */
+  const CRON_ROUTES = ["src/app/api/cron/alerts/route.ts"];
 
   it("すべての出力と PDF で、権限を確認する", () => {
     const routes = sources("src/app/**/route.ts").filter(
-      ({ file }) => !file.startsWith("src/app/api/auth/") && !PUBLIC_ROUTES.includes(file),
+      ({ file }) => !file.startsWith("src/app/api/auth/") && !PUBLIC_ROUTES.includes(file) && !CRON_ROUTES.includes(file),
     );
     expect(routes.length).toBeGreaterThan(50);
     expect(routes.filter(({ text }) => !/GET = (authorizedRoute|documentPdfRoute)\(/.test(text)).map(({ file }) => file)).toEqual([]);
@@ -50,13 +52,28 @@ describe("サーバー側での権限の確認", () => {
     expect(routes.filter(({ text }) => /export (async )?function/.test(text)).map(({ file }) => file)).toEqual([]);
   });
 
-  it("ログインせずに使う入り口は、稼働の確認だけで、データを読むのは会社の設定の有無だけ", () => {
+  it("ログインせずに使う入り口は、稼働の確認と、合言葉で守った定期の処理だけ", () => {
     const routes = sources("src/app/api/**/route.ts").filter(({ file }) => !file.startsWith("src/app/api/auth/"));
-    expect(routes.map(({ file }) => file)).toEqual(PUBLIC_ROUTES);
-    const [health] = routes;
+    expect(routes.map(({ file }) => file).toSorted()).toEqual([...CRON_ROUTES, ...PUBLIC_ROUTES].toSorted());
+  });
+
+  it("稼働の確認がデータベースから読むのは、会社の設定の有無だけ", () => {
+    const health = sources("src/app/api/health/route.ts")[0];
     expect(health!.text.match(/db\.\w+\.\w+\(/g)).toEqual(["db.companySetting.findUnique("]);
     expect(health!.text).toContain("select: { id: true }");
     expect(health!.text).not.toMatch(/export const (POST|PUT|PATCH|DELETE)/);
+  });
+
+  it("定期の処理は、合言葉を確かめてから動き、合言葉が未設定なら動かない", () => {
+    for (const file of CRON_ROUTES) {
+      const { text } = sources(file)[0]!;
+      expect(text).toContain("timingSafeEqual(");
+      expect(text).toContain("if (!env.CRON_SECRET)");
+      const guard = text.indexOf("if (!isAuthorized(request))");
+      expect(guard, file).toBeGreaterThan(0);
+      expect(text.indexOf("await send"), file).toBeGreaterThan(guard);
+      expect(text).not.toMatch(/export const (POST|PUT|PATCH|DELETE)/);
+    }
   });
 
   it("すべてのサーバーアクションで、権限かログインを確認する", () => {

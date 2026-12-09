@@ -57,7 +57,8 @@ test("棚卸で数えた差異が、承認すると在庫に反映される", as
 
 test("打刻、休暇の申請、打刻もれの修正から、1か月分の承認まで", async ({ page }) => {
   test.slow();
-  await loginAs(page, "worker", DEMO_PASSWORD);
+  // 退勤のあとの時刻では作業を記録できないため、打刻は、ほかのテストで作業を記録しない倉庫の担当で試す
+  await loginAs(page, "warehouse", DEMO_PASSWORD);
   const clock = page.getByRole("region", { name: "打刻" });
   await clock.getByRole("button", { name: "出勤" }).click();
   await expect(clock.getByText("出勤中", { exact: true })).toBeVisible();
@@ -71,6 +72,7 @@ test("打刻、休暇の申請、打刻もれの修正から、1か月分の承�
   await expect(clock.getByRole("button")).toHaveCount(0);
 
   // 来月の初めの休暇を申請する
+  await loginAs(page, "worker", DEMO_PASSWORD);
   const [lastMonth, nextMonth] = [-1, 1].map((count) => addMonths(businessToday().slice(0, 7), count));
   await page.goto("/my-attendance");
   await page.getByRole("button", { name: "休暇を申請" }).click();
