@@ -2,6 +2,7 @@ import "server-only";
 import { getLeaveAccount } from "@/features/attendance/leave-queries";
 import { LEAVE_REQUEST_STATUS, LEAVE_TYPE_LABELS, type LeaveRequestInput } from "@/features/attendance/schema";
 import { assertCanChange, assertEmployed, lockOpenMonth } from "@/features/attendance/service";
+import { assertWorkFits } from "@/features/attendance/work-time";
 import { getScheduler } from "@/features/schedules/queries";
 import type { Prisma } from "@/generated/prisma/client";
 import type { LeaveRequestStatus, LeaveType } from "@/generated/prisma/enums";
@@ -194,6 +195,11 @@ export async function approveLeave(context: ServiceContext, target: Target) {
     const { dates, days } = await resolveDays(tx, period);
     await assertBalance(tx, row, dates, row.id);
     for (const date of dates) {
+      // 半日の休暇は、残りの半日の勤務と実績をそのまま残す
+      if (row.type !== "HALF_LEAVE") {
+        const employee = { id: row.employeeId, name: row.employee.name };
+        await assertWorkFits(tx, employee, date, { type: row.type, clockInAt: null, clockOutAt: null });
+      }
       const key = { employeeId: row.employeeId, workDate: fromIsoDate(date) };
       await tx.attendanceRecord.upsert({
         where: { employeeId_workDate: key },

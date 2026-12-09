@@ -20,6 +20,7 @@ import {
   WORK_TYPE_LABELS,
   type WorkLogInput,
 } from "@/features/work-logs/schema";
+import { assertWithinAttendance } from "@/features/attendance/work-time";
 import { MAX_WORK_MINUTES, periodText, workTimesOf } from "@/features/work-logs/times";
 import type { Prisma } from "@/generated/prisma/client";
 import type { WorkType } from "@/generated/prisma/enums";
@@ -192,6 +193,7 @@ export async function startWork(context: ServiceContext, input: { operationId: s
       if (running) throw alreadyWorking(employee.name);
       const now = nowOf(context);
       const today = businessToday(now);
+      await assertWithinAttendance(tx, employee, { date: today, startedAt: now, endedAt: null });
       const log = await tx.workLog.create({
         data: {
           operationId: operation.id,
@@ -314,6 +316,7 @@ export async function recordWork(context: ServiceContext, input: WorkLogInput) {
     const employee = await resolveEmployee(tx, context, input.employeeId);
     const { startedAt, endedAt, minutes } = workTimesOf(input);
     await assertFreeTime(tx, context, employee, { startedAt, endedAt });
+    await assertWithinAttendance(tx, employee, { date: input.workDate, startedAt, endedAt });
     const log = await tx.workLog.create({
       data: {
         operationId: operation.id,
@@ -359,6 +362,7 @@ export async function updateWork(
     assertUnit(order.item.unit, input);
     const { startedAt, endedAt, minutes } = workTimesOf(input);
     await assertFreeTime(tx, context, employee, { startedAt, endedAt }, before.id);
+    await assertWithinAttendance(tx, employee, { date: input.workDate, startedAt, endedAt });
 
     const good = toDecimal(input.goodQuantity).sub(toDecimal(before.goodQuantity));
     const defect = toDecimal(input.defectQuantity).sub(toDecimal(before.defectQuantity));

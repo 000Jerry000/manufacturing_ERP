@@ -4,6 +4,7 @@ import { correctionAfter, correctionBefore, recordColumns } from "@/features/att
 import { recordInclude } from "@/features/attendance/queries";
 import { CORRECTION_STATUS, type CorrectionInput } from "@/features/attendance/schema";
 import { assertEmployed, lockOpenMonth, ownEmployeeId } from "@/features/attendance/service";
+import { assertWorkFits } from "@/features/attendance/work-time";
 import { getScheduler } from "@/features/schedules/queries";
 import type { Prisma } from "@/generated/prisma/client";
 import type { AttendanceCorrectionStatus } from "@/generated/prisma/enums";
@@ -98,6 +99,7 @@ async function createCorrection(
     breakMinutes: times.clockOutAt ? input.breakMinutes : 0,
     notes: input.notes,
   };
+  await assertWorkFits(tx, employee, input.workDate, content.type && { ...content, type: content.type });
   if (!before && !content.type) throw new BusinessError("この日の記録はありません。");
   if (before && content.type) {
     const after = { ...content, type: content.type, workDate };
@@ -133,6 +135,8 @@ async function applyCorrection(tx: Tx, context: ServiceContext, row: Correction)
   const { employee, workDate, type, clockInAt, clockOutAt, breakMinutes, notes } = row;
   const before = await findRecord(tx, employee.id, workDate);
   const after = { type, clockInAt, clockOutAt, breakMinutes, notes };
+  // 申請したあとで、作業の実績を登録していることもある
+  await assertWorkFits(tx, employee, toIsoDate(workDate), type && { type, clockInAt, clockOutAt });
   if (type === null) {
     if (before) await tx.attendanceRecord.delete({ where: { id: before.id } });
   } else {
