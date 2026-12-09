@@ -89,7 +89,8 @@ function TableSegment({ segment }: { segment: Segment }) {
   );
 }
 
-type TablePdfProps = {
+/** 別のスレッドに渡すため、関数を含めない */
+export type TablePdfProps = {
   document: ExportDocument;
   company: Pick<CompanySettingInput, "name" | "postalCode" | "address" | "phone">;
   issuedAt: string;

@@ -18,11 +18,14 @@ Font.register({
 
 Font.registerHyphenationCallback(splitForLineBreak);
 
-/** PDF を作成し、ブラウザーで開ける形で返す */
-export async function pdfResponse(
-  fileName: string,
-  document: Parameters<typeof renderToBuffer>[0],
-): Promise<Response> {
-  const buffer = await renderToBuffer(document);
-  return fileResponse(`${fileName}.pdf`, "application/pdf", new Uint8Array(buffer), "inline");
-}
+type PdfDocument = Parameters<typeof renderToBuffer>[0];
+
+export const renderPdf = async (document: PdfDocument) => new Uint8Array(await renderToBuffer(document));
+
+/** PDF を、ブラウザーで開ける形で返す */
+export const pdfFileResponse = (fileName: string, content: Uint8Array<ArrayBuffer>) =>
+  fileResponse(`${fileName}.pdf`, "application/pdf", content, "inline");
+
+/** 伝票の PDF を作成して返す */
+export const pdfResponse = async (fileName: string, document: PdfDocument) =>
+  pdfFileResponse(fileName, await renderPdf(document));

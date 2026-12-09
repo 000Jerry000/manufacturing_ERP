@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { writeAudit } from "@/server/audit";
+import { clearAttempts, countAttempt } from "@/server/auth/attempts";
 import { auth } from "@/server/auth/auth";
 import { getRequestOrigin } from "@/server/auth/session";
 import { SYSTEM_CONTEXT } from "@/server/context";
@@ -11,41 +12,50 @@ import { db } from "@/server/db";
  */
 const SIGN_IN_PATH = "/api/auth/sign-in/email";
 
-const credentialSchema = z.object({ email: z.email() });
+const credentialSchema = z.object({ email: z.email().toLowerCase(), password: z.string() });
+
+async function recordFailure(loginId: string, summary: string) {
+  const target = await db.user.findUnique({ where: { email: loginId }, select: { id: true } });
+  await writeAudit(
+    db,
+    { ...SYSTEM_CONTEXT, ...(await getRequestOrigin()) },
+    {
+      action: "LOGIN_FAILED",
+      entityType: "user",
+      actorName: "(未ログイン)",
+      entityId: target?.id,
+      entityLabel: loginId,
+      summary: `${summary}(${loginId})`,
+    },
+  );
+}
 
 export async function POST(request: Request) {
   if (new URL(request.url).pathname !== SIGN_IN_PATH) {
     return new Response("Not Found", { status: 404 });
   }
 
-  const body: unknown = await request
-    .clone()
-    .json()
-    .catch(() => null);
-  const response = await auth.handler(request);
+  const credential = credentialSchema.safeParse(await request.json().catch(() => null));
+  // パスワードをログイン ID 欄に誤入力した場合に備え、メール形式でない値は記録もしない
+  if (!credential.success) return Response.json({ code: "INVALID_INPUT" }, { status: 400 });
+  const loginId = credential.data.email;
 
-  if (response.status === 401 || response.status === 403) {
-    // パスワードをログイン ID 欄に誤入力した場合に備え、メール形式の値だけを記録する
-    const credential = credentialSchema.safeParse(body);
-    const loginId = credential.success ? credential.data.email.toLowerCase() : "(形式不正)";
-    const target = credential.success
-      ? await db.user.findUnique({ where: { email: loginId }, select: { id: true } })
-      : null;
-    await writeAudit(
-      db,
-      { ...SYSTEM_CONTEXT, ...(await getRequestOrigin()) },
-      {
-        action: "LOGIN_FAILED",
-        entityType: "user",
-        actorName: "(未ログイン)",
-        entityId: target?.id,
-        entityLabel: loginId,
-        summary:
-          response.status === 403
-            ? `利用停止中のアカウントなどのためログインを拒否しました(${loginId})`
-            : `ログインに失敗しました(${loginId})`,
-      },
-    );
+  const { allowed, isFirstRefusal } = await countAttempt(loginId);
+  if (!allowed) {
+    if (isFirstRefusal) await recordFailure(loginId, "パスワードの間違いが続いたため、ログインを一時的に止めました");
+    return Response.json({ code: "TOO_MANY_ATTEMPTS" }, { status: 429 });
   }
+
+  // 回数を数えたログイン ID と、照合するログイン ID が食い違わないよう、読み取った値で送り直す
+  const headers = new Headers(request.headers);
+  headers.set("content-type", "application/json");
+  headers.delete("content-length");
+  const response = await auth.handler(
+    new Request(request.url, { method: "POST", headers, body: JSON.stringify(credential.data) }),
+  );
+
+  if (response.ok) await clearAttempts(loginId);
+  if (response.status === 401) await recordFailure(loginId, "ログインに失敗しました");
+  if (response.status === 403) await recordFailure(loginId, "利用停止中のアカウントなどのためログインを拒否しました");
   return response;
 }

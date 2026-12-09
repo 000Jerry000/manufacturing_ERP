@@ -1,6 +1,5 @@
-import { expect, test } from "@playwright/test";
 import { DEMO_PASSWORD } from "../support/test-env";
-import { isoDate, loginAs, pick } from "./helpers";
+import { expect, isoDate, loginAs, pick, test } from "./helpers";
 
 const slashed = (iso: string) => iso.replaceAll("-", "/");
 

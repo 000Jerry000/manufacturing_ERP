@@ -4,7 +4,7 @@ import { z } from "zod";
 import { searchOperations } from "@/features/work-logs/queries";
 import { finishWorkSchema, startWorkSchema, updateWorkSchema, workLogSchema } from "@/features/work-logs/schema";
 import * as service from "@/features/work-logs/service";
-import { idInput, reasonInput } from "@/lib/fields";
+import { idInput, plainText, reasonInput } from "@/lib/fields";
 import { authorizedAction, authorizedMutation } from "@/server/authorized";
 
 export const startWorkAction = authorizedMutation({
@@ -51,6 +51,6 @@ export const reopenOperationAction = authorizedMutation({
 
 export const lookupOperationsAction = authorizedAction({
   permission: "workLogs.edit",
-  schema: z.object({ query: z.string().trim().max(50) }),
+  schema: z.object({ query: plainText.max(50) }),
   handler: (_context, { query }) => searchOperations(query),
 });

@@ -1,6 +1,6 @@
-import { type Page, expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { DEMO_PASSWORD } from "../support/test-env";
-import { choose, isoDate, loginAs, onHand, pick } from "./helpers";
+import { choose, expect, isoDate, loginAs, onHand, pick, test } from "./helpers";
 
 const operationRow = (page: Page, name: string) =>
   page.getByRole("table").filter({ has: page.getByRole("columnheader", { name: "時間(実績/予定)" }) }).getByRole("row", { name });

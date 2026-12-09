@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { StatusTone } from "@/components/common/status-badge";
 import type { BillingType } from "@/generated/prisma/enums";
-import { optionalText, requiredDate, requiredId } from "@/lib/fields";
+import { isoDate, optionalText, requiredDate, requiredId } from "@/lib/fields";
 import { formatDate } from "@/lib/format";
 import { listParams } from "@/lib/list-params";
 
@@ -26,7 +26,7 @@ export const createInvoicesSchema = z.object({
   issueDate: requiredDate("請求日"),
   notes: optionalText(500),
   targets: z
-    .array(z.object({ customerId: z.uuid(), closingDate: z.iso.date() }))
+    .array(z.object({ customerId: z.uuid(), closingDate: isoDate }))
     .min(1, "請求する得意先を選択してください")
     .max(200),
 });

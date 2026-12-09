@@ -1,6 +1,6 @@
-import { type Route, expect, test } from "@playwright/test";
+import type { Route } from "@playwright/test";
 import { DEMO_PASSWORD } from "../support/test-env";
-import { isoDate, loginAs, pick } from "./helpers";
+import { expect, isoDate, loginAs, pick, test } from "./helpers";
 
 test("受注から生産を計画し、不足する材料の購買依頼を、製造指示から作る", async ({ page }) => {
   test.slow();
@@ -47,36 +47,40 @@ test("受注から生産を計画し、不足する材料の購買依頼を、�
   await expect(flow.getByRole("listitem").filter({ hasText: "生産" }).getByLabel("進行中")).toBeVisible();
 });
 
-test("入金: 空欄では登録できず、応答が届かずに押し直しても、二重に登録しない", async ({ page }) => {
-  await loginAs(page, "accounting", DEMO_PASSWORD);
-  await page.goto("/payments/new");
-  await pick(page, "得意先", "C0007", /C0007/);
-  await expect(page).toHaveURL(/customer=/);
-  await page.getByLabel("振込名義").fill("ニジュウカクニン");
-  await page.getByRole("button", { name: "入金を登録" }).click();
-  await expect(page.getByText("入金額を入力してください")).toBeVisible();
-  await page.getByLabel("入金額").fill("12,345");
+test.describe("通信の失敗", () => {
+  test.use({ expectedError: /Failed to fetch/ });
 
-  // サーバーには届き、応答だけが届かない
-  let sent = 0;
-  const loseResponse = async (route: Route) => {
-    if (route.request().method() !== "POST") return route.fallback();
-    sent += 1;
-    await route.fetch();
-    await route.abort();
-  };
-  await page.route("**/payments/new**", loseResponse);
-  await page.getByRole("button", { name: "入金を登録" }).click();
-  await expect(page.getByText(/サーバーと通信できませんでした/).first()).toBeVisible();
-  expect(sent).toBe(1);
-  await page.unroute("**/payments/new**", loseResponse);
+  test("入金: 空欄では登録できず、応答が届かずに押し直しても、二重に登録しない", async ({ page }) => {
+    await loginAs(page, "accounting", DEMO_PASSWORD);
+    await page.goto("/payments/new");
+    await pick(page, "得意先", "C0007", /C0007/);
+    await expect(page).toHaveURL(/customer=/);
+    await page.getByLabel("振込名義").fill("ニジュウカクニン");
+    await page.getByRole("button", { name: "入金を登録" }).click();
+    await expect(page.getByText("入金額を入力してください")).toBeVisible();
+    await page.getByLabel("入金額").fill("12,345");
 
-  await page.getByRole("button", { name: "入金を登録" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: /^RC/ })).toBeVisible();
-  const number = await page.getByRole("heading", { level: 1 }).innerText();
-  await expect(page.getByText("ニジュウカクニン")).toBeVisible();
-  const csv = await (await page.request.get("/payments/export")).text();
-  const rows = csv.split(/\r?\n/).filter((row) => /12,?345/.test(row));
-  expect(rows).toHaveLength(1);
-  expect(rows[0]).toContain(number);
+    // サーバーには届き、応答だけが届かない
+    let sent = 0;
+    const loseResponse = async (route: Route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      sent += 1;
+      await route.fetch();
+      await route.abort();
+    };
+    await page.route("**/payments/new**", loseResponse);
+    await page.getByRole("button", { name: "入金を登録" }).click();
+    await expect(page.getByText(/サーバーと通信できませんでした/).first()).toBeVisible();
+    expect(sent).toBe(1);
+    await page.unroute("**/payments/new**", loseResponse);
+
+    await page.getByRole("button", { name: "入金を登録" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: /^RC/ })).toBeVisible();
+    const number = await page.getByRole("heading", { level: 1 }).innerText();
+    await expect(page.getByText("ニジュウカクニン")).toBeVisible();
+    const csv = await (await page.request.get("/payments/export")).text();
+    const rows = csv.split(/\r?\n/).filter((row) => /12,?345/.test(row));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toContain(number);
+  });
 });

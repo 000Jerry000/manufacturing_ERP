@@ -12,7 +12,7 @@ export function toCsv(header: string[], rows: CsvValue[][]): string {
 function escapeCell(value: CsvValue): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "number") return String(value);
-  const isNumber = /^-?\d+(\.\d+)?$/.test(value);
+  const isNumber = /^-?\d+(\.\d+)?%?$/.test(value);
   const safe = !isNumber && /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
   return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 }

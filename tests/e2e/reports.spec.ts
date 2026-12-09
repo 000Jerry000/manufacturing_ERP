@@ -1,6 +1,5 @@
-import { expect, test } from "@playwright/test";
 import { DEMO_PASSWORD } from "../support/test-env";
-import { choose, loginAs, openFromMenu } from "./helpers";
+import { choose, expect, loginAs, openFromMenu, test } from "./helpers";
 
 // ほかのテスト(入荷、受注から入金まで)で登録したデータも集計の対象になる
 test("ダッシュボードの件数が、リンク先の一覧の件数と一致する", async ({ page }) => {

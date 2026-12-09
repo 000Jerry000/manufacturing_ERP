@@ -12,6 +12,7 @@ import { SHIPMENT_STATUS, shipmentStatusOf } from "@/features/shipments/schema";
 import { STOCKTAKE_STATUS } from "@/features/stocktakes/schema";
 import type { Prisma } from "@/generated/prisma/client";
 import type { ItemType } from "@/generated/prisma/enums";
+import { plainText } from "@/lib/fields";
 import { businessToday, formatDate, formatYen } from "@/lib/format";
 import { visibleNavigation } from "@/lib/navigation";
 import type { Permission } from "@/lib/permissions";
@@ -413,7 +414,7 @@ const SOURCES: SearchSource[] = [
 /** 画面上部の横断検索。権限のあるデータだけを検索対象にする */
 export const searchAction = authorizedAction({
   permission: null,
-  schema: z.object({ query: z.string().trim().min(1).max(50) }),
+  schema: z.object({ query: plainText.min(1).max(50) }),
   handler: async ({ actor }, { query }): Promise<SearchGroup[]> => {
     const screens = visibleNavigation(actor.permissions)
       .flatMap((group) => group.items.map((item) => ({ ...item, group: group.label })))

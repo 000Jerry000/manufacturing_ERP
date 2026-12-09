@@ -1,7 +1,6 @@
 import { readFile } from "node:fs/promises";
-import { expect, test } from "@playwright/test";
 import { DEMO_PASSWORD } from "../support/test-env";
-import { isoDate, loginAs, pick } from "./helpers";
+import { expect, isoDate, loginAs, pick, test } from "./helpers";
 
 test("見積を作成し、承認を経て受注に変える", async ({ page }) => {
   test.slow();

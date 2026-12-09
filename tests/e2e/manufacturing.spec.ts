@@ -1,6 +1,5 @@
-import { expect, test } from "@playwright/test";
 import { DEMO_PASSWORD } from "../support/test-env";
-import { choose, isoDate, loginAs, pick } from "./helpers";
+import { choose, expect, isoDate, loginAs, pick, test } from "./helpers";
 
 test("部品構成: これから適用する版を登録し、必要数を確かめて取り消す", async ({ page }) => {
   await loginAs(page, "production", DEMO_PASSWORD);
@@ -18,7 +17,7 @@ test("部品構成: これから適用する版を登録し、必要数を確か
   await page.getByRole("link", { name: "新しい版を登録" }).click();
   await page.getByLabel("適用開始日").fill(isoDate(20));
   await page.getByLabel("変更の理由").fill("ボルトを増やす設計変更");
-  await page.getByLabel("4行目の数量").fill("16");
+  await page.getByRole("row").filter({ hasText: "M00032" }).getByLabel(/行目の数量$/).fill("16");
   await page.getByRole("button", { name: "構成を保存" }).click();
   await expect(page.getByText("適用前", { exact: true })).toBeVisible();
   const bolt = page.getByRole("row", { name: /M00032/ });

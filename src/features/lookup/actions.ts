@@ -9,6 +9,7 @@ import type {
 } from "@/features/lookup/types";
 import { canViewMaterialCost } from "@/features/items/access";
 import { ITEM_TYPE_LABELS } from "@/features/items/schema";
+import { plainText } from "@/lib/fields";
 import { codeNameKanaFilter } from "@/lib/search-text";
 import { toLineItemOption, toPurchaseItemOption, toSalesCustomerOption } from "@/features/lookup/options";
 import { authorizedAction } from "@/server/authorized";
@@ -20,7 +21,7 @@ import { db } from "@/server/db";
  * 停止中のものは新しく選べないため、有効なものだけを返す。
  */
 const LIMIT = 20;
-const schema = z.object({ query: z.string().trim().max(50) });
+const schema = z.object({ query: plainText.max(50) });
 
 export const lookupCustomersAction = authorizedAction({
   permission: ["customers.view", "products.edit", "inspections.edit"],

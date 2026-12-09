@@ -8,6 +8,7 @@ import {
   optionalDecimal,
   optionalId,
   optionalText,
+  plainText,
   requiredDate,
   requiredId,
   requiredTime,
@@ -99,7 +100,7 @@ export const correctWorkSchema = z
     workType: enumOf(WORK_TYPE_LABELS, "作業の種類"),
     ...timeFields,
     ...quantityFields,
-    reason: z.string().trim().min(1, "訂正の理由を入力してください").max(200, "200文字以内で入力してください"),
+    reason: plainText.min(1, "訂正の理由を入力してください").max(200, "200文字以内で入力してください"),
   })
   .superRefine(requireDefectCategory, evenIfUnreadable)
   .superRefine(checkTimes);

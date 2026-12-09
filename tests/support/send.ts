@@ -31,7 +31,11 @@ const userOf = ({ actor }: Person): CurrentUser => ({
 });
 
 /** ログインした状態で処理を行う。ほかの人の処理と同時に行ってもよい */
-export const signedIn = <T>(person: Person, run: () => Promise<T>) => session.storage!.run(userOf(person), run);
+export const signedIn = <T>(person: Person, run: () => Promise<T>) => signedInAs(person, {}, run);
+
+/** 仮パスワードのままなど、利用者の一部の項目を変えて処理を行う */
+export const signedInAs = <T>(person: Person, changes: Partial<CurrentUser>, run: () => Promise<T>) =>
+  session.storage!.run({ ...userOf(person), ...changes }, run);
 
 export const submit = <Input, Result>(person: Person, action: Action<Input, Result>, input: Input, key: string = randomUUID()) =>
   signedIn(person, () => action(input, key));

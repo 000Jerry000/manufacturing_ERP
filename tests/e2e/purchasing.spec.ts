@@ -1,6 +1,5 @@
-import { expect, test } from "@playwright/test";
 import { DEMO_PASSWORD } from "../support/test-env";
-import { isoDate, loginAs, pick } from "./helpers";
+import { expect, isoDate, loginAs, pick, test } from "./helpers";
 
 test("受注を生産計画にし、不足した材料を発注して入荷するまで", async ({ page }) => {
   test.slow();

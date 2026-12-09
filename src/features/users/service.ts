@@ -5,6 +5,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { UserInput } from "@/features/users/schema";
 import { diffChanges } from "@/lib/audit";
 import { writeAudit } from "@/server/audit";
+import { clearAttempts } from "@/server/auth/attempts";
 import { BusinessError, type ServiceContext } from "@/server/context";
 import { db, isUniqueViolation } from "@/server/db";
 import { lockRow } from "@/server/locks";
@@ -303,6 +304,8 @@ export async function resetPassword(context: ServiceContext, userId: string) {
       entityLabel: user.name,
       summary: `利用者「${user.name}」の仮パスワードを発行しました`,
     });
+    // 間違いが続いて止まっていたログインも、すぐに使えるようにする
+    await clearAttempts(user.email, tx);
   });
   return { temporaryPassword };
 }

@@ -1,6 +1,5 @@
-import { expect, test } from "@playwright/test";
 import { DEMO_PASSWORD } from "../support/test-env";
-import { choose, loginAs } from "./helpers";
+import { choose, expect, loginAs, test } from "./helpers";
 
 test("ロール: 権限を写して登録し、権限を変え、変更の前後を監査ログで確かめて削除する", async ({ page }) => {
   await loginAs(page, "admin", DEMO_PASSWORD);
