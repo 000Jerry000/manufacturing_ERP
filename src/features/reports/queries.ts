@@ -54,7 +54,7 @@ export async function salesByMonth(range: MonthRange) {
   const { start, end } = boundsOf(range);
   const rows = await db.$queryRaw<{ month: string; amount: Numeric; cost: Numeric; adjustments: Numeric }[]>`
     SELECT to_char(sales_date, 'YYYY-MM') AS month, SUM(amount) AS amount, SUM(cost) AS cost,
-      SUM(amount) FILTER (WHERE type <> 'SALE') AS adjustments
+      SUM(amount) FILTER (WHERE type IN ('RETURN', 'DISCOUNT')) AS adjustments
     FROM sales WHERE sales_date BETWEEN ${start}::date AND ${end}::date GROUP BY 1`;
   return fillMonths(range, rows, (month, row) => ({
     month,
@@ -71,7 +71,7 @@ export type SalesMonth = Awaited<ReturnType<typeof salesByMonth>>[number];
 export async function salesByYear(fiscalYearStartMonth: number, today = businessToday()) {
   const rows = await db.$queryRaw<{ year: number; amount: Numeric; cost: Numeric; adjustments: Numeric }[]>`
     SELECT EXTRACT(YEAR FROM sales_date - make_interval(months => ${fiscalYearStartMonth - 1}::int))::int AS year,
-      SUM(amount) AS amount, SUM(cost) AS cost, SUM(amount) FILTER (WHERE type <> 'SALE') AS adjustments
+      SUM(amount) AS amount, SUM(cost) AS cost, SUM(amount) FILTER (WHERE type IN ('RETURN', 'DISCOUNT')) AS adjustments
     FROM sales GROUP BY 1 ORDER BY 1`;
   const current = Number(fiscalYearStart(today.slice(0, 7), fiscalYearStartMonth).slice(0, 4));
   const first = rows[0]?.year ?? current;

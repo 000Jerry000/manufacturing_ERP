@@ -3,6 +3,7 @@
 import {
   acceptShipmentSchema,
   reverseSaleSchema,
+  salesChargeSchema,
   salesDiscountSchema,
   salesReturnSchema,
 } from "@/features/sales/schema";
@@ -37,6 +38,12 @@ export const createSalesDiscountAction = authorizedMutation({
   permission,
   schema: salesDiscountSchema,
   handler: service.createSalesDiscount,
+});
+
+export const createSalesChargeAction = authorizedMutation({
+  permission,
+  schema: salesChargeSchema,
+  handler: service.createSalesCharge,
 });
 
 export const cancelAdjustmentAction = authorizedMutation({

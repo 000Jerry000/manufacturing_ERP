@@ -15,6 +15,7 @@ import {
   withdrawSalesOrderAction,
 } from "@/features/sales-orders/actions";
 import type { SalesOrderDetail } from "@/features/sales-orders/queries";
+import { SalesChargeButton } from "@/features/sales/sale-actions";
 import type { CurrentUser } from "@/server/auth/session";
 
 export function SalesOrderActions({ order, user }: { order: SalesOrderDetail; user: CurrentUser }) {
@@ -28,6 +29,9 @@ export function SalesOrderActions({ order, user }: { order: SalesOrderDetail; us
   return (
     <>
       {canViewSalesPrice(user.permissions) && <PdfLink href={`/sales-orders/${id}/pdf`}>注文請書</PdfLink>}
+      {["CONFIRMED", "COMPLETED"].includes(status) && user.permissions.has("sales.edit") && (
+        <SalesChargeButton salesOrderId={id} />
+      )}
       {["DRAFT", "PENDING", "CONFIRMED"].includes(status) && canEdit && !isStarted && (
         <ActionButton
           action={cancelSalesOrderAction}

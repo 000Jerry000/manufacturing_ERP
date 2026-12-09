@@ -18,7 +18,7 @@ export const saleColumns = (showCost: boolean): readonly Column<SaleLineRow>[] =
   ["得意先コード", ({ sale }) => sale.customer.code],
   ["得意先名", ({ sale }) => sale.customer.name],
   ["受注番号", ({ sale }) => sale.salesOrder.number],
-  ["出荷番号", ({ sale }) => sale.shipment.number],
+  ["出荷番号", ({ sale }) => sale.shipment?.number ?? ""],
   ["営業担当", ({ sale }) => sale.salesOrder.salesRep?.name ?? ""],
   ["製品コード", ({ line }) => line.item?.code ?? ""],
   ["品名", ({ line }) => line.name],

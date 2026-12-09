@@ -4,7 +4,12 @@ import type { SaleType } from "@/generated/prisma/enums";
 import { optionalDecimal, positiveDecimal, requiredDate, requiredText, versionedId } from "@/lib/fields";
 import { listParams } from "@/lib/list-params";
 
-export const SALE_TYPE_LABELS: Record<SaleType, string> = { SALE: "売上", RETURN: "返品", DISCOUNT: "値引" };
+export const SALE_TYPE_LABELS: Record<SaleType, string> = {
+  SALE: "売上",
+  RETURN: "返品",
+  DISCOUNT: "値引",
+  CHARGE: "追加請求",
+};
 
 export const SALE_STATUS = {
   UNBILLED: { label: "未請求", tone: "warning" },
@@ -59,6 +64,27 @@ export const salesDiscountSchema = z.object({
 });
 
 export type SalesDiscountInput = z.output<typeof salesDiscountSchema>;
+
+/**
+ * 追加請求。型代・送料・設計費など、受注に付けて請求する出荷によらない売上。
+ * 売上を選んだ場合は、単価の訂正による増額として、その売上に結び付ける
+ */
+export const salesChargeSchema = z.object({
+  salesOrderId: z.uuid(),
+  originalId: z
+    .union([z.literal(""), z.uuid()])
+    .optional()
+    .transform((value) => value || null),
+  salesDate: requiredDate("計上日"),
+  name: requiredText("品名", 100),
+  quantity: positiveDecimal({ label: "数量", integerDigits: 11, scale: 3 }),
+  unit: requiredText("単位", 10),
+  unitPrice: positiveDecimal({ label: "単価", integerDigits: 12, scale: 2 }),
+  taxRate: z.enum(["0", "8", "10"], "税率を選択してください").transform(Number),
+  reason,
+});
+
+export type SalesChargeInput = z.output<typeof salesChargeSchema>;
 
 /** 売上は変更しないので、版の確認は行わない。二重の取消は DB の一意制約でも防ぐ */
 export const reverseSaleSchema = z.object({ id: z.uuid(), reason: requiredText("理由", 300) });

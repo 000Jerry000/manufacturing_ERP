@@ -52,7 +52,7 @@ export default async function IndividualInvoicePage({ searchParams }: PageProps<
             type: saleTypeLabel(sale),
             salesDate: formatDate(sale.salesDate),
             orderNumber: sale.salesOrder.number,
-            shipmentNumber: sale.shipment.number,
+            shipmentNumber: sale.shipment?.number ?? "",
             name: sale.lines[0]!.name + (sale.lines.length > 1 ? ` ほか${sale.lines.length - 1}件` : ""),
             amount: sale.amount.toString(),
             lines: sale.lines.map((line) => ({ amount: line.amount.toString(), taxRate: line.taxRate })),

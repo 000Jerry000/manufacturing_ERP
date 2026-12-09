@@ -134,11 +134,14 @@ export default async function InvoiceDetailPage({ params }: PageProps<"/invoices
           },
           {
             label: "出荷番号",
-            value: ({ saleLine: { sale }, shipmentNumber }) => (
-              <RelatedLink href={`/shipments/${sale.shipmentId}`} allowed={permissions.has("shipments.view")}>
-                {shipmentNumber}
-              </RelatedLink>
-            ),
+            value: ({ saleLine: { sale }, shipmentNumber }) =>
+              sale.shipmentId ? (
+                <RelatedLink href={`/shipments/${sale.shipmentId}`} allowed={permissions.has("shipments.view")}>
+                  {shipmentNumber}
+                </RelatedLink>
+              ) : (
+                "–"
+              ),
           },
           {
             label: "品名",
