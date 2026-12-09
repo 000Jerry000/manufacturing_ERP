@@ -1,47 +1,31 @@
 /**
- * 初期データの登録。何度実行しても既存データは上書きしない。
+ * デモデータの登録。架空の会社のマスタ、デモアカウント、取引の履歴を登録する。何度実行しても既存データは上書きしない。
  *
- *   npm run db:seed          マスタと、運用開始から昨日までの取引
- *   npm run db:seed:masters  マスタだけ
+ *   npm run db:seed:demo          マスタと、運用開始から昨日までの取引
+ *   npm run db:seed:demo:masters  マスタだけ
  *
  * パスワードは DEMO_USER_PASSWORD にする。--demo を付けると、発表用のデモ環境の原本を作る(scripts/demo.ts を参照)。
+ *
+ * 本番のデータベースには登録しない。手元の PC のデータベースだけで実行でき、ほかへは npm run db:copy で送る。
+ * 本番の初期設定は npm run db:init で行う(scripts/init-production.ts)。
  */
 import "dotenv/config";
+import { describeDatabase, isLocalDatabase } from "../scripts/database-url";
 import { createUser, updateUser } from "@/features/users/service";
 import { DEMO_ACCOUNTS } from "@/lib/demo-accounts";
 import { businessToday } from "@/lib/format";
 import { newPasswordSchema } from "@/lib/password-policy";
-import { ROLE_CODES, ROLE_DEFAULTS, withRequiredViews } from "@/lib/permissions";
 import { db } from "@/server/db";
 import { clockInToday, seedDemoHistory } from "./seed/demo";
 import { DEMO_PASSWORDS } from "./seed/demo-credentials";
 import { SEED_CONTEXT, openingDate } from "./seed/helpers";
 import { seedMasters } from "./seed/masters";
 import { seedProduction } from "./seed/production";
+import { seedRoles } from "./seed/roles";
 
 /** 発表用のデモ環境の原本。README に載せたパスワードを使い、今日の出勤は、写すときに記録する */
 const isDemo = process.argv.includes("--demo");
 const isMastersOnly = process.argv.includes("--masters-only");
-
-async function seedRoles() {
-  for (const [index, code] of ROLE_CODES.entries()) {
-    const { name, description, permissions } = ROLE_DEFAULTS[code];
-    const existing = await db.role.findUnique({ where: { code } });
-    if (existing) continue;
-    await db.role.create({
-      data: {
-        code,
-        name,
-        description,
-        sortOrder: (index + 1) * 10,
-        isSystem: true,
-        permissions: {
-          create: withRequiredViews(permissions).map((permission) => ({ permission })),
-        },
-      },
-    });
-  }
-}
 
 async function seedCompany() {
   await db.companySetting.upsert({
@@ -110,7 +94,21 @@ async function report(title: string, counts: Record<string, Promise<number>>) {
   console.log(`${title}(${parts.join("、")})`);
 }
 
+/** 本番のデータベースに、架空の会社と、パスワードを共有するデモアカウントを登録しないようにする */
+function assertLocalDatabase() {
+  if (process.env.VERCEL) throw new Error("Vercel のビルドでは、デモデータを登録しません。");
+  if (isLocalDatabase(process.env.DATABASE_URL ?? "")) return;
+  throw new Error(
+    [
+      `デモデータは、手元の PC のデータベースにだけ登録します(接続先: ${describeDatabase(process.env.DATABASE_URL ?? "")})。`,
+      "デモ用に用意したデータベースへは、手元で登録してから npm run db:copy で送ってください(docs/deployment.md を参照)。",
+      "本番の初期設定には npm run db:init を使います。",
+    ].join("\n"),
+  );
+}
+
 async function main() {
+  assertLocalDatabase();
   await seedRoles();
   await seedCompany();
   await seedMasters({ withHistory: !isMastersOnly });

@@ -30,7 +30,8 @@ const DEFAULT_PORT = "3000";
 const environment = (database: string, port = DEFAULT_PORT) => ({
   ...process.env,
   DATABASE_URL: `${LOCAL_SERVER_URL}/${database}`,
-  DIRECT_DATABASE_URL: "",
+  DIRECT_URL: "",
+  DATABASE_URL_UNPOOLED: "",
   BETTER_AUTH_URL: `http://localhost:${port}`,
   // .env がなくても動くように、起動するたびに作る。起動し直すと、ログインもやり直しになる
   BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET || randomBytes(32).toString("base64"),

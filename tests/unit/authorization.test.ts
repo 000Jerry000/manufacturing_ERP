@@ -37,12 +37,26 @@ describe("サーバー側での権限の確認", () => {
     for (const { file, text } of unguarded) expect(text, file).toContain("await requireUser()");
   });
 
+  /** ログインせずに使う入り口。稼働の確認は、利用者のデータを返さない */
+  const PUBLIC_ROUTES = ["src/app/api/health/route.ts"];
+
   it("すべての出力と PDF で、権限を確認する", () => {
-    const routes = sources("src/app/**/route.ts").filter(({ file }) => !file.startsWith("src/app/api/auth/"));
+    const routes = sources("src/app/**/route.ts").filter(
+      ({ file }) => !file.startsWith("src/app/api/auth/") && !PUBLIC_ROUTES.includes(file),
+    );
     expect(routes.length).toBeGreaterThan(50);
     expect(routes.filter(({ text }) => !/GET = (authorizedRoute|documentPdfRoute)\(/.test(text)).map(({ file }) => file)).toEqual([]);
     // 別の方法で公開する入り口がないこと
     expect(routes.filter(({ text }) => /export (async )?function/.test(text)).map(({ file }) => file)).toEqual([]);
+  });
+
+  it("ログインせずに使う入り口は、稼働の確認だけで、データを読むのは会社の設定の有無だけ", () => {
+    const routes = sources("src/app/api/**/route.ts").filter(({ file }) => !file.startsWith("src/app/api/auth/"));
+    expect(routes.map(({ file }) => file)).toEqual(PUBLIC_ROUTES);
+    const [health] = routes;
+    expect(health!.text.match(/db\.\w+\.\w+\(/g)).toEqual(["db.companySetting.findUnique("]);
+    expect(health!.text).toContain("select: { id: true }");
+    expect(health!.text).not.toMatch(/export const (POST|PUT|PATCH|DELETE)/);
   });
 
   it("すべてのサーバーアクションで、権限かログインを確認する", () => {

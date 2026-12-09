@@ -8,7 +8,8 @@ export type TestDatabase = "erp_test" | "erp_e2e" | "erp_demo_test";
 export function testEnvironment(database: TestDatabase, baseUrl = "http://localhost:3000") {
   return {
     DATABASE_URL: `${process.env.TEST_DATABASE_SERVER ?? LOCAL_SERVER_URL}/${database}`,
-    DIRECT_DATABASE_URL: "",
+    DIRECT_URL: "",
+    DATABASE_URL_UNPOOLED: "",
     BETTER_AUTH_SECRET: "test-only-secret-test-only-secret-0000",
     BETTER_AUTH_URL: baseUrl,
     DEMO_USER_PASSWORD: DEMO_PASSWORD,

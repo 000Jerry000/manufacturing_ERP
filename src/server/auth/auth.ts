@@ -13,7 +13,9 @@ export const ACCOUNT_DISABLED_CODE = "ACCOUNT_DISABLED";
 
 export const auth = betterAuth({
   appName: "Manufacturing ERP Pro",
-  baseURL: env.BETTER_AUTH_URL,
+  baseURL: env.APP_URL,
+  // Vercel では、本番のドメインのほか、デプロイごとの URL からもログインできるようにする
+  trustedOrigins: env.TRUSTED_ORIGINS,
   secret: env.BETTER_AUTH_SECRET,
   telemetry: { enabled: false },
   database: prismaAdapter(db, { provider: "postgresql" }),

@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev -H localhost",
     "build": "prisma generate && next build",
+    "vercel-build": "prisma generate && next build && tsx scripts/migrate.ts --vercel",
     "start": "next start -H localhost",
     "lint": "eslint .",
     "postinstall": "prisma generate",
@@ -16,12 +17,15 @@
     "db:stop": "tsx scripts/local-db.ts stop",
     "db:status": "tsx scripts/local-db.ts status",
     "db:generate": "prisma generate",
-    "db:migrate": "prisma migrate dev",
-    "db:deploy": "prisma migrate deploy",
-    "db:seed": "prisma db seed",
-    "db:seed:masters": "prisma db seed -- --masters-only",
-    "db:reset": "prisma migrate reset && prisma db seed",
+    "db:migrate": "tsx scripts/assert-local-database.ts && prisma migrate dev",
+    "db:deploy": "tsx scripts/migrate.ts",
+    "db:migrate:status": "tsx scripts/migrate.ts --check",
+    "db:init": "tsx --conditions=react-server scripts/init-production.ts",
+    "db:seed:demo": "prisma db seed",
+    "db:seed:demo:masters": "prisma db seed -- --masters-only",
+    "db:reset": "tsx scripts/assert-local-database.ts && prisma migrate reset && prisma db seed",
     "db:copy": "tsx scripts/copy-database.ts",
+    "verify:deployment": "tsx scripts/verify-deployment.ts",
     "demo:reset": "tsx scripts/demo.ts reset",
     "demo:start": "tsx scripts/demo.ts start"
   },
@@ -68,7 +72,7 @@
     "vitest": "^5.1.2"
   },
   "engines": {
-    "node": ">=22.12"
+    "node": ">=22.12 <27"
   },
   "allowScripts": {
     "@embedded-postgres/linux-x64@17.12.0-beta.19": true,

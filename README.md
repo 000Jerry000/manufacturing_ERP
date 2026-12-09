@@ -78,14 +78,15 @@ npm install
 cp .env.example .env      # BETTER_AUTH_SECRET と DEMO_USER_PASSWORD を設定
 npm run db:start          # 開発用 PostgreSQL 17 を起動(127.0.0.1:5433)
 npm run db:deploy         # マイグレーションを適用
-npm run db:seed           # マスタと、6 か月分の取引を登録(数分かかります)
+npm run db:seed:demo      # デモデータ(マスタと、6 か月分の取引)を登録(数分かかります)
 npm run dev               # http://localhost:3000
 ```
 
 - ログイン ID はデモ環境と同じで、パスワードは全員が `.env` の `DEMO_USER_PASSWORD` になります。
 - 開発用 PostgreSQL は npm パッケージ `embedded-postgres` に同梱のものです。データは `.local/postgres` に保存され、PC の再起動後は `npm run db:start` で再開します。停止は `npm run db:stop` です。
 - 取引の日付は、登録した日を基準に決まります。時間がたって古くなったら、`npm run db:reset` で作り直せます(開発用データベースの内容は、すべて消えます)。
-- `npm run db:seed` をもう一度実行すると、不足しているマスタだけを補います。取引は、取引や勤怠の記録が 1 件もないときだけ登録します。登録を途中で止めたときは、`npm run db:reset` でやり直してください。取引が不要な場合は `npm run db:seed:masters` を使います。
+- `npm run db:seed:demo` をもう一度実行すると、不足しているマスタだけを補います。取引は、取引や勤怠の記録が 1 件もないときだけ登録します。登録を途中で止めたときは、`npm run db:reset` でやり直してください。取引が不要な場合は `npm run db:seed:demo:masters` を使います。
+- デモデータの登録(`db:seed:demo`)と作り直し(`db:reset`、`db:migrate`)は、手元の PC のデータベースにだけ使えます。本番のデータベースは `npm run db:deploy` と `npm run db:init` で用意します([デプロイ](docs/deployment.md))。
 - 既存の PostgreSQL を使う場合は、`.env` の `DATABASE_URL` を変更し、`db:start` を省略してください。
 - Linux x64 以外では、npm が `embedded-postgres` のインストールスクリプトの許可を求めることがあります。`npm install-scripts ls` で内容を確認してから許可してください。
 
@@ -109,4 +110,4 @@ npm run test:e2e    # 画面テスト(本番ビルドを erp_e2e データベー
 - [品質検証の報告書](docs/qa-report.md): 26 の機能の検証、見つけて直した不具合、残っている制限、公開できる状態かどうか
 - [アーキテクチャ](docs/architecture.md): 構成、権限と監査の仕組み、画面の共通ルール、帳票と出力、モジュールの追加手順
 - [データベース](docs/database.md): テーブル、制約、設計方針、要件の名称との対応
-- [デプロイ](docs/deployment.md): Vercel と Neon での公開、自社のサーバーでの運用
+- [デプロイ](docs/deployment.md): Vercel(`iad1`)と Neon での公開、環境変数、マイグレーション、本番の初期設定、デモアカウントの用意、困ったとき
