@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { StatusTone } from "@/components/common/status-badge";
-import type { InspectionResult, InspectionStatus, InspectionType } from "@/generated/prisma/enums";
+import type { InspectionResult, InspectionStatus, InspectionType, RejectDisposition } from "@/generated/prisma/enums";
 import {
   decimal,
   enumOf,
@@ -36,6 +36,19 @@ export const INSPECTION_RESULT: Record<InspectionResult, { label: string; tone: 
   SPECIAL: { label: "特別採用", tone: "warning" },
   FAILED: { label: "不合格", tone: "danger" },
 };
+
+/** 受入検査で不合格にした品物の扱い */
+export const REJECT_DISPOSITION_LABELS: Record<RejectDisposition, string> = {
+  RETURN_REPLACE: "仕入先へ返品し、代替品を受け取る",
+  RETURN_REFUND: "仕入先へ返品し、代金を引いてもらう",
+  SCRAP: "社内で廃棄する",
+};
+
+/** 受入検査で、在庫から除く範囲 */
+export const REJECT_SCOPE_LABELS = {
+  DEFECTS: "不合格数だけを除く(選別した場合)",
+  LOT: "ロット全体を不合格にする",
+} as const;
 
 type Outcome = {
   quantity: DecimalInput;
@@ -115,6 +128,13 @@ export const inspectionSchema = z
     notes: optionalText(1000),
     measurements: z.array(measurement).min(1, "検査項目を1つ以上入力してください").max(50),
     defects: z.array(defect).max(20),
+    /** 受入検査だけで使う。抜き取りで不合格になったロットを、全数不合格にするか */
+    rejectScope: enumOf(REJECT_SCOPE_LABELS, "不合格の範囲").default("DEFECTS"),
+    /** 受入検査だけで使う。在庫から除く品物があるときに選ぶ */
+    disposition: z
+      .union([z.literal(""), enumOf(REJECT_DISPOSITION_LABELS, "不合格品の扱い")], "不合格品の扱いを選択してください")
+      .optional()
+      .transform((value) => value || null),
   })
   .superRefine((value, context) => {
     if (value.type !== "IN_PROCESS" && !value.warehouseId) {

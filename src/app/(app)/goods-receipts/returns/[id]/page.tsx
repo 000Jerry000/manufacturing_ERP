@@ -42,6 +42,7 @@ export default async function PurchaseReturnDetailPage({ params }: PageProps<"/g
         ]}
         actions={
           !document.cancelledAt &&
+          !document.inspection &&
           permissions.has("goodsReceipts.edit") && (
             <ActionButton
               action={cancelPurchaseReturnAction}
@@ -86,6 +87,20 @@ export default async function PurchaseReturnDetailPage({ params }: PageProps<"/g
             ["返品日", formatDate(document.returnDate)],
             ["返品の理由", document.reason],
             ["返品後の扱い", RETURN_HANDLING_LABELS[handlingOf(document)]],
+            ...(document.inspection
+              ? ([
+                  [
+                    "受入検査",
+                    <RelatedLink
+                      key="inspection"
+                      href={`/inspections/${document.inspection.id}`}
+                      allowed={permissions.has("inspections.view")}
+                    >
+                      {document.inspection.number}(検査の承認で返品。取り消す場合は検査を取り消します)
+                    </RelatedLink>,
+                  ],
+                ] as const)
+              : []),
           ]}
         />
         <DetailCard

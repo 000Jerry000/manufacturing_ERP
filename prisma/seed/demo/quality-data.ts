@@ -139,8 +139,8 @@ export const CASES: Record<string, CaseSeed[]> = {
     {
       description: "材料の表面に、深さ0.5mmほどのきずがあった。",
       cause: "仕入先での積み込みのときに、つり具が当たっていた。",
-      disposition: "OTHER",
-      dispositionNotes: "きずのある部分を切り落とし、残りを短い部品に使った。",
+      disposition: "RETURN",
+      dispositionNotes: "受入検査の承認で、きずのある材料を仕入先へ返品し、代替品を受け取った。",
       actions: [
         { type: "IMMEDIATE", description: "同じ入荷の残りを全数確認する", result: "残りにきずがないことを確かめた。", verification: "確認の記録を見て、使ってよいと判断した。", assignee: "E0019" },
         { type: "PREVENTIVE", description: "仕入先に、当て布を使うよう依頼する", result: "仕入先から、当て布を使う手順に変えたと回答を受けた。", verification: "次の入荷で、きずがないことを確認した。", assignee: "E0006" },

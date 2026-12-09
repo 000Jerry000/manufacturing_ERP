@@ -12,8 +12,9 @@ import {
   retireEmployee,
 } from "@/features/employees/service";
 import { materialLifecycle, productLifecycle } from "@/features/items/lifecycle";
-import { createMaterialSchema } from "@/features/materials/schema";
-import { createMaterial } from "@/features/materials/service";
+import { createMaterialSchema, updateMaterialSchema } from "@/features/materials/schema";
+import { createMaterial, updateMaterial } from "@/features/materials/service";
+import { updateProcess } from "@/features/processes/service";
 import { updateBom } from "@/features/products/bom-service";
 import { createProductSchema } from "@/features/products/schema";
 import { listWhereUsed } from "@/features/products/queries";
@@ -57,25 +58,22 @@ const changeCustomer = (id: string, overrides: Parameters<typeof customerInput>[
   return updateCustomer(SYSTEM_CONTEXT, input.id, input.version, input.values);
 };
 
-const newMaterial = (code = "") =>
-  createMaterial(
-    SYSTEM_CONTEXT,
-    createMaterialSchema.parse({
-      code,
-      name: "試験材料",
-      categoryId: steel.id,
-      grade: "S45C",
-      dimensions: "",
-      unit: "kg",
-      standardCost: "100",
-      orderLot: "1",
-      safetyStock: "0",
-      reorderPoint: "0",
-      leadTimeDays: "1",
-      defaultSupplierId: "",
-      notes: "",
-    }),
-  );
+const materialInput = {
+  name: "試験材料",
+  categoryId: steel.id,
+  grade: "S45C",
+  dimensions: "",
+  unit: "kg",
+  standardCost: "100",
+  orderLot: "1",
+  safetyStock: "0",
+  reorderPoint: "0",
+  leadTimeDays: "1",
+  defaultSupplierId: "",
+  notes: "",
+};
+
+const newMaterial = (code = "") => createMaterial(SYSTEM_CONTEXT, createMaterialSchema.parse({ ...materialInput, code }));
 
 const productInput = (categoryId = precisionPart.id) =>
   createProductSchema.parse({
@@ -279,6 +277,50 @@ describe("製品と材料", () => {
     await expect(setBom(other.id, [material.id])).rejects.toMatchObject({
       fieldErrors: { "lines.0.componentItemId": "使用停止の品目は、新しく追加できません" },
     });
+  });
+
+  it("入出庫や伝票、部品構成で使った品目は、単位を変更できない", async () => {
+    const [product, material] = await Promise.all([newProduct(), newMaterial()]);
+    const materialValues = (unit: string) =>
+      updateMaterialSchema.parse({
+        id: material.id,
+        version: 1,
+        values: { ...materialInput, unit },
+      });
+    // まだ使っていなければ変更できる
+    const first = materialValues("本");
+    await updateMaterial(SYSTEM_CONTEXT, first.id, first.version, first.values);
+    await setBom(product.id, [material.id]);
+    const second = materialValues("kg");
+    await expect(
+      updateMaterial(SYSTEM_CONTEXT, second.id, await versionOf(material.id), second.values),
+    ).rejects.toThrow("単位(本)を変更できません");
+    // 単位以外は変更できる
+    const renamed = updateMaterialSchema.parse({
+      id: material.id,
+      version: 1,
+      values: { ...materialInput, unit: "本", name: "改名した材料" },
+    });
+    await updateMaterial(SYSTEM_CONTEXT, renamed.id, await versionOf(material.id), renamed.values);
+    await productLifecycle.remove(SYSTEM_CONTEXT, product.id);
+    await materialLifecycle.remove(SYSTEM_CONTEXT, material.id);
+  });
+
+  it("使用中の工程順序で使う工程は、社内と外注を切り替えられない", async () => {
+    const process = await db.process.findUniqueOrThrow({ where: { code: "OP020" } });
+    const values = {
+      name: process.name,
+      type: "OUTSOURCED" as const,
+      supplierId: null,
+      dailyCapacityMinutes: process.dailyCapacityMinutes,
+      sortOrder: process.sortOrder,
+      notes: process.notes,
+    };
+    await expect(updateProcess(SYSTEM_CONTEXT, process.id, process.version, values)).rejects.toThrow(
+      "社内と外注を切り替えられません",
+    );
+    // 区分を変えなければ、ほかの項目は変更できる
+    await updateProcess(SYSTEM_CONTEXT, process.id, process.version, { ...values, type: "INTERNAL" });
   });
 
   it("構成に使われている材料は削除できない", async () => {

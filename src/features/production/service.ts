@@ -18,12 +18,14 @@ import {
 } from "@/features/production/queries";
 import { scheduleBackward, scheduleForward, stepDays } from "@/features/production/schedule";
 import { type AssignmentInput, PRODUCTION_STATUS, type ProductionPlanInput } from "@/features/production/schema";
+import { activeOrderLine, purchaseRequestInclude } from "@/features/purchase-requests/queries";
+import { PURCHASE_REQUEST_STATUS_LABELS } from "@/features/purchase-requests/schema";
 import { requirementFor } from "@/features/products/bom";
 import { getBomOn, getCurrentRouting } from "@/features/products/queries";
 import type { Prisma } from "@/generated/prisma/client";
 import type { ProductionOrderStatus } from "@/generated/prisma/enums";
 import { describe, diffDescriptions } from "@/lib/audit";
-import { businessToday, formatDate, fromIsoDate, toIsoDate } from "@/lib/format";
+import { businessToday, formatDate, formatDecimal, fromIsoDate, toIsoDate } from "@/lib/format";
 import { type Decimal, sum, toDecimal } from "@/lib/money";
 import { assertStatus, usersWithPermission } from "@/server/approvals";
 import { writeAudit } from "@/server/audit";
@@ -148,13 +150,17 @@ async function buildPlan(
   };
 }
 
+/** 受注に結び付ける計画で、不良を見込んで残りの数より多く作れる割合。これより多く作る分は、在庫用の計画にする */
+export const PLAN_ALLOWANCE_RATE = "1.1";
+
 /**
  * 受注の取消や変更と同時に計画ができないよう、受注の行をロックして確認する。
  * 必要な数をすでに計画している明細は断る。分けて作る計画と、不良で足りなくなった分の計画は登録できる。
+ * 不良を見込んで多めに作る分は、残りの数の 1 割までにする。
  */
 async function assertPlannableLine(
   tx: Prisma.TransactionClient,
-  { salesOrderLineId: lineId, itemId }: ProductionPlanInput,
+  { salesOrderLineId: lineId, itemId, quantity }: ProductionPlanInput,
   editingId?: string,
 ) {
   if (!lineId) return;
@@ -172,6 +178,11 @@ async function assertPlannableLine(
         ? `受注「${order.number}」のこの明細は、必要な数をすでに計画しています(${numbers})。余分に作る場合は、受注に結び付けずに、在庫用の計画を登録してください。`
         : `受注「${order.number}」のこの明細は、すべて出荷しています。`,
     );
+  }
+  const limit = unplanned.mul(PLAN_ALLOWANCE_RATE).ceil();
+  if (toDecimal(quantity).gt(limit)) {
+    const message = `受注「${order.number}」の残りは ${formatDecimal(unplanned)} です。不良を見込んで多めに作る場合も、${formatDecimal(limit)} までにしてください。それより多く作る分は、受注に結び付けずに、在庫用の計画を登録してください。`;
+    throw new BusinessError(message, { quantity: message });
   }
 }
 
@@ -468,7 +479,46 @@ export async function cancelProductionOrder(context: ServiceContext, target: Tar
       data: { cancelReason: reason },
       details: { 取消理由: reason },
     });
+    await closeShortageRequests(tx, context, row, reason);
   });
+}
+
+/**
+ * 取り消した製造指示のために出した、部材の購買依頼を終わらせる。
+ * まだ発注していない依頼は取り消し、一部を発注した依頼は残りを打ち切る。発注したものは、発注の画面で扱う。
+ */
+async function closeShortageRequests(
+  tx: Prisma.TransactionClient,
+  context: ServiceContext,
+  order: ProductionOrderDetail,
+  reason: string,
+) {
+  const requests = await tx.purchaseRequest.findMany({
+    where: { productionOrderId: order.id, status: { in: ["DRAFT", "PENDING", "APPROVED"] } },
+    select: { id: true },
+  });
+  for (const { id } of requests) {
+    await lockRow(tx, "purchase_requests", id);
+    const request = await tx.purchaseRequest.findUniqueOrThrow({ where: { id }, include: purchaseRequestInclude });
+    const ordered = request.lines.filter(activeOrderLine).length;
+    if (ordered === request.lines.length) continue;
+    const to = ordered === 0 ? "CANCELLED" : "CLOSED";
+    const closeReason = `製造指示「${order.number}」の取消: ${reason}`.slice(0, 500);
+    await tx.purchaseRequest.update({
+      where: { id },
+      data: { status: to, closeReason, version: { increment: 1 } },
+    });
+    const label = `${request.number} ${request.purpose}`;
+    await auditStatusChange(tx, context, {
+      entityType: "purchaseRequest",
+      entityId: id,
+      label,
+      summary: `購買依頼「${label}」を${to === "CANCELLED" ? "取り消しました" : "打ち切りました"}`,
+      before: PURCHASE_REQUEST_STATUS_LABELS[request.status],
+      after: PURCHASE_REQUEST_STATUS_LABELS[to],
+      details: { 理由: closeReason },
+    });
+  }
 }
 
 /**

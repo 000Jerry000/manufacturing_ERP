@@ -18,8 +18,9 @@ import { assertIssued } from "@/features/production/materials";
 import { applyProgress, loadProductionForUpdate } from "@/features/production/progress";
 import { productionLabel, transitionProduction } from "@/features/production/service";
 import { returnableInclude, returnedQuantityOf } from "@/features/purchase-returns/queries";
+import { cancelInspectionReturn, returnRejectedGoods } from "@/features/purchase-returns/service";
 import type { Prisma } from "@/generated/prisma/client";
-import type { InspectionStatus, InspectionType } from "@/generated/prisma/enums";
+import type { InspectionResult, InspectionStatus, InspectionType } from "@/generated/prisma/enums";
 import { describe, diffDescriptions, removedDescription } from "@/lib/audit";
 import { businessToday, formatDecimal, fromIsoDate } from "@/lib/format";
 import { Decimal, type DecimalInput, sum, toDecimal } from "@/lib/money";
@@ -63,6 +64,8 @@ type Subject = {
   processId: string | null;
   /** 検査できる上限。最終検査では、この全数を検査する */
   available: Decimal;
+  /** 受入検査で、発注の残りを打ち切っているか。代替品を受け取れない */
+  isOrderClosed?: boolean;
   data: Pick<
     Prisma.InspectionUncheckedCreateInput,
     "goodsReceiptLineId" | "productionOrderId" | "operationId"
@@ -82,7 +85,7 @@ async function resolveSubject(
     const line = await tx.goodsReceiptLine.findUnique({
       where: { id: targetId },
       include: {
-        goodsReceipt: true,
+        goodsReceipt: { include: { purchaseOrder: { select: { closeReason: true } } } },
         returnLines: returnableInclude.returnLines,
         purchaseOrderLine: { include: { item: true } },
       },
@@ -95,6 +98,7 @@ async function resolveSubject(
       unit: item.unit,
       processId: null,
       available: toDecimal(line.acceptedQuantity).sub(returnedQuantityOf(line)),
+      isOrderClosed: !!line.goodsReceipt.purchaseOrder.closeReason,
       data: { goodsReceiptLineId: line.id },
     };
   }
@@ -177,6 +181,49 @@ function assertSampling(subject: Subject, standard: StandardDetail, input: Inspe
   throw new BusinessError(`${message}。`, { quantity: message });
 }
 
+/**
+ * 受入検査で、在庫から除く数と、その扱いを決める。
+ * 抜き取りで不合格になったロットは全数を除ける。選別した場合は、不合格数だけを除く。
+ */
+function resolveRejection(
+  subject: Subject,
+  input: InspectionInput,
+  result: InspectionResult,
+  defectQuantity: Decimal,
+) {
+  const none = { rejectsLot: false, rejectedQuantity: "0", disposition: null };
+  if (input.type !== "RECEIVING") return none;
+  const rejectsLot = input.rejectScope === "LOT";
+  if (rejectsLot && result !== "FAILED") {
+    const message = "ロット全体を不合格にできるのは、検査が不合格のときだけです";
+    throw new BusinessError(`${message}。`, { rejectScope: message });
+  }
+  const rejected = rejectsLot ? subject.available : defectQuantity;
+  if (rejected.isZero()) return none;
+  if (!input.disposition) {
+    const message = "不合格品の扱いを選択してください";
+    throw new BusinessError(`${message}。`, { disposition: message });
+  }
+  if (input.disposition === "RETURN_REPLACE" && subject.isOrderClosed) {
+    const message = "残りの入荷を打ち切った発注では、代替品を受け取れません";
+    throw new BusinessError(`${message}。`, { disposition: message });
+  }
+  return { rejectsLot, rejectedQuantity: rejected.toString(), disposition: input.disposition };
+}
+
+/** 入荷の 1 明細に、受入検査は 1 つまで。取り消した検査は数えない */
+async function assertFirstReceivingInspection(
+  tx: Prisma.TransactionClient,
+  input: InspectionInput,
+  before?: InspectionDetail,
+) {
+  if (input.type !== "RECEIVING") return;
+  const other = await tx.inspection.findFirst({
+    where: { goodsReceiptLineId: input.targetId, status: { not: "CANCELLED" }, id: { not: before?.id } },
+  });
+  if (other) throw duplicateReceiving(other.number);
+}
+
 /** 検査基準の項目は、すべて測定する。名前や規格は、画面から届いた値ではなく基準の値を使う */
 function resolveMeasurements(input: InspectionInput, standard: StandardDetail | null) {
   const items = standard?.items ?? [];
@@ -221,6 +268,7 @@ async function buildData(
   before?: InspectionDetail,
 ) {
   const subject = await resolveSubject(tx, input.type, input.targetId);
+  await assertFirstReceivingInspection(tx, input, before);
   const defectQuantity = assertQuantities(subject, input);
   const standard = await resolveStandard(tx, subject, input, before);
   const measurements = resolveMeasurements(input, standard);
@@ -230,6 +278,7 @@ async function buildData(
     const message = "規格を外れた項目があります。特別採用とする理由を備考に入力してください";
     throw new BusinessError(`${message}。`, { notes: message });
   }
+  const rejection = resolveRejection(subject, input, result, defectQuantity);
   await assertSelectableDefects(
     tx,
     input.defects.map((line) => line.defectCategoryId),
@@ -260,6 +309,7 @@ async function buildData(
       defectQuantity: defectQuantity.toString(),
       allowedDefectRate,
       result,
+      ...rejection,
       notes: input.notes,
     },
     measurements,
@@ -269,6 +319,11 @@ async function buildData(
 
 const duplicateFinal = () =>
   new BusinessError("この製造指示の最終検査は、既に登録されています。画面を再読み込みしてください。");
+
+const duplicateReceiving = (number?: string) =>
+  new BusinessError(
+    `この入荷の明細には、既に受入検査${number ? `「${number}」` : ""}があります。検査をやり直す場合は、その検査を編集するか、取り消してください。`,
+  );
 
 export async function createInspection(context: ServiceContext, input: InspectionInput) {
   return db
@@ -296,7 +351,7 @@ export async function createInspection(context: ServiceContext, input: Inspectio
       return { id: row.id, number: row.number };
     })
     .catch((error: unknown) => {
-      if (isUniqueViolation(error)) throw duplicateFinal();
+      if (isUniqueViolation(error)) throw input.type === "FINAL" ? duplicateFinal() : duplicateReceiving();
       throw error;
     });
 }
@@ -306,7 +361,12 @@ async function findForUpdate(tx: Prisma.TransactionClient, { id, version }: Targ
   const found = await tx.inspection.findUnique({ where: { id } });
   if (!found) throw new BusinessError("対象の検査が見つかりません。削除された可能性があります。");
   if (found.goodsReceiptLineId) {
-    const line = await tx.goodsReceiptLine.findUniqueOrThrow({ where: { id: found.goodsReceiptLineId } });
+    // 返品と同じく、発注 → 入荷の順にロックする
+    const line = await tx.goodsReceiptLine.findUniqueOrThrow({
+      where: { id: found.goodsReceiptLineId },
+      include: { goodsReceipt: { select: { purchaseOrderId: true } } },
+    });
+    await lockRow(tx, "purchase_orders", line.goodsReceipt.purchaseOrderId);
     await lockRow(tx, "goods_receipts", line.goodsReceiptId);
   }
   if (found.productionOrderId) await lockRow(tx, "production_orders", found.productionOrderId);
@@ -486,32 +546,62 @@ export async function approveInspection(
       data: { approvedById: context.actor?.id ?? null, approvedAt: nowOf(context) },
     });
     if (row.type === "FINAL") await completeProduction(tx, context, row, consumptions);
+    else if (row.type === "RECEIVING") await applyRejection(tx, context, row, subject);
     else if (row.defectQuantity.gt(0)) await applyDefects(tx, context, row);
     await notifyRequester(tx, context, row.requestedById, notice(row, "検査が承認されました"));
   });
 }
 
-/** 受入検査と工程内検査の不合格を、在庫または工程の数量に反映する */
+/** 工程内検査の不合格を、工程の良品数と不良数に反映する */
 async function applyDefects(tx: Prisma.TransactionClient, context: ServiceContext, row: InspectionDetail) {
-  if (row.type === "IN_PROCESS") {
-    await applyProgress(tx, context, row.productionOrderId!, {
-      operationId: row.operationId!,
-      good: row.defectQuantity.neg(),
-      defect: row.defectQuantity,
-    });
+  await applyProgress(tx, context, row.productionOrderId!, {
+    operationId: row.operationId!,
+    good: row.defectQuantity.neg(),
+    defect: row.defectQuantity,
+  });
+}
+
+/**
+ * 受入検査で不合格にした品物を在庫から除く。ロット全体を不合格にした場合は、承認したときに残っている全数を除く。
+ * 仕入先へ返品する場合は返品を記録し(代替品なら発注残に戻す)、廃棄する場合は在庫の調整として記録する。
+ */
+async function applyRejection(
+  tx: Prisma.TransactionClient,
+  context: ServiceContext,
+  row: InspectionDetail,
+  subject: Subject,
+) {
+  const rejected = row.rejectsLot ? subject.available : row.defectQuantity;
+  if (!rejected.eq(row.rejectedQuantity)) {
+    await tx.inspection.update({ where: { id: row.id }, data: { rejectedQuantity: rejected.toString() } });
+  }
+  if (rejected.isZero() || !row.disposition) return;
+  if (row.disposition === "SCRAP") {
+    await postMovements(tx, context, [
+      {
+        type: "ADJUSTMENT",
+        itemId: row.itemId,
+        warehouseId: row.warehouseId!,
+        movedOn: businessToday(nowOf(context)),
+        quantity: rejected.neg(),
+        reason: `${row.number} 受入検査で不合格(廃棄)`,
+        inspectionId: row.id,
+      },
+    ]);
     return;
   }
-  await postMovements(tx, context, [
+  await returnRejectedGoods(
+    tx,
+    context,
     {
-      type: "ADJUSTMENT",
-      itemId: row.itemId,
+      id: row.id,
+      number: row.number,
+      goodsReceiptLineId: row.goodsReceiptLineId!,
       warehouseId: row.warehouseId!,
-      movedOn: businessToday(nowOf(context)),
-      quantity: row.defectQuantity.neg(),
-      reason: `${row.number} 受入検査で不合格`,
-      inspectionId: row.id,
+      disposition: row.disposition,
     },
-  ]);
+    rejected,
+  );
 }
 
 /**
@@ -711,6 +801,7 @@ export async function cancelInspection(context: ServiceContext, target: Target, 
         { inspectionId: row.id },
         { movedOn: businessToday(nowOf(context)), reason: `${row.number} の取消: ${reason}` },
       );
+      if (row.type === "RECEIVING") await cancelInspectionReturn(tx, context, row.id, `${row.number} の取消: ${reason}`);
     }
     await transition(tx, context, row, {
       from: ["PENDING", "APPROVED"],

@@ -1,6 +1,11 @@
 import { limitsText } from "@/features/inspection-standards/columns";
 import type { InspectionDetail, MeasurementHistoryRow } from "@/features/inspections/queries";
-import { INSPECTION_RESULT, INSPECTION_STATUS, INSPECTION_TYPE_LABELS } from "@/features/inspections/schema";
+import {
+  INSPECTION_RESULT,
+  INSPECTION_STATUS,
+  INSPECTION_TYPE_LABELS,
+  REJECT_DISPOSITION_LABELS,
+} from "@/features/inspections/schema";
 import type { Column } from "@/lib/audit";
 import { formatDate, formatDecimal } from "@/lib/format";
 import { formatPercent, percentOf } from "@/lib/money";
@@ -38,6 +43,8 @@ export const INSPECTION_COLUMNS: readonly Column<InspectionDetail>[] = [
     (row) => row.defects.map((line) => `${line.defectCategory.name} ${formatDecimal(line.quantity)}`).join("、"),
   ],
   ["判定", (row) => INSPECTION_RESULT[row.result].label],
+  ["在庫から除く数", (row) => (row.type === "RECEIVING" ? row.rejectedQuantity.toString() : ""), "number"],
+  ["不合格品の扱い", (row) => (row.disposition ? REJECT_DISPOSITION_LABELS[row.disposition] : "")],
   ["合格とする不良率(%)", (row) => row.allowedDefectRate.toString(), "number"],
   ["検査基準", standardText],
   ["備考", (row) => row.notes],

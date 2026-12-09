@@ -88,6 +88,8 @@ export default async function NewInspectionPage({ searchParams }: PageProps<"/in
               ? inheritedMeasurements(previous)
               : DEFAULT_MEASUREMENTS,
           defects: [],
+          rejectScope: "DEFECTS",
+          disposition: "",
         }}
       />
     </>
