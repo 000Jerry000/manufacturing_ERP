@@ -3,11 +3,19 @@
 import { z } from "zod";
 import { policiesSchema, preferencesSchema } from "@/features/notifications/schema";
 import {
+  getNotificationSummary,
   markNotificationsRead,
   saveNotificationPolicies,
   saveNotificationPreferences,
 } from "@/features/notifications/service";
-import { authorizedMutation } from "@/server/authorized";
+import { authorizedAction, authorizedMutation } from "@/server/authorized";
+
+/** ベルの未読の数と、最近の通知。ほかの人の操作で届いた通知を、再読み込みせずに表示する */
+export const getNotificationSummaryAction = authorizedAction({
+  permission: null,
+  schema: z.object({}),
+  handler: ({ actor }) => getNotificationSummary(actor.id),
+});
 
 export const markNotificationsReadAction = authorizedMutation({
   permission: null,

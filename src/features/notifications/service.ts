@@ -9,12 +9,20 @@ import {
 import type { Prisma } from "@/generated/prisma/client";
 import type { NotificationCategory } from "@/generated/prisma/enums";
 import { diffDescriptions } from "@/lib/audit";
+import { formatDateTime } from "@/lib/format";
 import { writeAudit } from "@/server/audit";
 import { BusinessError, type ServiceContext, nowOf } from "@/server/context";
 import { type DbClient, db } from "@/server/db";
 import { pageOf } from "@/server/list-query";
 
-export type NotificationContent = { category: NotificationCategory; title: string; body?: string; href?: string };
+export type NotificationContent = {
+  category: NotificationCategory;
+  title: string;
+  body?: string;
+  href?: string;
+  /** 同じ目印の通知を既に受け取った人には、もう送らない(毎日の確認で、同じ警告を繰り返さない) */
+  dedupeKey?: string;
+};
 
 /** 会社全体で止めた種類は、だれにも送らない。必須でない種類は、自分で止めた人を除く */
 async function recipientsOf(client: DbClient, category: NotificationCategory, userIds: string[]) {
@@ -34,11 +42,15 @@ export async function notify(
   userIds: string[],
   content: NotificationContent,
 ) {
-  if (userIds.length === 0) return;
+  if (userIds.length === 0) return 0;
   const recipients = await recipientsOf(client, content.category, userIds);
-  if (recipients.length === 0) return;
+  if (recipients.length === 0) return 0;
   const createdAt = nowOf(context);
-  await client.notification.createMany({ data: recipients.map((userId) => ({ userId, createdAt, ...content })) });
+  const { count } = await client.notification.createMany({
+    data: recipients.map((userId) => ({ userId, createdAt, ...content })),
+    skipDuplicates: content.dedupeKey !== undefined,
+  });
+  return count;
 }
 
 // ---- 自分に届いた通知 --------------------------------------
@@ -57,6 +69,24 @@ export async function getNotifications(userId: string) {
   ]);
   return { unreadCount, items };
 }
+
+/** ヘッダーのベルに表示する形。画面の移動や、一定の間隔で読み直す */
+export async function getNotificationSummary(userId: string) {
+  const { unreadCount, items } = await getNotifications(userId);
+  return {
+    unreadCount,
+    items: items.map((item) => ({
+      id: item.id,
+      title: item.title,
+      body: item.body,
+      href: item.href,
+      isRead: item.readAt !== null,
+      createdAt: formatDateTime(item.createdAt),
+    })),
+  };
+}
+
+export type NotificationSummary = Awaited<ReturnType<typeof getNotificationSummary>>;
 
 export async function listNotifications(userId: string, params: NotificationListParams) {
   const { q, category, status } = params;

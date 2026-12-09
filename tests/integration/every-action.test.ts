@@ -39,6 +39,7 @@ const FOR_ALL_USERS = [
   "clockInAction",
   "clockOutAction",
   "endBreakAction",
+  "getNotificationSummaryAction",
   "markNotificationsReadAction",
   "requestAttendanceApprovalAction",
   "requestCorrectionAction",

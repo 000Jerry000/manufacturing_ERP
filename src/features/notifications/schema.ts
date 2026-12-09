@@ -11,6 +11,10 @@ export const NOTIFICATION_CATEGORIES: Record<NotificationCategory, { label: stri
   PURCHASING: { label: "購買と入荷", description: "購買依頼が発注を待っているとき、入荷した品物を返品したとき" },
   QUALITY: { label: "品質", description: "不適合が報告されたとき" },
   ACCOUNT: { label: "ロールと権限", description: "自分のロールや、使える機能が変わったとき" },
+  ALERT: {
+    label: "期限と在庫の警告",
+    description: "在庫が安全在庫を下回ったとき、請求の支払期限・発注の納期・製造の必要日を過ぎたとき",
+  },
 };
 
 export const NOTIFICATION_CATEGORY_KEYS = Object.keys(NOTIFICATION_CATEGORIES) as [
