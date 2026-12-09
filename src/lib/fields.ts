@@ -48,12 +48,35 @@ export const optionalEmail = z
 /** 適格請求書発行事業者の登録番号 */
 export const registrationNumberPattern = /^T\d{13}$/;
 export const REGISTRATION_NUMBER_MESSAGE = "「T」と13桁の数字で入力してください";
+export const REGISTRATION_CHECK_MESSAGE = "登録番号の数字に誤りがあります。通知書のとおりに入力してください";
+
+/**
+ * 登録番号の 13 桁の 1 桁目は、残りの 12 桁から求める検査用の数字(法人番号と同じ求め方)。
+ * 9 −(下の桁から数えて奇数番目は 1 倍、偶数番目は 2 倍した数の合計を 9 で割った余り)
+ */
+export function hasValidCheckDigit(value: string): boolean {
+  if (!registrationNumberPattern.test(value)) return false;
+  const digits = value.slice(2).split("").toReversed();
+  const total = digits.reduce((sum, digit, index) => sum + Number(digit) * (index % 2 === 0 ? 1 : 2), 0);
+  return 9 - (total % 9) === Number(value[1]);
+}
+
+const registrationNumber = z
+  .string()
+  .regex(registrationNumberPattern, REGISTRATION_NUMBER_MESSAGE)
+  .refine(hasValidCheckDigit, REGISTRATION_CHECK_MESSAGE);
+
+/** 自社の登録番号。必須 */
+export const requiredRegistrationNumber = z
+  .string()
+  .transform((value) => toHalfWidth(value).trim().toUpperCase())
+  .pipe(registrationNumber);
 
 /** 空欄なら null にする登録番号 */
 export const optionalRegistrationNumber = z
   .string()
-  .transform((value) => toHalfWidth(value).toUpperCase())
-  .pipe(z.union([z.literal(""), z.string().regex(registrationNumberPattern, REGISTRATION_NUMBER_MESSAGE)]))
+  .transform((value) => toHalfWidth(value).trim().toUpperCase())
+  .pipe(z.union([z.literal(""), registrationNumber]))
   .transform((value) => value || null);
 
 /** マスタのコード。空欄は自動採番を表す */

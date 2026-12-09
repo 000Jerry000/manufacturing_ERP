@@ -253,6 +253,13 @@ describe("外注工程", () => {
       applyProgress(tx, planner, planId, { operationId: finishing!.id, good: "-17", defect: 0, status: "PENDING" }),
     );
     await cancelGoodsReceipt(warehouse, await receiptTarget(receipt.id), "誤り");
+    // 打ち切った発注を発注済に戻したことと、取り消した打ち切りの理由を残す
+    const reopened = await db.auditLog.findFirstOrThrow({
+      where: { entityType: "purchaseOrder", entityId: order.id },
+      orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
+    });
+    expect(reopened.summary).toContain("発注済に戻しました");
+    expect(JSON.stringify(reopened.changes)).toContain("2個は先方で破損");
     [, current, finishing] = await operations();
     expect(current).toMatchObject({ status: "PENDING" });
     expect(current!.defectQuantity.toString()).toBe("0");

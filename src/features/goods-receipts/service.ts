@@ -239,6 +239,21 @@ export async function cancelGoodsReceipt(
         where: { id: order.id },
         data: { status: "ORDERED", closeReason: "", version: { increment: 1 } },
       });
+      // 完了した発注は、残りをもう一度待つ。打ち切った発注では、打ち切りも取り消したことを残す
+      if (order.status === "COMPLETED") {
+        await auditStatusChange(tx, context, {
+          entityType: "purchaseOrder",
+          entityId: order.id,
+          label: order.number,
+          summary: `入荷「${receipt.number}」の取消で、発注「${order.number}」を発注済に戻しました`,
+          before: order.closeReason ? "打ち切り" : "完了",
+          after: "発注済",
+          details: {
+            理由: `入荷「${receipt.number}」の取消: ${reason}`,
+            ...(order.closeReason && { 取り消した打ち切りの理由: order.closeReason }),
+          },
+        });
+      }
     }
     const label = `${receipt.number} ${receipt.supplier.name}`;
     await auditStatusChange(tx, context, {

@@ -1,12 +1,11 @@
 import { z } from "zod";
 import {
-  REGISTRATION_NUMBER_MESSAGE,
   decimal,
   optionalEmail,
   optionalPhone,
   optionalText,
   postalCode,
-  registrationNumberPattern,
+  requiredRegistrationNumber,
   requiredPhone,
   requiredText,
 } from "@/lib/fields";
@@ -34,10 +33,7 @@ export const companySettingSchema = z
     phone: requiredPhone,
     fax: optionalPhone,
     email: optionalEmail,
-    invoiceRegistrationNumber: z
-      .string()
-      .trim()
-      .regex(registrationNumberPattern, REGISTRATION_NUMBER_MESSAGE),
+    invoiceRegistrationNumber: requiredRegistrationNumber,
     bankName: optionalText(50),
     bankBranch: optionalText(50),
     bankAccountType: z.enum(["普通", "当座"]),

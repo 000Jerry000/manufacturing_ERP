@@ -510,9 +510,22 @@ async function completeAndAudit(
   });
 }
 
+/** 工程の完了と、その取消を行えるのは、工程を管理する人と、その工程で作業した人だけ */
+async function assertWorkedOn(tx: Prisma.TransactionClient, context: ServiceContext, operationId: string) {
+  if (canManageOthers(context)) return;
+  const own = await tx.user.findUnique({ where: { id: context.actor!.id }, select: { employeeId: true } });
+  const worked =
+    own?.employeeId &&
+    (await tx.workLog.findFirst({ where: { operationId, employeeId: own.employeeId, cancelledAt: null } }));
+  if (!worked) {
+    throw new BusinessError("この工程で作業した人か、工程を管理する人だけが、完了にしたり完了を取り消したりできます。");
+  }
+}
+
 export async function completeOperation(context: ServiceContext, { id }: { id: string }) {
   await db.$transaction(async (tx) => {
     const { order, operation } = await loadOperation(tx, id);
+    await assertWorkedOn(tx, context, operation.id);
     if (operation.status === "COMPLETED") throw new BusinessError("この工程は、既に完了しています。");
     await completeAndAudit(tx, context, order.id, operation.id);
   });
@@ -521,6 +534,7 @@ export async function completeOperation(context: ServiceContext, { id }: { id: s
 export async function reopenOperation(context: ServiceContext, { id }: { id: string }) {
   await db.$transaction(async (tx) => {
     const { order, operation } = await loadOperation(tx, id);
+    await assertWorkedOn(tx, context, operation.id);
     assertStatus(operation.status, ["COMPLETED"], "完了した工程だけ、完了を取り消せます。");
     await applyProgress(tx, context, order.id, {
       operationId: operation.id,
