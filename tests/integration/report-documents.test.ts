@@ -11,6 +11,7 @@ import { REPORTS, type ReportSlug, allowedReports, loadReport } from "@/features
 import * as supply from "@/features/reports/supply-queries";
 import { REPORT_TABLES, type ReportTableKey } from "@/features/reports/tables";
 import * as trade from "@/features/reports/trade-queries";
+import { adjustStock } from "@/features/inventory/service";
 import { getCompanySetting } from "@/features/settings/service";
 import { addTotals, workByPeriod } from "@/features/work-logs/summary";
 import { fromIsoDate, startOfBusinessDay, toIsoDate } from "@/lib/format";
@@ -26,6 +27,7 @@ import {
   bill,
   confirmSalesOrder,
   management,
+  materialWarehouse,
   newCustomer,
   pay,
   productWarehouse,
@@ -34,8 +36,10 @@ import {
   ship,
   stockProduct,
   today,
+  warehouse as warehouseContext,
 } from "../support/flows";
 import { approveInspection, createInspection, moveAll, orderOf, record } from "../support/shopfloor";
+import { newWorkshop } from "../support/workshop";
 
 const session = vi.hoisted(() => ({ user: null as CurrentUser | null }));
 vi.mock("@/server/auth/session", () => ({
@@ -186,6 +190,58 @@ describe("見積の受注率", () => {
       expect(total(rows.map((row) => row.submittedAmount))).toBe(String(months[0]!.submittedAmount));
     }
     expect(rejected.find((row) => row.id === lost.id)).toMatchObject({ lostReason: "価格が合わなかった" });
+  });
+});
+
+describe("基準日の残高", () => {
+  const lastMonth = monthRange(addMonths(today.slice(0, 7), -1));
+  const asOf = (month: string) => ({ from: month, to: month });
+
+  it("過去の月末を基準にすると、その日までの請求と入金で未回収を求める", async () => {
+    const customer = await newCustomer();
+    const lines = [{ product: PRODUCT, quantity: "2", unitPrice: "1000" }];
+    await ship(await confirmSalesOrder(customer.id, lines, lastMonth.from), ["2"], lastMonth.to);
+    const invoiceId = await bill(customer.id, lastMonth.to);
+    await pay(customer.id, "1000", [[invoiceId, "1000"]]);
+    const agingOf = async (month: string) =>
+      (await REPORT_TABLES["receivable-aging"].load(asOf(month))).find((row) => row.id === customer.id);
+    const openOf = async (month: string) =>
+      (await REPORT_TABLES["open-invoices"].load(asOf(month))).find((row) => row.id === invoiceId);
+
+    // 先月末には、まだ入金がない。今日は、入金した残りだけが残る
+    expect(String((await agingOf(lastMonth.from.slice(0, 7)))?.total)).toBe("2200");
+    expect((await openOf(lastMonth.from.slice(0, 7)))?.paidAmount.toString()).toBe("0");
+    expect(String((await agingOf(today.slice(0, 7)))?.total)).toBe("1200");
+    expect((await openOf(today.slice(0, 7)))?.paidAmount.toString()).toBe("1000");
+    // 締日より前の月末には、まだ請求していない
+    expect(await agingOf(addMonths(today.slice(0, 7), -2))).toBeUndefined();
+  });
+
+  it("過去の月末の在庫は、それより後の入出庫を差し引いて評価し、月別の在庫金額と合う", async () => {
+    const { bar } = await newWorkshop();
+    const adjust = (quantity: string, movedOn: string) =>
+      adjustStock({ ...warehouseContext, now: startOfBusinessDay(movedOn) }, {
+        itemId: bar,
+        warehouseId: materialWarehouse.id,
+        direction: "IN",
+        quantity,
+        movedOn,
+        reason: "基準日の在庫の確認",
+      });
+    await adjust("10", addCalendarDays(lastMonth.from, 3));
+    await adjust("5", today);
+    const valuation = (month: string) => REPORT_TABLES["stock-valuation"].load(asOf(month));
+    const [past, now] = await Promise.all([valuation(lastMonth.from.slice(0, 7)), valuation(today.slice(0, 7))]);
+    const later = await db.stockMovement.findMany({ where: { itemId: bar, movedOn: { gt: fromIsoDate(lastMonth.to) } } });
+    const before = past.find((row) => row.itemId === bar)!;
+    const current = now.find((row) => row.itemId === bar)!;
+    expect([before.onHand, current.onHand].map(String)).toEqual(["10", "15"]);
+    expect(before.value.toString()).toBe(current.value.sub(sum(later.map((row) => row.amount))).toString());
+
+    // 品目ごとの金額の合計は、月別の在庫金額の月末の値と一致する(品目ごとの端数を除く)
+    const turnover = await REPORT_TABLES["stock-turnover"].load(asOf(lastMonth.from.slice(0, 7)));
+    const materials = sum(past.filter((row) => row.type === "MATERIAL").map((row) => row.value));
+    expect(materials.sub(turnover[0]!.material.closing).abs().lte(past.length)).toBe(true);
   });
 });
 

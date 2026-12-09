@@ -3,7 +3,8 @@ import type { ReactNode } from "react";
 import { TableCard } from "@/components/common/data-table";
 import { RelatedLink } from "@/components/common/detail-card";
 import { ExportButtons } from "@/components/common/export-buttons";
-import { FilterBar } from "@/components/common/list-controls";
+import { FilterSelect } from "@/components/common/filter-select";
+import { FilterBar, FilterField } from "@/components/common/list-controls";
 import { PageHeader } from "@/components/common/page-header";
 import { SubNav } from "@/components/common/sub-nav";
 import { TableCell, TableRow } from "@/components/ui/table";
@@ -12,6 +13,8 @@ import { numberFormatter } from "@/features/reports/display";
 import {
   type MonthRange,
   type Period,
+  asOfDate,
+  asOfOptions,
   monthOptions,
   periodOptions,
   periodParams,
@@ -23,7 +26,7 @@ import { PeriodFields } from "@/features/reports/period-fields";
 import { REPORT_TABLES, type ReportTableKey } from "@/features/reports/tables";
 import { getCompanySetting } from "@/features/settings/service";
 import { isNumeric } from "@/lib/audit";
-import { formatCount } from "@/lib/format";
+import { formatCount, formatDate, fromIsoDate } from "@/lib/format";
 import type { RawSearchParams } from "@/lib/list-params";
 import type { Permission } from "@/lib/permissions";
 import { requireUser } from "@/server/auth/session";
@@ -62,6 +65,23 @@ export async function PeriodFilter({ pathname, context }: { pathname: string; co
   );
 }
 
+/** 残高を見る基準の月の選択。今月なら今日、過去の月なら月末の残高になる */
+export function AsOfFilter({ pathname, context }: { pathname: string; context: ReportContext }) {
+  const { to } = context.range;
+  return (
+    <div className="mb-4 [&>form]:rounded-b-lg [&>form]:border-b">
+      <FilterBar pathname={pathname} state={{ period: "CUSTOM", from: to, to }} keep={["period"]} submitLabel="表示">
+        <FilterField id="to" label="基準の月">
+          <FilterSelect id="to" name="to" defaultValue={to} options={asOfOptions()} />
+        </FilterField>
+        <p className="self-end py-2 text-sm text-muted-foreground tabular-nums">{asOfText(context.range)}</p>
+      </FilterBar>
+    </div>
+  );
+}
+
+export const asOfText = (range: MonthRange) => `${formatDate(fromIsoDate(asOfDate(range)))}現在`;
+
 type ReportPageProps = {
   analysis: AnalysisKey;
   context: ReportContext;
@@ -70,10 +90,12 @@ type ReportPageProps = {
   description: string;
   /** 現在の残高だけを見る画面では、期間を選ばない */
   hasPeriod?: boolean;
+  /** 期間の代わりに、残高を見る基準の月を選ぶ */
+  asOf?: boolean;
   children: ReactNode;
 };
 
-export function AnalysisPage({ analysis, context, title, description, hasPeriod = true, children }: ReportPageProps) {
+export function AnalysisPage({ analysis, context, title, description, hasPeriod = true, asOf = false, children }: ReportPageProps) {
   const { label, href } = ANALYSES[analysis];
   return (
     <>
@@ -83,7 +105,11 @@ export function AnalysisPage({ analysis, context, title, description, hasPeriod 
         current={href}
         items={Object.values(ANALYSES).map((item) => item.allowed(context.permissions) && item)}
       />
-      {hasPeriod && <PeriodFilter pathname={href} context={context} />}
+      {asOf ? (
+        <AsOfFilter pathname={href} context={context} />
+      ) : (
+        hasPeriod && <PeriodFilter pathname={href} context={context} />
+      )}
       {children}
     </>
   );
@@ -120,7 +146,7 @@ export function ReportTable<Row>({ table, rows, context, className }: ReportTabl
   return (
     <TableCard
       className={className}
-      title={definition.title}
+      title={definition.scope === "AS_OF" ? `${definition.title}(${asOfText(context.range)})` : definition.title}
       aside={
         <ExportButtons
           size="sm"

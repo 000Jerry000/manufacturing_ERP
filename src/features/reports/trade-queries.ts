@@ -1,7 +1,6 @@
 import "server-only";
-import { OPEN_INVOICE } from "@/features/invoices/queries";
 import type { MonthRange } from "@/features/reports/period";
-import { boundsOf, fillMonths, percentOf, salesByMonth } from "@/features/reports/queries";
+import { boundsOf, fillMonths, openInvoicesAsOf, percentOf, salesByMonth } from "@/features/reports/queries";
 import type { Prisma } from "@/generated/prisma/client";
 import { businessToday, toIsoDate } from "@/lib/format";
 import { type Decimal, sum, toDecimal } from "@/lib/money";
@@ -153,25 +152,23 @@ export const lostQuotations = async (range: MonthRange) =>
 // ---- 請求と入金 --------------------------------------------
 
 /** 入金が残っている請求。支払期限の早い順 */
-export async function openInvoices(today = businessToday()) {
-  const rows = await db.invoice.findMany({
-    where: OPEN_INVOICE,
-    select: {
-      id: true,
-      number: true,
-      issueDate: true,
-      dueDate: true,
-      totalAmount: true,
-      paidAmount: true,
-      customer: { select: { code: true, name: true } },
-    },
-    orderBy: [{ dueDate: "asc" }, { number: "asc" }],
-  });
+/** 基準日に入金が残っていた請求。入金済は、基準日までの入金で消し込んだ額 */
+export async function openInvoices(asOf = businessToday()) {
+  const rows = await db.$queryRaw<
+    { id: string; number: string; issue_date: Date; due_date: Date; total_amount: Prisma.Decimal; paid_amount: Prisma.Decimal; code: string; name: string }[]
+  >`
+    SELECT o.id, o.number, o.issue_date, o.due_date, o.total_amount, o.paid_amount, c.code, c.name
+    FROM (${openInvoicesAsOf(asOf)}) o JOIN customers c ON c.id = o.customer_id
+    ORDER BY o.due_date, o.number`;
   return rows.map((row) => ({
-    ...row,
-    totalAmount: toDecimal(row.totalAmount),
-    paidAmount: toDecimal(row.paidAmount),
-    lateDays: Math.max(0, daysBetween(toIsoDate(row.dueDate), today)),
+    id: row.id,
+    number: row.number,
+    issueDate: row.issue_date,
+    dueDate: row.due_date,
+    totalAmount: toDecimal(row.total_amount),
+    paidAmount: toDecimal(row.paid_amount),
+    customer: { code: row.code, name: row.name },
+    lateDays: Math.max(0, daysBetween(toIsoDate(row.due_date), asOf)),
   }));
 }
 

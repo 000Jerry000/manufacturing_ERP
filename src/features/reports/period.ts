@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { businessToday } from "@/lib/format";
 import { listParams } from "@/lib/list-params";
-import { addMonths, monthLabel } from "@/lib/work-calendar";
+import { addMonths, monthLabel, monthRange } from "@/lib/work-calendar";
 
 export const PERIODS = ["RECENT_12", "RECENT_6", "THIS_YEAR", "LAST_YEAR", "CUSTOM"] as const;
 export type Period = (typeof PERIODS)[number];
@@ -67,6 +67,17 @@ export function rangeOf(
 }
 
 /** 同じ期間を指定する URL パラメーター */
+/** 残高を集計する基準日。期間の最後の月の末日で、今月なら今日 */
+export const asOfDate = ({ to }: Pick<MonthRange, "to">, today = businessToday()) =>
+  to >= today.slice(0, 7) ? today : monthRange(to).to;
+
+/** 基準の月の選択肢。今月は今日、過去の月は月末の残高を表す */
+export const asOfOptions = (today = businessToday()) =>
+  monthOptions(today).map((option, index) => ({
+    value: option.value,
+    label: index === 0 ? `${option.label}(今日)` : `${option.label}末`,
+  }));
+
 export const periodCondition = ({ period, range }: { period: Period; range: MonthRange }): Record<string, string> =>
   period === "CUSTOM" ? { period, ...range } : { period };
 

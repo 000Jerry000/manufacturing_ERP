@@ -6,7 +6,7 @@ import { StatTiles } from "@/components/common/stat-tiles";
 import { Button } from "@/components/ui/button";
 import { periodQuery } from "@/features/reports/period";
 import { ReportCharts } from "@/features/reports/report-charts";
-import { PeriodFilter, ReportTable, loadPeriod } from "@/features/reports/report-page";
+import { AsOfFilter, PeriodFilter, ReportTable, loadPeriod } from "@/features/reports/report-page";
 import { REPORTS, type ReportDefinition, isReportSlug, loadReport } from "@/features/reports/reports";
 import { businessToday, formatDate, fromIsoDate } from "@/lib/format";
 import { requireUser } from "@/server/auth/session";
@@ -50,7 +50,9 @@ export default async function ReportDetailPage({ params, searchParams }: PagePro
           </>
         }
       />
-      {report.isCurrent ? (
+      {report.asOf ? (
+        <AsOfFilter pathname={`/reports/${slug}`} context={context} />
+      ) : report.isCurrent ? (
         <p className="mb-4 text-sm text-muted-foreground tabular-nums">{formatDate(fromIsoDate(businessToday()))}現在</p>
       ) : (
         <PeriodFilter pathname={`/reports/${slug}`} context={context} />

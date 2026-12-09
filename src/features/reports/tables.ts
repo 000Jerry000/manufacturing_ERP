@@ -12,7 +12,7 @@ import {
   yen,
 } from "@/features/reports/definition";
 import { OPERATION_TABLES } from "@/features/reports/operations-tables";
-import { type MonthRange, rangeLabel } from "@/features/reports/period";
+import { type MonthRange, asOfDate, rangeLabel } from "@/features/reports/period";
 import * as queries from "@/features/reports/queries";
 import { SUPPLY_TABLES } from "@/features/reports/supply-tables";
 import { TRADE_TABLES } from "@/features/reports/trade-tables";
@@ -272,8 +272,8 @@ export const REPORT_TABLES = {
   }),
   "receivable-aging": table<queries.AgingRow>({
     analysis: "receivables",
-    title: "得意先別の未回収の請求(現在)",
-    scope: "NOW",
+    title: "得意先別の未回収の請求",
+    scope: "AS_OF",
     columns: () => [
       ["得意先コード", (row) => row.code],
       ["得意先", (row) => row.name],
@@ -282,7 +282,7 @@ export const REPORT_TABLES = {
         (label, index): Column<queries.AgingRow> => [`${label}(円)`, (row) => yen(row.buckets[index]!), "yen"],
       ),
     ],
-    load: () => queries.receivableAging(),
+    load: (range) => queries.receivableAging(asOfDate(range)),
     rowKey: (row) => row.id,
     total: (rows) => ({
       id: "",

@@ -56,6 +56,8 @@ type Definition<Key extends ReportTableKey> = {
   description: string;
   /** 期間を選ばず、現在の状態だけを示す帳票 */
   isCurrent?: boolean;
+  /** 期間の代わりに基準の月を選び、その月末(今月なら今日)の残高を示す帳票 */
+  asOf?: boolean;
   allowed: (permissions: Permissions) => boolean;
   tables: readonly Key[];
   summarize: (rows: Loaded<Key>, permissions: Permissions) => { stats: (ReportStat | false)[]; charts: (ReportChart | false)[] };
@@ -322,7 +324,7 @@ export const REPORTS = {
   "inventory-valuation": report({
     title: "在庫評価報告書",
     group: "stock",
-    description: "現在の在庫を、移動平均の単価で評価した金額です。月ごとの在庫金額と回転率も示します。",
+    description: "期間の最後の月末(今月なら今日)の在庫を、移動平均の単価で評価した金額です。月ごとの在庫金額と回転率も示します。",
     allowed: (permissions) => anyOf("reports.view", "inventory.view")(permissions) && canViewAllStockCost(permissions),
     tables: ["stock-by-category", "stock-turnover", "stock-valuation"],
     summarize: ({ "stock-by-category": categories, "stock-turnover": months, "stock-valuation": items }) => {
@@ -334,7 +336,7 @@ export const REPORTS = {
       };
       return {
         stats: [
-          { label: "在庫金額(現在)", value: yen(valueOfType()), note: countText(items.length, "品目") },
+          { label: "在庫金額(期間の末日)", value: yen(valueOfType()), note: countText(items.length, "品目") },
           { label: "うち材料", value: yen(valueOfType("MATERIAL")), note: `期間中の回転率 ${turnover("material")}` },
           { label: "うち製品", value: yen(valueOfType("PRODUCT")), note: `期間中の回転率 ${turnover("product")}` },
         ],
@@ -357,7 +359,7 @@ export const REPORTS = {
           },
           turnoverChart(months),
           rankingChart(categories, (row) => amountOf(row.value), {
-            title: "区分別の在庫金額(現在)",
+            title: "区分別の在庫金額(期間の末日)",
             unit: "円",
             label: "在庫金額",
           }),
@@ -676,8 +678,8 @@ export const REPORTS = {
   "accounts-receivable": report({
     title: "売掛金報告書",
     group: "finance",
-    description: "入金が残っている請求を、支払期限からの日数で分けます。金額は税込です。",
-    isCurrent: true,
+    description: "基準日に入金が残っていた請求を、支払期限からの日数で分けます。過去の月末の残高も確かめられます。金額は税込です。",
+    asOf: true,
     allowed: anyOf("reports.view", "invoices.view"),
     tables: ["receivable-aging", "open-invoices"],
     summarize: ({ "receivable-aging": customers, "open-invoices": invoices }) => {

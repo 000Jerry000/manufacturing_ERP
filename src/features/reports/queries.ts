@@ -3,7 +3,7 @@ import { loadCalendar } from "@/features/calendar/service";
 import { type ItemPosition, getPositions } from "@/features/inventory/positions";
 import { type MonthRange, fiscalYearStart, monthsBetween, yearRange } from "@/features/reports/period";
 import { getSystemSetting } from "@/features/settings/service";
-import type { Prisma } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import type { ItemType } from "@/generated/prisma/enums";
 import { businessToday, endOfBusinessDay, fromIsoDate, startOfBusinessDay, toIsoDate } from "@/lib/format";
 import { Decimal, lineAmount, salesAmount, sum, toDecimal } from "@/lib/money";
@@ -484,14 +484,32 @@ export type SlowStock = Awaited<ReturnType<typeof slowMovingStock>>[number];
 
 export const AGING_BUCKETS = ["期日前", "1〜30日", "31〜60日", "61〜90日", "91日以上"] as const;
 
-/** 入金が残っている請求を、支払期日からの日数で分ける */
-export async function receivableAging(today = businessToday()) {
+/**
+ * 基準日(asOf)に入金が残っていた請求。売掛金元帳と同じく、請求は締日、入金は入金日で数える。
+ * 取り消した請求と入金は、取り消した日によらず含めない(元帳でも、元の日付で打ち消す)。
+ * 今日以降を基準日にすると、今の状態(請求の入金済の額)と同じになる。
+ */
+export function openInvoicesAsOf(asOf: string) {
+  const isPast = asOf < businessToday();
+  const until = (column: string) => (isPast ? Prisma.sql`AND ${Prisma.raw(column)} <= ${asOf}::date` : Prisma.empty);
+  return Prisma.sql`
+    SELECT i.id, i.customer_id, i.number, i.issue_date, i.due_date, i.total_amount,
+      COALESCE(paid.amount, 0) AS paid_amount, i.total_amount - COALESCE(paid.amount, 0) AS rest
+    FROM invoices i
+    LEFT JOIN LATERAL (
+      SELECT SUM(a.amount) AS amount FROM payment_allocations a JOIN payments p ON p.id = a.payment_id
+      WHERE a.invoice_id = i.id AND p.cancelled_at IS NULL ${until("p.received_on")}
+    ) paid ON true
+    WHERE i.cancelled_at IS NULL ${until("i.closing_date")} AND i.total_amount > COALESCE(paid.amount, 0)`;
+}
+
+/** 基準日に入金が残っていた請求を、支払期日からの日数で分ける */
+export async function receivableAging(asOf = businessToday()) {
   const rows = await db.$queryRaw<
     { id: string; code: string; name: string; b0: Numeric; b1: Numeric; b2: Numeric; b3: Numeric; b4: Numeric }[]
   >`
     WITH open AS (
-      SELECT customer_id, total_amount - paid_amount AS rest, ${today}::date - due_date AS days
-      FROM invoices WHERE cancelled_at IS NULL AND paid_amount < total_amount
+      SELECT customer_id, rest, ${asOf}::date - due_date AS days FROM (${openInvoicesAsOf(asOf)}) o
     )
     SELECT c.id, c.code, c.name,
       SUM(rest) FILTER (WHERE days <= 0) AS b0,
