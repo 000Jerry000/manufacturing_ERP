@@ -68,6 +68,7 @@ Vercel のプロジェクトの「Settings → Environment Variables」に設定
 | `BETTER_AUTH_SECRET` | 必須 | Production、Preview | セッションの署名に使う 32 文字以上のランダムな文字列(一般的な `AUTH_SECRET` にあたる)。`openssl rand -base64 32` で作り、環境ごとに別の値にする。変えると全員がログアウトする |
 | `BETTER_AUTH_URL` | 場合による | Production | 公開 URL(一般的な `AUTH_URL` にあたる)。Vercel では省略でき、本番は本番用のドメイン、プレビューはプレビューの URL を使う。独自ドメインで公開するときだけ設定する(例: `https://erp.example.co.jp`) |
 | `SHOW_DEMO_ACCOUNTS` | 任意 | Production | `true` でログイン画面にデモアカウントの選択欄を出す。本番では設定しない(`false` と同じ) |
+| `CRON_SECRET` | 任意 | Production | 期限の警告(`/api/cron/alerts`)を呼び出すための 16 文字以上のランダムな文字列。`openssl rand -base64 32` で作る。Vercel Cron は、この値を `Authorization` ヘッダーに付けて呼ぶ。未設定なら、この URL は 503 を返し、期限の警告は届かない(在庫の警告は入出庫のときに送るため、設定がなくても届く) |
 | `MIGRATE_PREVIEW_DATABASE` | 任意 | Preview | `true` でプレビューのビルドでもマイグレーションを適用する。プレビュー用に別のデータベースがあるときだけ |
 
 Vercel が自動で設定する `VERCEL_ENV`、`VERCEL_URL`、`VERCEL_BRANCH_URL`、`VERCEL_PROJECT_PRODUCTION_URL`、`VERCEL_REGION` も使います。プロジェクトの設定で「Automatically expose System Environment Variables」を有効のままにしてください(既定で有効です)。
@@ -92,7 +93,8 @@ Vercel が自動で設定する `VERCEL_ENV`、`VERCEL_URL`、`VERCEL_BRANCH_URL
 {
   "framework": "nextjs",
   "regions": ["iad1"],
-  "buildCommand": "npm run vercel-build"
+  "buildCommand": "npm run vercel-build",
+  "crons": [{ "path": "/api/cron/alerts", "schedule": "0 0 * * *" }]
 }
 ```
 
@@ -100,6 +102,7 @@ Vercel が自動で設定する `VERCEL_ENV`、`VERCEL_URL`、`VERCEL_BRANCH_URL
 |---|---|
 | `regions` | 関数(画面と処理)を米国東部で実行する。データベースを別の場所に置く場合は、[Vercel のリージョン一覧](https://vercel.com/docs/regions)から、データベースに近いものに変える |
 | `buildCommand` | `prisma generate`、`next build` のあと、本番のデプロイだけでマイグレーションを適用する([4. マイグレーション](#4-マイグレーション)) |
+| `crons` | 毎日 0 時(UTC。日本時間の 9 時)に、支払期限・必要日・納期を過ぎた書類を担当者に知らせる。Cron は本番のデプロイでだけ動く。同じ警告は 2 回送らないため、遅れて動いても、手動で呼び直しても重ならない |
 | Node.js | `package.json` の `engines`(22.12 以上 27 未満)から、Vercel が 26.x を選ぶ。27 が出ても自動では上がらない |
 
 ほかの設定(インストールのコマンド、出力先)は、Vercel の既定のままにします。
@@ -208,6 +211,8 @@ VERIFY_EMAIL=admin@example.co.jp VERIFY_PASSWORD='…' npm run verify:deployment
 
 `/api/health` は、外部の死活監視にも使えます。データベースに接続できないときは 503 を返します。利用者のデータや接続先は返しません。
 
+期限の警告は、Vercel の「Settings → Cron Jobs」で、`/api/cron/alerts` の実行の記録を確かめられます。「Run」で、すぐに実行することもできます。応答は、確かめた件数と、送った通知の数だけです。
+
 ## 7. デモアカウントの用意
 
 デモデータ(架空の会社「株式会社アークテック製作所」のマスタ、9 つのデモアカウント、6 か月分の取引)は、本番とは別のデータベースに入れます。本番のデータベースには入れないでください。
@@ -286,6 +291,8 @@ npm run db:init -- --email admin@example.co.jp --name "山田 太郎" --kana "�
 npm run build
 npm run start             # http://localhost:3000
 ```
+
+期限の警告は、`CRON_SECRET` を設定し、cron などで毎朝 `curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/alerts` を実行してください。
 
 `npm run start` は、同じサーバーの中からしか接続できません。nginx などのリバースプロキシで HTTPS を受け、転送してください。ログインの回数制限の一部と監査ログの接続元は `X-Forwarded-For` の IP アドレスを使うため、プロキシで正しい値を設定し、外部から送られた値は取り除いてください。ログイン ID ごとの回数制限は、この値によらずに働きます。
 
