@@ -96,6 +96,8 @@ async function createClosingInvoice(
   }
   // 都度請求は、請求書ごとに支払いを受けるため、前回までの未入金に含めない
   const open = await tx.invoice.findMany({ where: { ...OPEN_INVOICE, ...closed } });
+  // 締日より後の請求はないことを確かめたので、最も新しい締め請求が前回の請求になる
+  const previous = await tx.invoice.findFirst({ where: closed, orderBy: { closingDate: "desc" } });
   return issueInvoice(tx, context, {
     customer,
     sales,
@@ -104,6 +106,7 @@ async function createClosingInvoice(
     issueDate,
     dueDate: paymentDueDate(closingDate, customer),
     carriedOver: sum(open.map((invoice) => invoice.totalAmount.sub(invoice.paidAmount))).toString(),
+    previousBilled: previous ? previous.carriedOver.add(previous.totalAmount).toString() : "0",
     notes,
     negative: `${customer.name}は、返品や値引が売上を上回っています。次回の締日に繰り越してください。`,
   });
@@ -132,6 +135,7 @@ export async function createIndividualInvoice(context: ServiceContext, input: In
       issueDate,
       dueDate,
       carriedOver: "0",
+      previousBilled: "0",
       notes,
       negative: "返品や値引が売上を上回っています。元の売上も一緒に選んでください。",
     });
@@ -146,6 +150,7 @@ type InvoiceDraft = {
   issueDate: string;
   dueDate: string;
   carriedOver: string;
+  previousBilled: string;
   notes: string;
   /** 合計が負になる場合のメッセージ */
   negative: string;
@@ -190,6 +195,7 @@ async function issueInvoice(
       taxAmount: tax.taxAmount.toString(),
       totalAmount: tax.totalAmount.toString(),
       carriedOver: draft.carriedOver,
+      previousBilled: draft.previousBilled,
       notes: draft.notes,
       createdById: context.actor?.id ?? null,
       createdAt: context.now,

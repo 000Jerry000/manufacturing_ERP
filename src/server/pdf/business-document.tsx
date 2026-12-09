@@ -29,6 +29,10 @@ const styles = StyleSheet.create({
   total: { flexDirection: "row", alignItems: "flex-end", borderBottomWidth: 1.5, borderBottomColor: NAVY, marginTop: 12, paddingBottom: 3, width: "60%" },
   totalLabel: { fontSize: 11, lineHeight: 1.4, width: 96 },
   totalValue: { fontSize: 16, lineHeight: 1.4, fontWeight: 700 },
+  boxes: { flexDirection: "row", marginTop: 10, borderLeftWidth: 0.5, borderColor: LINE },
+  box: { flex: 1, borderWidth: 0.5, borderLeftWidth: 0, borderColor: LINE },
+  boxLabel: { textAlign: "center", backgroundColor: "#e6ebf2", paddingVertical: 2, fontSize: 8 },
+  boxValue: { textAlign: "right", paddingVertical: 4, paddingHorizontal: 4 },
   table: { marginTop: 14, borderTopWidth: 1, borderTopColor: NAVY },
   row: { flexDirection: "row", borderBottomWidth: 0.5, borderBottomColor: LINE },
   headRow: { flexDirection: "row", backgroundColor: "#e6ebf2", borderBottomWidth: 0.5, borderBottomColor: LINE },
@@ -72,6 +76,8 @@ type BusinessDocumentProps<Row> = {
   greeting: string;
   /** 強調して表示する合計金額 */
   total?: { label: string; value: DecimalInput };
+  /** 合計の下に横に並べる金額の欄(締めの請求書の、前回請求額から今回請求額までなど)。最後の欄を太字にする */
+  summaryBoxes?: readonly (readonly [label: string, value: string])[];
   details: readonly (readonly [label: string, value: string])[];
   columns: PdfColumn<Row>[];
   rows: Row[];
@@ -157,6 +163,22 @@ export function BusinessPage<Row>(props: BusinessDocumentProps<Row>) {
           <Text style={styles.totalLabel}>{props.total.label}</Text>
           <Text style={styles.totalValue}>{yen(props.total.value)}-</Text>
           <Text style={{ marginLeft: 6 }}>(税込)</Text>
+        </View>
+      )}
+      {props.summaryBoxes && (
+        <View style={styles.boxes} wrap={false}>
+          {props.summaryBoxes.map(([label, value], index) => (
+            <View key={label} style={styles.box}>
+              <Text style={styles.boxLabel}>{label}</Text>
+              <Text
+                style={
+                  index === props.summaryBoxes!.length - 1 ? [styles.boxValue, { fontWeight: 700 }] : styles.boxValue
+                }
+              >
+                {value}
+              </Text>
+            </View>
+          ))}
         </View>
       )}
       <View style={{ marginTop: 10 }}>

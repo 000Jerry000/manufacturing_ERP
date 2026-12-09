@@ -41,6 +41,26 @@ export const invoiceTaxOf = (invoice: InvoiceDetail): TaxSummary => ({
   totalAmount: toDecimal(invoice.totalAmount),
 });
 
+/**
+ * 締めの請求書に載せる繰越の内訳。どれも請求を作成した時点の値で、あとから変わらない。
+ * 御入金額は、前回請求額から繰越(作成した時点の未入金)を引いて求める。
+ */
+export const closingBalanceOf = (
+  invoice: Pick<InvoiceDetail, "previousBilled" | "carriedOver" | "subtotal" | "taxAmount" | "totalAmount">,
+) => {
+  const previousBilled = toDecimal(invoice.previousBilled);
+  const carriedOver = toDecimal(invoice.carriedOver);
+  return {
+    previousBilled,
+    received: previousBilled.sub(carriedOver),
+    carriedOver,
+    subtotal: toDecimal(invoice.subtotal),
+    taxAmount: toDecimal(invoice.taxAmount),
+    /** 今回御請求額。繰越を含めた、支払っていただく合計 */
+    billed: carriedOver.add(toDecimal(invoice.totalAmount)),
+  };
+};
+
 export function invoiceStatusOf(
   row: Pick<InvoiceRow, "cancelledAt" | "paidAmount" | "totalAmount" | "dueDate">,
   today: string,
