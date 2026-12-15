@@ -1,9 +1,11 @@
-import { Ban, Check, CircleStop, Pencil, RotateCcw, Trash2, Truck, Undo2, X } from "lucide-react";
+import { Ban, Check, CircleStop, ClipboardList, JapaneseYen, Pencil, RotateCcw, Trash2, Truck, Undo2, X } from "lucide-react";
 import Link from "next/link";
 import { ActionButton } from "@/components/common/action-button";
 import { PdfLink } from "@/components/common/pdf-link";
 import { Button } from "@/components/ui/button";
 import { canViewSalesPrice } from "@/features/items/access";
+import { createOrderInstructionsAction } from "@/features/production/actions";
+import { unplannedQuantity } from "@/features/production/queries";
 import {
   approveSalesOrderAction,
   cancelSalesOrderAction,
@@ -14,17 +16,26 @@ import {
   reopenSalesOrderAction,
   withdrawSalesOrderAction,
 } from "@/features/sales-orders/actions";
+import { saleableOf } from "@/features/sales-orders/progress";
 import type { SalesOrderDetail } from "@/features/sales-orders/queries";
 import { SalesChargeButton } from "@/features/sales/sale-actions";
+import { recordOrderSaleAction } from "@/features/shipments/actions";
+import { businessToday } from "@/lib/format";
 import type { CurrentUser } from "@/server/auth/session";
 
 export function SalesOrderActions({ order, user }: { order: SalesOrderDetail; user: CurrentUser }) {
-  const { id, number, status, version } = order;
+  const { id, number, status, version, linksInventory } = order;
   const target = { id, version };
   const canEdit = user.permissions.has("salesOrders.edit");
   const canApprove =
     user.permissions.has("salesOrders.approve") && (user.isAdmin || order.requestedById !== user.id);
   const isStarted = order.lines.some((line) => !line.shippedQuantity.isZero());
+
+  const canRelease = user.permissions.has("productionOrders.approve");
+  // 見積で工程を計算した明細と、在庫と連動しない受注では、計画を経ずに指示書を作る
+  const unplanned = order.lines.filter(
+    (line) => unplannedQuantity(line).gt(0) && (!linksInventory || line.quotationLine?.processes.length),
+  );
 
   return (
     <>
@@ -138,8 +149,10 @@ export function SalesOrderActions({ order, user }: { order: SalesOrderDetail; us
           input={target}
           success="受注を完了にしました"
           dialog={{
-            title: "残りの出荷を打ち切る",
-            description: "出荷していない分を受注残から除き、受注を完了にします。出荷を取り消すと、元に戻ります。",
+            title: linksInventory ? "残りの出荷を打ち切る" : "残りを打ち切る",
+            description: linksInventory
+              ? "出荷していない分を受注残から除き、受注を完了にします。出荷を取り消すと、元に戻ります。"
+              : "売上にしていない分を受注残から除き、受注を完了にします。売上を取り消すと、元に戻ります。",
             confirmLabel: "打ち切る",
             destructive: true,
             fields: [{ name: "reason", label: "打ち切りの理由", type: "textarea", required: true }],
@@ -149,7 +162,46 @@ export function SalesOrderActions({ order, user }: { order: SalesOrderDetail; us
           残りを打ち切る
         </ActionButton>
       )}
-      {status === "CONFIRMED" && user.permissions.has("shipments.edit") && (
+      {status === "CONFIRMED" && unplanned.length > 0 && user.permissions.has("productionPlans.edit") && (
+        <ActionButton
+          action={createOrderInstructionsAction}
+          input={{ id, release: canRelease }}
+          variant="default"
+          success={canRelease ? "指示書を発行しました" : "指示書を作成しました"}
+          dialog={{
+            title: canRelease ? "指示書を発行しますか?" : "指示書を作成しますか?",
+            description: `未手配の${unplanned.length}行について、見積の工程(外注を含む)を写した指示書を作ります。工程のない明細では、製品に登録した工程を使います。日程は、今日から始める予定で計算します。`,
+            confirmLabel: canRelease ? "発行する" : "作成する",
+          }}
+        >
+          <ClipboardList />
+          {canRelease ? "指示書をまとめて発行" : "指示書をまとめて作成"}
+        </ActionButton>
+      )}
+      {status === "CONFIRMED" &&
+        !linksInventory &&
+        user.permissions.has("shipments.edit") &&
+        order.lines.some((line) => saleableOf(line).gt(0)) && (
+          <ActionButton
+            action={recordOrderSaleAction}
+            input={target}
+            variant="default"
+            success="売上を計上しました"
+            dialog={{
+              title: "売上を計上する",
+              description:
+                "完成した製品のうち、まだ売上にしていない分を計上します。計上した売上は、請求の画面から請求書にできます。",
+              confirmLabel: "計上する",
+              fields: [
+                { name: "salesDate", label: "計上日", type: "date", required: true, defaultValue: businessToday() },
+              ],
+            }}
+          >
+            <JapaneseYen />
+            売上を計上
+          </ActionButton>
+        )}
+      {status === "CONFIRMED" && linksInventory && user.permissions.has("shipments.edit") && (
         <Button asChild>
           <Link href={`/shipments/new?order=${id}`}>
             <Truck />

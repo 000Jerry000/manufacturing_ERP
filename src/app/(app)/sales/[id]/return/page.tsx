@@ -4,7 +4,8 @@ import { PageHeader } from "@/components/common/page-header";
 import { listActiveWarehouses } from "@/features/inventory/queries";
 import { getSale, saleStatusOf } from "@/features/sales/queries";
 import { ReturnForm } from "@/features/sales/return-form";
-import { returnableOf } from "@/features/sales/service";
+import { SCRAP } from "@/features/sales/schema";
+import { returnableOf, stockedLineIds } from "@/features/sales/service";
 import { businessToday } from "@/lib/format";
 import { findByRouteId } from "@/lib/route-params";
 import { requirePermission } from "@/server/auth/session";
@@ -20,6 +21,8 @@ export default async function SalesReturnPage({ params }: PageProps<"/sales/[id]
     .map((line) => ({ ...line, returnable: returnableOf(sale, line).quantity }))
     .filter((line) => line.returnable.gt(0));
   if (sale.type !== "SALE" || saleStatusOf(sale) === "REVERSED" || lines.length === 0) redirect(`/sales/${sale.id}`);
+  // 在庫から出していない売上では、戻ってきた製品も在庫に入れない
+  const isStocked = (await stockedLineIds(db, sale)).size > 0;
   const [warehouses, warehouse] = await Promise.all([listActiveWarehouses(), defaultWarehouse(db, "PRODUCT")]);
 
   return (
@@ -43,11 +46,11 @@ export default async function SalesReturnPage({ params }: PageProps<"/sales/[id]
           sold: line.quantity.toString(),
           returnable: line.returnable.toString(),
         }))}
-        warehouses={warehouses.map((row) => ({ value: row.id, label: row.name }))}
+        warehouses={(isStocked ? warehouses : []).map((row) => ({ value: row.id, label: row.name }))}
         defaultValues={{
           originalId: sale.id,
           salesDate: businessToday(),
-          warehouseId: warehouse.id,
+          warehouseId: isStocked ? warehouse.id : SCRAP,
           reship: "NO",
           reason: "",
           lines: lines.map((line) => ({ saleLineId: line.id, quantity: "" })),

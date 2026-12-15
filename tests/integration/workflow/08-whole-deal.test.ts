@@ -108,7 +108,7 @@ it("1 件の取引が、見積から入金まで、二重の登録も食い違�
   await twice(sales, orders.confirmSalesOrderAction, await targetOf("salesOrder", order.id));
   const lineId = (await getSalesOrder(order.id))!.lines[0]!.id;
 
-  // ---- 生産管理: 計画 → 不足の購買依頼 → 製造指示
+  // ---- 生産管理: 計画 → 不足の購買依頼 → 指示書
   const plan = await twice(planner, production.createProductionOrderAction, {
     itemId: shop.shaft,
     salesOrderLineId: lineId,

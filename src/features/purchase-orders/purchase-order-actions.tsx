@@ -8,15 +8,24 @@ import {
   approvePurchaseOrderAction,
   cancelPurchaseOrderAction,
   closePurchaseOrderAction,
+  placePurchaseOrderAction,
   rejectPurchaseOrderAction,
   removePurchaseOrderAction,
   requestPurchaseOrderApprovalAction,
   withdrawPurchaseOrderAction,
 } from "@/features/purchase-orders/actions";
 import { type PurchaseOrderDetail, hasReceived } from "@/features/purchase-orders/queries";
+import { PURCHASE_ORDER_DOCUMENTS } from "@/features/purchase-orders/schema";
 import type { CurrentUser } from "@/server/auth/session";
 
-export function PurchaseOrderActions({ order, user }: { order: PurchaseOrderDetail; user: CurrentUser }) {
+type PurchaseOrderActionsProps = {
+  order: PurchaseOrderDetail;
+  user: CurrentUser;
+  /** false では、承認を経ずに発注する */
+  requiresApproval: boolean;
+};
+
+export function PurchaseOrderActions({ order, user, requiresApproval }: PurchaseOrderActionsProps) {
   const { id, number, status, version } = order;
   const target = { id, version };
   const canEdit = user.permissions.has("purchaseOrders.edit");
@@ -26,7 +35,9 @@ export function PurchaseOrderActions({ order, user }: { order: PurchaseOrderDeta
 
   return (
     <>
-      {canViewMaterialCost(user.permissions) && <PdfLink href={`/purchase-orders/${id}/pdf`}>注文書</PdfLink>}
+      {canViewMaterialCost(user.permissions) && (
+        <PdfLink href={`/purchase-orders/${id}/pdf`}>{PURCHASE_ORDER_DOCUMENTS[order.type]}</PdfLink>
+      )}
       {status === "DRAFT" && canEdit && (
         <>
           <ActionButton
@@ -50,15 +61,32 @@ export function PurchaseOrderActions({ order, user }: { order: PurchaseOrderDeta
               編集
             </Link>
           </Button>
-          <ActionButton
-            action={requestPurchaseOrderApprovalAction}
-            input={target}
-            variant="default"
-            success="承認を申請しました"
-          >
-            <Send />
-            承認を申請
-          </ActionButton>
+          {requiresApproval ? (
+            <ActionButton
+              action={requestPurchaseOrderApprovalAction}
+              input={target}
+              variant="default"
+              success="承認を申請しました"
+            >
+              <Send />
+              承認を申請
+            </ActionButton>
+          ) : (
+            <ActionButton
+              action={placePurchaseOrderAction}
+              input={target}
+              variant="default"
+              success="発注済にしました"
+              dialog={{
+                title: "発注を確定しますか?",
+                description: `「${PURCHASE_ORDER_DOCUMENTS[order.type]}」を印刷して、${order.type === "SUBCONTRACT" ? "外注先" : "仕入先"}へ送ってください。確定したあとは、内容を変更できません。`,
+                confirmLabel: "確定する",
+              }}
+            >
+              <Check />
+              発注を確定
+            </ActionButton>
+          )}
         </>
       )}
       {["PENDING", "ORDERED"].includes(status) && canEdit && !isReceived && (

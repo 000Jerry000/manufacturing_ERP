@@ -97,7 +97,7 @@ export async function getStockOverview(permissions: ReadonlySet<Permission>) {
     needsReorderCount: needsReorder.length,
     /** 発注点を下回ったが、安全在庫はまだ保てる材料 */
     low: pickOf(needsReorder.filter((row) => row.shortage.isZero()).toSorted(byNeedDate)),
-    /** 材料の引当は、すべて製造指示の部材による */
+    /** 材料の引当は、すべて指示書の部材による */
     reserved: pickOf(materials.filter((row) => row.allocated.gt(0)).toSorted(byNeedDate)),
     products: pickOf(
       products.toSorted((a, b) => valueOf(b.onHand, b.unitCost).comparedTo(valueOf(a.onHand, a.unitCost))),

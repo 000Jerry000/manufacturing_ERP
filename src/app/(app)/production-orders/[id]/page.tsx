@@ -1,4 +1,4 @@
-import { ShoppingCart } from "lucide-react";
+import { FilePlus2, ShoppingCart } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ActionButton } from "@/components/common/action-button";
@@ -17,9 +17,10 @@ import { passedQuantity } from "@/features/inspections/columns";
 import { InspectionResultBadge, InspectionStatusBadge } from "@/features/inspections/inspection-status";
 import { listInspectionsOf } from "@/features/inspections/queries";
 import { INSPECTION_TYPE_LABELS } from "@/features/inspections/schema";
-import { canViewProductCost } from "@/features/items/access";
+import { canViewMaterialCost, canViewProductCost } from "@/features/items/access";
 import { productSpecification } from "@/features/lookup/options";
 import { checkMaterials, remainingMaterials } from "@/features/production/availability";
+import { skipsInspection } from "@/features/production/completion";
 import { totalCost } from "@/features/production/cost";
 import { assessDelay } from "@/features/production/delay";
 import { inputQuantityOf } from "@/features/production/progress";
@@ -28,6 +29,8 @@ import { OperationStatusBadge, PriorityBadge, ProductionStatusBadge } from "@/fe
 import { getProductionOrder } from "@/features/production/queries";
 import { AVAILABILITY, PRIORITY_LABELS, workOrderNumber } from "@/features/production/schema";
 import { getBomOn } from "@/features/products/queries";
+import { orderOperationAction } from "@/features/purchase-orders/actions";
+import { PurchaseOrderStatusBadge } from "@/features/purchase-orders/purchase-order-status";
 import { requestShortagesAction } from "@/features/purchase-requests/actions";
 import { listRequestsOf, requestProgress } from "@/features/purchase-requests/queries";
 import { RequestProgressBadge } from "@/features/purchase-requests/request-progress-badge";
@@ -49,30 +52,36 @@ import { findByRouteId } from "@/lib/route-params";
 import { requirePermission } from "@/server/auth/session";
 import { db } from "@/server/db";
 
-export const metadata: Metadata = { title: "製造指示の詳細" };
+export const metadata: Metadata = { title: "指示書の詳細" };
 
 export default async function ProductionOrderDetailPage({ params }: PageProps<"/production-orders/[id]">) {
   const user = await requirePermission("productionOrders.view");
   const order = await findByRouteId(params, getProductionOrder);
-  const { item, status, salesOrderLine } = order;
+  const { item, status, salesOrderLine, linksInventory } = order;
   const { permissions } = user;
   const isOpen = !["COMPLETED", "CANCELLED"].includes(status);
   const plannedStart = toIsoDate(order.plannedStart);
   const today = businessToday();
   // 出庫していない分が、在庫と入荷の予定でそろうかどうか
   const remaining = remainingMaterials(order.materials);
-  const availability = isOpen ? await checkMaterials(db, remaining, { startDate: plannedStart, own: remaining }) : [];
+  const checksStock = isOpen && linksInventory;
+  const availability = checksStock ? await checkMaterials(db, remaining, { startDate: plannedStart, own: remaining }) : [];
   const missing = availability.filter((row) => row.status === "SHORT" || row.status === "LATE");
   const isMaterial = (itemId: string) => order.materials.find((line) => line.itemId === itemId)?.item.type === "MATERIAL";
   const canRequest =
     permissions.has("purchaseRequests.edit") && missing.some((row) => row.status === "SHORT" && isMaterial(row.itemId));
   const requests = permissions.has("purchaseRequests.view") ? await listRequestsOf(order.id) : [];
   const delay = isOpen ? assessDelay(order, today, await loadCalendar(db)) : null;
-  const latestBom = status === "PLANNED" ? await getBomOn(db, item.id, plannedStart) : null;
+  const latestBom = status === "PLANNED" && order.bomId ? await getBomOn(db, item.id, plannedStart) : null;
   const isOnFloor = isOpen && status !== "PLANNED";
   const inspections = await listInspectionsOf({ productionOrderId: order.id });
   const workLogs = await listWorkLogsOf(order.id);
   const actual = (await getActualCosts(db, [order.id])).get(order.id)!;
+  // 発注の詳細へ移るため、発注を参照できる人だけに示す
+  const canOrder =
+    ["RELEASED", "IN_PROGRESS"].includes(status) &&
+    permissions.has("purchaseOrders.edit") &&
+    permissions.has("purchaseOrders.view");
   const canWork = isOnFloor && permissions.has("workLogs.edit");
   const current = canWork ? await getRunningWork(user.id) : null;
   const own = canWork ? await getOwnEmployee(user.id) : null;
@@ -80,7 +89,7 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
     workLogs
       .filter((log) => log.operationId === operationId && !log.cancelledAt)
       .reduce((total, log) => total + (log.minutes ?? 0), 0);
-  const isShortOfIssue = order.materials.some((line) => line.issuedQuantity.lt(line.requiredQuantity));
+  const isShortOfIssue = linksInventory && order.materials.some((line) => line.issuedQuantity.lt(line.requiredQuantity));
   const plannedTotal = sum([
     order.plannedMaterialCost,
     order.plannedLaborCost,
@@ -99,19 +108,20 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
             <PriorityBadge priority={order.priority} />
           </>
         }
-        trail={[{ label: "製造指示", href: "/production-orders" }]}
+        trail={[{ label: "指示書", href: "/production-orders" }]}
         actions={
           <ProductionOrderActions
             order={order}
             user={user}
             finalInspection={inspections.find((row) => row.type === "FINAL" && row.status !== "CANCELLED")}
+            skipsInspection={await skipsInspection(db, order)}
           />
         }
       />
       <CurrentWork log={current} />
       {status === "CANCELLED" && <Notice>取り消しました。理由: {order.cancelReason}</Notice>}
       {status === "PLANNED" && plannedStart < today && (
-        <Notice tone="warning">開始予定日が過ぎていますが、製造指示が発行されていません。</Notice>
+        <Notice tone="warning">開始予定日が過ぎていますが、指示書が発行されていません。</Notice>
       )}
       {delay?.level && (
         <Notice tone="warning">
@@ -149,7 +159,7 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
             ["図番", item.product && productSpecification(item.product)],
             ["製造数", `${formatDecimal(order.quantity)}${item.unit}`],
             ["完成数", `${formatDecimal(order.completedQuantity)}${item.unit}`],
-            [
+            linksInventory && [
               "完成品のロット",
               order.lot && (
                 <RelatedLink href={`/inventory/lots/${order.lot.id}`} allowed={permissions.has("inventory.view")}>
@@ -172,7 +182,8 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
             ],
             ["担当部署", order.department?.name],
             ["責任者", order.manager?.name],
-            [
+            // 見積の工程をそのまま使う指示書は、部品構成と工程順序の版を持たない
+            !order.hasOwnSteps && [
               "部品構成",
               order.bom && (
                 <RelatedLink
@@ -183,7 +194,7 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
                 </RelatedLink>
               ),
             ],
-            [
+            !order.hasOwnSteps && [
               "工程順序",
               order.routing && (
                 <RelatedLink
@@ -220,9 +231,9 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
             ["予定", `${formatDate(order.plannedStart)} 〜 ${formatDate(order.plannedEnd)}`],
             ["完成が必要な日", formatDate(order.dueDate)],
             ["優先度", PRIORITY_LABELS[order.priority]],
-            ["計画の作成者", order.createdBy?.name],
+            ["作成者", order.createdBy?.name],
             [
-              "製造指示の発行",
+              "指示書の発行",
               order.releasedAt && `${order.releasedBy?.name ?? "システム"}(${formatDateTime(order.releasedAt)})`,
             ],
             ["製造開始", order.startedAt && formatDateTime(order.startedAt)],
@@ -292,6 +303,19 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
                       </RelatedLink>
                     </span>
                   ))}
+                  {canOrder && row.purchaseOrderLines.length === 0 && row.status !== "COMPLETED" && (
+                    <span className="mt-1 block">
+                      <ActionButton
+                        action={orderOperationAction}
+                        input={{ operationId: row.id }}
+                        size="sm"
+                        success="加工依頼の発注を作成しました"
+                      >
+                        <FilePlus2 />
+                        加工を依頼
+                      </ActionButton>
+                    </span>
+                  )}
                 </>
               ) : (
                 (row.assignee?.name ?? "未設定")
@@ -385,85 +409,118 @@ export default async function ProductionOrderDetailPage({ params }: PageProps<"/
             },
         ]}
       />
-      <TableCard
-        className="mt-4"
-        title="部材"
-        aside={
-          canRequest && (
-            <ActionButton
-              action={requestShortagesAction}
-              input={{ id: order.id, version: order.version }}
-              size="sm"
-              success="購買依頼を作成しました"
-              dialog={{
-                title: "不足分の購買依頼を作成しますか?",
-                description:
-                  "在庫と、手配済みの入荷の予定では足りない材料を、発注単位に切り上げて、1件の購買依頼にします。作成したあとに、数や納期を変えられます。",
-                confirmLabel: "作成する",
-              }}
-            >
-              <ShoppingCart />
-              不足分の購買依頼を作成
-            </ActionButton>
-          )
-        }
-        rows={order.materials}
-        rowKey={(line) => line.id}
-        empty="部材はありません。"
-        columns={[
-          { label: "コード", value: (line) => line.item.code },
-          {
-            label: "部材",
-            value: (line) => {
-              const isMaterial = line.item.type === "MATERIAL";
-              return (
-                <RelatedLink
-                  href={`/${isMaterial ? "materials" : "products"}/${line.itemId}`}
-                  allowed={permissions.has(isMaterial ? "materials.view" : "products.view")}
-                >
-                  {line.item.name}
+      {(linksInventory || order.materials.length > 0) && (
+        <TableCard
+          className="mt-4"
+          title="部材"
+          aside={
+            canRequest && (
+              <ActionButton
+                action={requestShortagesAction}
+                input={{ id: order.id, version: order.version }}
+                size="sm"
+                success="購買依頼を作成しました"
+                dialog={{
+                  title: "不足分の購買依頼を作成しますか?",
+                  description:
+                    "在庫と、手配済みの入荷の予定では足りない材料を、発注単位に切り上げて、1件の購買依頼にします。作成したあとに、数や納期を変えられます。",
+                  confirmLabel: "作成する",
+                }}
+              >
+                <ShoppingCart />
+                不足分の購買依頼を作成
+              </ActionButton>
+            )
+          }
+          rows={order.materials}
+          rowKey={(line) => line.id}
+          empty="部材はありません。"
+          columns={[
+            { label: "コード", value: (line) => line.item.code },
+            {
+              label: "部材",
+              value: (line) => {
+                const isMaterial = line.item.type === "MATERIAL";
+                return (
+                  <RelatedLink
+                    href={`/${isMaterial ? "materials" : "products"}/${line.itemId}`}
+                    allowed={permissions.has(isMaterial ? "materials.view" : "products.view")}
+                  >
+                    {line.item.name}
+                  </RelatedLink>
+                );
+              },
+            },
+            {
+              label: "必要数",
+              align: "right",
+              value: (line) => <Quantity value={line.requiredQuantity} unit={line.item.unit} />,
+            },
+            linksInventory && {
+              label: "出庫済",
+              align: "right",
+              value: (line) => <Quantity value={line.issuedQuantity} unit={line.item.unit} />,
+            },
+            checksStock && {
+              label: "手持ちの在庫",
+              align: "right",
+              value: (line) => (
+                <Quantity value={availability.find((row) => row.itemId === line.itemId)!.onHand} unit={line.item.unit} />
+              ),
+            },
+            checksStock && {
+              label: "見通し",
+              value: (line) => {
+                const row = availability.find((other) => other.itemId === line.itemId)!;
+                if (row.required === "0") return <StatusBadge tone="neutral">出庫済</StatusBadge>;
+                return (
+                  <span className="inline-flex items-center gap-2">
+                    <StatusBadge tone={AVAILABILITY[row.status].tone}>{AVAILABILITY[row.status].label}</StatusBadge>
+                    {row.status === "SHORT" && `${formatDecimal(row.shortage)}${row.unit}`}
+                    {row.arrival && `${row.arrival.replaceAll("-", "/")}予定`}
+                    {row.status === "SHORT" && line.item.type === "PRODUCT" && permissions.has("productionPlans.edit") && (
+                      <RelatedLink href={`/production-plans/new?item=${line.itemId}`} allowed>
+                        生産を計画
+                      </RelatedLink>
+                    )}
+                  </span>
+                );
+              },
+            },
+          ]}
+        />
+      )}
+      {permissions.has("purchaseOrders.view") && order.purchaseOrders.length > 0 && (
+        <TableCard
+          className="mt-4"
+          title={`この製造のための発注(${order.purchaseOrders.length}件)`}
+          rows={order.purchaseOrders}
+          rowKey={(row) => row.id}
+          empty="発注はありません。"
+          columns={[
+            {
+              label: "発注番号",
+              value: (row) => (
+                <RelatedLink href={`/purchase-orders/${row.id}`} allowed>
+                  {row.number}
                 </RelatedLink>
-              );
+              ),
             },
-          },
-          {
-            label: "必要数",
-            align: "right",
-            value: (line) => <Quantity value={line.requiredQuantity} unit={line.item.unit} />,
-          },
-          {
-            label: "出庫済",
-            align: "right",
-            value: (line) => <Quantity value={line.issuedQuantity} unit={line.item.unit} />,
-          },
-          isOpen && {
-            label: "手持ちの在庫",
-            align: "right",
-            value: (line) => (
-              <Quantity value={availability.find((row) => row.itemId === line.itemId)!.onHand} unit={line.item.unit} />
-            ),
-          },
-          isOpen && {
-            label: "見通し",
-            value: (line) => {
-              const row = availability.find((other) => other.itemId === line.itemId)!;
-              if (row.required === "0") return <StatusBadge tone="neutral">出庫済</StatusBadge>;
-              return (
-                <span className="inline-flex items-center gap-2">
-                  <StatusBadge tone={AVAILABILITY[row.status].tone}>{AVAILABILITY[row.status].label}</StatusBadge>
-                  {row.status === "SHORT" && `${formatDecimal(row.shortage)}${row.unit}`}
-                  {row.arrival && `${row.arrival.replaceAll("-", "/")}予定`}
-                  {row.status === "SHORT" && line.item.type === "PRODUCT" && permissions.has("productionPlans.edit") && (
-                    <RelatedLink href={`/production-plans/new?item=${line.itemId}`} allowed>
-                      生産を計画
-                    </RelatedLink>
-                  )}
-                </span>
-              );
+            { label: "仕入先", value: (row) => row.supplier.name },
+            {
+              label: "材料・部品",
+              className: "whitespace-normal",
+              value: (row) => row.lines.map((line) => line.name).join("、"),
             },
-          },
-        ]}
-      />
+            canViewMaterialCost(permissions) && {
+              label: "金額(税抜)",
+              align: "right",
+              value: (row) => formatYen(row.subtotal),
+            },
+            { label: "状態", value: (row) => <PurchaseOrderStatusBadge order={row} /> },
+          ]}
+        />
+      )}
       {permissions.has("inspections.view") && inspections.length > 0 && (
         <TableCard
           className="mt-4"

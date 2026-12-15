@@ -2,7 +2,7 @@ import type { Route } from "@playwright/test";
 import { DEMO_PASSWORD } from "../support/test-env";
 import { expect, isoDate, loginAs, pick, test } from "./helpers";
 
-test("受注から生産を計画し、不足する材料の購買依頼を、製造指示から作る", async ({ page }) => {
+test("受注から生産を計画し、不足する材料の購買依頼を、指示書から作る", async ({ page }) => {
   test.slow();
   await loginAs(page, "sales", DEMO_PASSWORD);
   await page.goto("/sales-orders/new");

@@ -6,7 +6,8 @@ type DetailCardProps = {
   title: string;
   /** 見出しの右に置く状態表示や操作 */
   aside?: ReactNode;
-  items: readonly (readonly [label: string, value: ReactNode])[];
+  /** この内容に当てはまらない項目は false にすると、行ごと省く */
+  items: readonly (readonly [label: string, value: ReactNode] | false)[];
 };
 
 /** 「項目名: 値」を並べた詳細表示。空の値は「–」で示す */
@@ -19,7 +20,7 @@ export function DetailCard({ title, aside, items }: DetailCardProps) {
       </CardHeader>
       <CardContent>
         <dl className="divide-y text-[13px] leading-5">
-          {items.map(([label, value]) => (
+          {items.filter((item) => !!item).map(([label, value]) => (
             <div key={label} className="grid grid-cols-[8.5rem_1fr] gap-3 py-2 first:pt-0 last:pb-0 max-sm:grid-cols-[7rem_1fr]">
               <dt className="text-muted-foreground">{label}</dt>
               <dd className="min-w-0 break-words whitespace-pre-wrap tabular-nums">{value || "–"}</dd>

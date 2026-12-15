@@ -96,6 +96,16 @@ export function ProcessForm({ editing, defaultValues, supplier }: ProcessFormPro
             <TextField control={control} name="overheadRate" label="経費の単価" required inputMode="decimal" suffix="円/時" />
           </>
         )}
+        {!isOutsourced && (
+          <TextField
+            control={control}
+            name="quoteRate"
+            label="見積の時間単価"
+            inputMode="decimal"
+            suffix="円/時"
+            hint="見積の計算で、この工程を選んだときの初期値"
+          />
+        )}
         <TextField
           control={control}
           name="dailyCapacityMinutes"

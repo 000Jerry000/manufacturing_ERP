@@ -34,7 +34,7 @@ const routingKey = (steps: StepContent[]) =>
   );
 
 /**
- * 製品の工程の、新しい版を作る。前の版は、その工程で計画した製造指示のために残す。
+ * 製品の工程の、新しい版を作る。前の版は、その工程で計画した指示書のために残す。
  * 作った版の番号を返す。内容が同じで、版を作らなかったときは null。
  */
 export async function updateRouting(

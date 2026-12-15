@@ -32,8 +32,8 @@ export default async function ProductionCompletionsPage({ searchParams }: PagePr
       title="生産の完成"
       description={
         isWaiting
-          ? "全工程が終わった製造指示です。最終検査の合格を確かめて完成を登録すると、部材の消費と完成品の入庫を行います。"
-          : "完成した製造指示の、完成数と実績です。"
+          ? "全工程が終わった指示書です。最終検査の合格を確かめて完成を登録すると、部材の消費と完成品の入庫を行います。"
+          : "完成した指示書の、完成数と実績です。"
       }
       path="/production-completions"
       params={params}
@@ -43,8 +43,8 @@ export default async function ProductionCompletionsPage({ searchParams }: PagePr
       rowName={(row) => row.number}
       empty={
         isWaiting
-          ? "完成を待つ製造指示はありません。全工程が完了すると、ここに表示されます。"
-          : "条件に一致する製造指示はありません。検索条件を変えてお試しください。"
+          ? "完成を待つ指示書はありません。全工程が完了すると、ここに表示されます。"
+          : "条件に一致する指示書はありません。検索条件を変えてお試しください。"
       }
       filters={[
         { type: "select", name: "view", label: "表示", options: optionsOf(COMPLETION_VIEWS) },

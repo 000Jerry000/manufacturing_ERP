@@ -24,7 +24,7 @@ const APPROVE_DESCRIPTIONS: Record<Exclude<InspectionType, "FINAL">, string> = {
 const CANCEL_DESCRIPTIONS: Record<InspectionType, string> = {
   RECEIVING: "在庫から除いた分も元に戻します。",
   IN_PROCESS: "不良に移した分も、工程の良品に戻します。",
-  FINAL: "入庫した完成品を在庫から除き、完成で消費した部材を在庫に戻して、製造指示を検査待ちに戻します。",
+  FINAL: "入庫した完成品を在庫から除き、完成で消費した部材を在庫に戻して、指示書を検査待ちに戻します。",
 };
 
 export function InspectionActions({ inspection, user }: { inspection: InspectionDetail; user: CurrentUser }) {

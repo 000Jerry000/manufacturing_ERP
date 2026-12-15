@@ -72,7 +72,7 @@ export const listDefectReportsForExport = (params: DefectReportListParams) =>
 export const getDefectReport = (id: string) =>
   db.defectReport.findUnique({ where: { id }, include: defectReportInclude });
 
-/** 検査や製造指示の画面に示す、関連する不適合 */
+/** 検査や指示書の画面に示す、関連する不適合 */
 export const listDefectReportsOf = (where: Pick<Prisma.DefectReportWhereInput, "inspectionId" | "workLogId" | "productionOrderId">) =>
   db.defectReport.findMany({ where, include: defectReportInclude, orderBy: { number: "desc" } });
 

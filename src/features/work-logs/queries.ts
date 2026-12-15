@@ -113,7 +113,7 @@ export async function getOwnEmployee(userId: string) {
   return db.employee.findFirst({ where: { user: { id: userId } }, select: { id: true, code: true, name: true } });
 }
 
-/** 作業を登録できる工程。検査待ちの製造指示では、記録もれの時間だけを登録できる */
+/** 作業を登録できる工程。検査待ちの指示書では、記録もれの時間だけを登録できる */
 export const openOperationWhere = {
   isOutsourced: false,
   productionOrder: { status: { in: ["RELEASED", "IN_PROGRESS", "INSPECTION"] } },
@@ -122,6 +122,7 @@ export const openOperationWhere = {
 const operationOptionInclude = {
   process: { select: { name: true } },
   productionOrder: { select: { number: true, item: { select: { name: true, unit: true } } } },
+  assignee: { select: { id: true, code: true, name: true } },
 } satisfies Prisma.ProductionOrderOperationInclude;
 
 type OperationOptionRow = Prisma.ProductionOrderOperationGetPayload<{ include: typeof operationOptionInclude }>;
@@ -159,5 +160,5 @@ export async function getOperationOption(id: string) {
     where: { id, ...openOperationWhere },
     include: operationOptionInclude,
   });
-  return row && toOperationOption(row);
+  return row && { ...toOperationOption(row), assignee: row.assignee };
 }

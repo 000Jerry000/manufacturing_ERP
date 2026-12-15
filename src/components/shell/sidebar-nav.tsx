@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { LogoMark } from "@/components/common/logo";
 import { GROUP_ICONS } from "@/components/shell/nav-icons";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { type NavGroup, type NavGroupKey, type NavItem, locateScreen } from "@/lib/navigation";
+import { type MenuGroupKey, type NavGroup, type NavItem, locateScreen } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
 type SidebarNavProps = {
@@ -26,7 +26,7 @@ export function SidebarNav({ companyName, groups, onNavigate }: SidebarNavProps)
   const navRef = useRef<HTMLElement>(null);
   const current = locateScreen(pathname, groups);
   const currentKey = current?.group.key;
-  const [opened, setOpened] = useState<Partial<Record<NavGroupKey, boolean>>>({});
+  const [opened, setOpened] = useState<Partial<Record<MenuGroupKey, boolean>>>({});
 
   // 項目が多いロールでも、現在の画面がメニューの表示範囲に入るようにする
   useEffect(() => {

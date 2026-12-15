@@ -8,6 +8,7 @@ import { PRODUCTION_STATUS } from "@/features/production/schema";
 import { purchaseOrderProgress } from "@/features/purchase-orders/schema";
 import { PURCHASE_REQUEST_STATUS_LABELS } from "@/features/purchase-requests/schema";
 import { saleTypeLabel } from "@/features/sales/columns";
+import { loadFlowSetting } from "@/features/settings/service";
 import { SHIPMENT_STATUS, shipmentStatusOf } from "@/features/shipments/schema";
 import { STOCKTAKE_STATUS } from "@/features/stocktakes/schema";
 import type { Prisma } from "@/generated/prisma/client";
@@ -114,7 +115,7 @@ const SOURCES: SearchSource[] = [
       ),
   },
   {
-    label: "製造指示",
+    label: "指示書",
     permission: "productionOrders.view",
     find: async (query) => {
       const rows = await db.productionOrder.findMany({
@@ -416,7 +417,8 @@ export const searchAction = authorizedAction({
   permission: null,
   schema: z.object({ query: plainText.min(1).max(50) }),
   handler: async ({ actor }, { query }): Promise<SearchGroup[]> => {
-    const screens = visibleNavigation(actor.permissions)
+    const { usesFlowMenu } = await loadFlowSetting(db);
+    const screens = visibleNavigation(actor.permissions, usesFlowMenu)
       .flatMap((group) => group.items.map((item) => ({ ...item, group: group.label })))
       .filter((item) => `${item.group} ${item.label}`.includes(query))
       .slice(0, take)

@@ -3,6 +3,7 @@ import { itemLocations } from "@/features/locations/queries";
 import type { PurchaseOrderListParams } from "@/features/purchase-orders/schema";
 import type { Prisma } from "@/generated/prisma/client";
 import { businessToday, fromIsoDate } from "@/lib/format";
+import { sum } from "@/lib/money";
 import { db } from "@/server/db";
 import { dateRange, pageOf } from "@/server/list-query";
 
@@ -16,6 +17,9 @@ const listInclude = {
 
 export const purchaseOrderInclude = {
   supplier: true,
+  productionOrder: {
+    select: { id: true, number: true, status: true, item: { select: { code: true, name: true } } },
+  },
   createdBy: { select: { name: true } },
   requestedBy: { select: { name: true } },
   approvedBy: { select: { name: true } },
@@ -23,7 +27,20 @@ export const purchaseOrderInclude = {
     orderBy: { lineNumber: "asc" },
     include: {
       item: { include: { material: true, locations: itemLocations } },
-      operation: { select: { id: true, sequence: true, productionOrder: { select: { id: true, number: true } } } },
+      operation: {
+        select: {
+          id: true,
+          sequence: true,
+          process: { select: { name: true } },
+          productionOrder: {
+            select: {
+              id: true,
+              number: true,
+              item: { select: { code: true, name: true, product: { select: { drawingNumber: true } } } },
+            },
+          },
+        },
+      },
       requestLine: { select: { purchaseRequest: { select: { id: true, number: true } } } },
       receiptLines: {
         where: { goodsReceipt: { cancelledAt: null } },
@@ -105,15 +122,19 @@ export async function getPurchaseOrder(id: string) {
   return db.purchaseOrder.findUnique({ where: { id }, include: purchaseOrderInclude });
 }
 
+const OPERATIONS_TO_ORDER = {
+  isOutsourced: true,
+  status: { not: "COMPLETED" },
+  productionOrder: { status: { in: ["RELEASED", "IN_PROGRESS"] } },
+  purchaseOrderLines: { none: { purchaseOrder: { status: { not: "CANCELLED" } } } },
+} satisfies Prisma.ProductionOrderOperationWhereInput;
+
+export const countOperationsToOrder = () => db.productionOrderOperation.count({ where: OPERATIONS_TO_ORDER });
+
 /** まだ発注していない外注工程。予定の早い順 */
 export async function listOperationsToOrder() {
   return db.productionOrderOperation.findMany({
-    where: {
-      isOutsourced: true,
-      status: { not: "COMPLETED" },
-      productionOrder: { status: { in: ["RELEASED", "IN_PROGRESS"] } },
-      purchaseOrderLines: { none: { purchaseOrder: { status: { not: "CANCELLED" } } } },
-    },
+    where: OPERATIONS_TO_ORDER,
     orderBy: [{ plannedStart: "asc" }, { id: "asc" }],
     include: {
       process: { select: { name: true } },
@@ -121,6 +142,39 @@ export async function listOperationsToOrder() {
       productionOrder: { include: { item: { select: { code: true, name: true, unit: true } } } },
     },
   });
+}
+
+/** 指示書のために、まだ発注していない材料。対象にできない指示書では null */
+export async function materialsToOrder(productionOrderId: string) {
+  const order = await db.productionOrder.findFirst({
+    where: { id: productionOrderId, status: { notIn: ["COMPLETED", "CANCELLED"] } },
+    include: {
+      item: { select: { code: true, name: true } },
+      materials: {
+        orderBy: { lineNumber: "asc" },
+        include: { item: { include: { material: { include: { defaultSupplier: true } } } } },
+      },
+      purchaseOrders: {
+        where: { status: { not: "CANCELLED" } },
+        select: { lines: { select: { itemId: true, quantity: true } } },
+      },
+    },
+  });
+  if (!order) return null;
+  const ordered = order.purchaseOrders.flatMap((row) => row.lines);
+  const remaining = new Map(
+    order.materials.map((line) => [
+      line.itemId,
+      line.requiredQuantity.sub(sum(ordered.filter((row) => row.itemId === line.itemId).map((row) => row.quantity))),
+    ]),
+  );
+  return {
+    order,
+    materials: order.materials.flatMap(({ item: { material, ...item } }) =>
+      material && item.isActive && remaining.get(item.id)!.gt(0) ? [{ ...material, item }] : [],
+    ),
+    quantityOf: (itemId: string) => remaining.get(itemId)!.toString(),
+  };
 }
 
 /** 入荷の進み具合。line-progress の関数に渡す */

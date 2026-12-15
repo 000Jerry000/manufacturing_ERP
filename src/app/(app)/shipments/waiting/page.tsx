@@ -29,7 +29,7 @@ export default async function WaitingShipmentsPage() {
       />
       <ShipmentNav current="/shipments/waiting" />
       <TableCard
-        title={`出荷予定(${lines.length}件、うち在庫あり ${ready}件)`}
+        title={`出荷予定(${lines.length}件、うち出荷できる ${ready}件)`}
         rows={lines}
         rowKey={(line) => line.id}
         empty="出荷を待っている受注はありません。"
@@ -72,7 +72,7 @@ export default async function WaitingShipmentsPage() {
             value: (line) => <Quantity value={line.remaining} unit={line.unit} className="font-bold" />,
           },
           {
-            label: "出荷できる在庫",
+            label: "出荷できる数",
             align: "right",
             value: (line) => (
               <>
@@ -102,12 +102,18 @@ export default async function WaitingShipmentsPage() {
             value: (line) => (
               // 在庫がない受注は目立たせず、一部だけ出荷する場合に使えるようにしておく
               <Button size="sm" variant={line.isReady ? "default" : "outline"} asChild>
-                <Link
-                  href={`/shipments/new?order=${line.salesOrder.id}`}
-                  aria-label={`${line.salesOrder.number}の出荷を登録`}
-                >
-                  出荷
-                </Link>
+                {line.salesOrder.linksInventory ? (
+                  <Link
+                    href={`/shipments/new?order=${line.salesOrder.id}`}
+                    aria-label={`${line.salesOrder.number}の出荷を登録`}
+                  >
+                    出荷
+                  </Link>
+                ) : (
+                  <Link href={`/sales-orders/${line.salesOrder.id}`} aria-label={`${line.salesOrder.number}を開く`}>
+                    売上へ
+                  </Link>
+                )}
               </Button>
             ),
           },

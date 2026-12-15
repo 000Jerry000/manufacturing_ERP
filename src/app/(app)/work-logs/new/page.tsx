@@ -16,8 +16,9 @@ export default async function NewWorkLogPage({ searchParams }: PageProps<"/work-
   const query = await searchParams;
   const operationId = z.uuid().safeParse(query.operation);
   const operation = operationId.success ? await getOperationOption(operationId.data) : null;
-  const employee = await getOwnEmployee(user.id);
   const canChooseEmployee = user.permissions.has("processes.edit");
+  // ほかの社員の分も入力できる人には、工程の担当者を初めから選んでおく
+  const employee = (canChooseEmployee && operation?.assignee) || (await getOwnEmployee(user.id));
   const orderId = z.uuid().safeParse(query.from);
   const returnTo =
     query.from === "processes" ? "/processes" : orderId.success ? `/production-orders/${orderId.data}` : "/work-logs";

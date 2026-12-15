@@ -41,7 +41,7 @@ export default async function ProductionPlansPage({ searchParams }: PageProps<"/
     <>
       <PageHeader
         title="生産計画"
-        description="計画と製造指示の日程を確認し、工程の負荷が能力を超えないように調整します。"
+        description="計画と指示書の日程を確認し、工程の負荷が能力を超えないように調整します。"
         actions={
           <>
             <Button variant="outline" size="icon" asChild>

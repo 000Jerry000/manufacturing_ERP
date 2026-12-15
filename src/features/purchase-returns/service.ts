@@ -28,7 +28,7 @@ async function loadReceiptForUpdate(tx: Prisma.TransactionClient, id: string, ve
     where: { id },
     include: {
       supplier: { select: { name: true } },
-      purchaseOrder: true,
+      purchaseOrder: { include: { productionOrder: { select: { linksInventory: true } } } },
       lines: { include: { ...returnableInclude, purchaseOrderLine: true } },
     },
   });
@@ -154,10 +154,12 @@ async function recordReturn(
     include: purchaseReturnInclude,
   });
   const label = `${document.number} ${receipt.supplier.name}`;
+  // 在庫に入れなかった入荷の品物は、在庫からも出さない
+  const isStocked = receipt.purchaseOrder.productionOrder?.linksInventory ?? true;
   await postMovements(
     tx,
     context,
-    document.lines.map((line) => ({
+    (isStocked ? document.lines : []).map((line) => ({
       type: "PURCHASE_RETURN",
       itemId: line.goodsReceiptLine.purchaseOrderLine.itemId!,
       warehouseId: input.warehouseId,

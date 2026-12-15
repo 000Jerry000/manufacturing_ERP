@@ -21,7 +21,7 @@ import type { Staff } from "./staff";
 import type { Day } from "./world";
 
 /** 工程ごとの担当者。先に書いた人から仕事を割り当てる */
-const WORKERS: Record<string, string[]> = {
+export const WORKERS: Record<string, string[]> = {
   OP010: ["E0013", "E0005"],
   OP020: ["E0005", "E0013", "E0015"],
   OP030: ["E0014", "E0015"],
@@ -34,7 +34,11 @@ const WORKERS: Record<string, string[]> = {
   OP100: ["E0020", "E0017"],
 };
 /** ログインして自分で実績を入力する作業者 */
-const WORKER_WITH_ACCOUNT = "E0005";
+export const WORKER_WITH_ACCOUNT = "E0005";
+/** 機械加工の段取りのうち、続けて加工する前に、初品の寸法を測る時間(分) */
+const FIRST_PIECE_MINUTES: Record<string, number> = { OP020: 10, OP030: 15, OP040: 8 };
+/** 最後の工程の時間のうち、できあがった品物を自分で検査する割合 */
+const CHECK_RATE = 0.3;
 /** 残業しない日に、終業のどれだけ前に作業を終えるか(分)。残りは片付けなど */
 const CLOSING_MINUTES = { FULL_TIME: 35, PART_TIME: 15 };
 /** 終業のあと、この時間(分)より長く残った日は、残業して作業を続けている */
@@ -49,7 +53,7 @@ type Assignable = Pick<
 type MaterialLine = Prisma.ProductionOrderMaterialGetPayload<{ include: { item: true } }>;
 const isIssuedFirst = (line: MaterialLine) => line.item.code !== USED_AT_COMPLETION;
 
-/** 完成の登録を待つ製造指示を、1 件残しておく期間(稼働日) */
+/** 完成の登録を待つ指示書を、1 件残しておく期間(稼働日) */
 const KEEP_WAITING_DAYS = 10;
 
 const DEFECTS = ["DIMENSION", "DIMENSION", "APPEARANCE", "PROCESSING", "MATERIAL"] as const;
@@ -61,6 +65,7 @@ export class Factory {
     private readonly quality: Quality,
   ) {}
 
+  /** 作業者ごとの、残った空き時間を返す */
   async run(day: Day) {
     // 最後の 2 日は完成を登録せず、昨日は部材を出庫しなかったことにして、デモで試せる仕事を残す
     await this.reviseMasters(day);
@@ -69,7 +74,7 @@ export class Factory {
     await this.planSalesOrders(day);
     await this.replenish(day);
     await this.release(day);
-    await this.work(day, day.daysAgo > 1 ? await this.issueMaterials(day) : new Map());
+    return this.work(day, day.daysAgo > 1 ? await this.issueMaterials(day) : new Map());
   }
 
   private async createPlan(
@@ -143,7 +148,11 @@ export class Factory {
     const lines = await db.salesOrderLine.findMany({
       where: {
         fromStock: false,
-        salesOrder: { status: "CONFIRMED", confirmedAt: { lt: startOfBusinessDay(day.date) } },
+        salesOrder: {
+          status: "CONFIRMED",
+          linksInventory: true,
+          confirmedAt: { lt: startOfBusinessDay(day.date) },
+        },
       },
       include: { item: true, productionOrders: { where: { status: { not: "CANCELLED" } } } },
       orderBy: [{ dueDate: "asc" }, { id: "asc" }],
@@ -186,7 +195,7 @@ export class Factory {
 
   private async release(day: Day) {
     const rows = await db.productionOrder.findMany({
-      where: { status: "PLANNED", plannedStart: { lte: fromIsoDate(day.shift(6)) } },
+      where: { status: "PLANNED", linksInventory: true, plannedStart: { lte: fromIsoDate(day.shift(6)) } },
       orderBy: { number: "asc" },
     });
     for (const row of rows) await production.releaseProductionOrder(day.as("production"), row);
@@ -210,11 +219,15 @@ export class Factory {
     });
   }
 
-  /** 部材がすべてそろった製造指示から、予定より少し早めに出庫する。出庫した時刻を返す */
+  /** 部材がすべてそろった指示書から、予定より少し早めに出庫する。出庫した時刻を返す */
   private async issueMaterials(day: Day) {
     const issuedAt = new Map<string, Date | undefined>();
     const rows = await db.productionOrder.findMany({
-      where: { status: { in: ["RELEASED", "IN_PROGRESS"] }, plannedStart: { lte: fromIsoDate(day.shift(5)) } },
+      where: {
+        status: { in: ["RELEASED", "IN_PROGRESS"] },
+        linksInventory: true,
+        plannedStart: { lte: fromIsoDate(day.shift(5)) },
+      },
       include: { materials: { include: { item: true }, orderBy: { lineNumber: "asc" } } },
       orderBy: [{ dueDate: "asc" }, { number: "asc" }],
     });
@@ -254,12 +267,12 @@ export class Factory {
     return shifts;
   }
 
-  /** 納期の近い製造指示から、1 日に 1 工程ずつ進める。手が空いていれば、予定より早く始める */
+  /** 納期の近い指示書から、1 日に 1 工程ずつ進める。手が空いていれば、予定より早く始める */
   private async work(day: Day, issuedAt: Map<string, Date | undefined>) {
     const { random } = day.world;
     const shifts = this.shiftsOf(day);
     const orders = await db.productionOrder.findMany({
-      where: { status: { in: ["RELEASED", "IN_PROGRESS"] } },
+      where: { status: { in: ["RELEASED", "IN_PROGRESS"] }, linksInventory: true },
       include: {
         materials: { include: { item: true } },
         operations: { orderBy: { sequence: "asc" }, include: { process: true } },
@@ -314,8 +327,14 @@ export class Factory {
           const planned = Math.max(1, Math.round(step.setupMinutes.toNumber() * random.between(0.9, 1.3)));
           // 早く退勤する日は、残りの時間で段取りを終える
           const minutes = Math.min(planned, shift.free(earliest));
+          const firstPiece = FIRST_PIECE_MINUTES[operation.process.code] ?? 0;
           // 手伝う人も、段取りが終わってから加工を始める
-          earliest = await log("SETUP", minutes, 0, 0, false);
+          if (minutes > firstPiece) {
+            earliest = await log("SETUP", minutes - firstPiece, 0, 0, false);
+            if (firstPiece) earliest = await log("INSPECTION", firstPiece, 0, 0, false);
+          } else {
+            earliest = await log("SETUP", minutes, 0, 0, false);
+          }
           needsSetup = false;
         }
         const pace = step.runMinutes.toNumber() * random.between(0.92, 1.12);
@@ -329,10 +348,16 @@ export class Factory {
         const reworkMinutes = Math.max(10, Math.round(rework * pace * 0.7));
         const canRework = rework > 0 && shift.free(earliest) >= minutes + reworkMinutes;
         const good = count - defect;
-        await log("RUN", minutes, canRework ? good - rework : good, defect, remaining === 0 && !canRework);
-        if (canRework) await log("REWORK", reworkMinutes, rework, 0, remaining === 0);
+        const isInspection = operation.process.code === "OP090";
+        const isLastOperation = index === order.operations.length - 1;
+        const check = remaining === 0 && isLastOperation && !isInspection && !canRework ? Math.round(minutes * CHECK_RATE) : 0;
+        const isDone = remaining === 0 && check === 0;
+        await log(isInspection ? "INSPECTION" : "RUN", minutes - check, canRework ? good - rework : good, defect, isDone && !canRework);
+        if (canRework) await log("REWORK", reworkMinutes, rework, 0, isDone);
+        if (check > 0) await log("INSPECTION", check, 0, 0, true);
       }
     }
+    return shifts;
   }
 
   /** 作業が終わったときに登録する。昼休みの引き忘れに、あとから気付いて訂正することもある */
@@ -360,7 +385,7 @@ export class Factory {
   }
 
   /**
-   * 検査に合格した製造指示を完成にする。梱包に使ったトレーは、このときに消費する。
+   * 検査に合格した指示書を完成にする。梱包に使ったトレーは、このときに消費する。
    * 最後の数日は、納期に余裕のある 1 件を残し、デモで完成の登録を試せるようにする。
    */
   private async complete(day: Day) {

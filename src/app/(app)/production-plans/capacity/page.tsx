@@ -56,7 +56,7 @@ export default async function CapacityPage() {
       />
       {bottleneck && (
         <Notice tone="warning">
-          {`「${bottleneck.name}」が、これから${CAPACITY_DAYS}稼働日で最も混んでいます(負荷率 ${bottleneck.percent}%)。この工程の前に仕事がたまりやすいため、優先する製造指示を決めるか、日程を見直してください。`}
+          {`「${bottleneck.name}」が、これから${CAPACITY_DAYS}稼働日で最も混んでいます(負荷率 ${bottleneck.percent}%)。この工程の前に仕事がたまりやすいため、優先する指示書を決めるか、日程を見直してください。`}
         </Notice>
       )}
       <TableCard

@@ -7,7 +7,7 @@ export const NOTIFICATION_CATEGORIES: Record<NotificationCategory, { label: stri
   APPROVAL_RESULT: { label: "申請の結果", description: "自分の申請が承認されたとき、差し戻されたとき" },
   ASSIGNMENT: { label: "担当の割り当て", description: "製造の工程や不適合の対策の担当になったとき" },
   SALES: { label: "受注と出荷", description: "受注が確定したとき、受注した製品が完成したとき、出荷したとき" },
-  PRODUCTION: { label: "製造の進み具合", description: "製造指示が発行されたとき、すべての工程が終わったとき" },
+  PRODUCTION: { label: "製造の進み具合", description: "指示書が発行されたとき、すべての工程が終わったとき" },
   PURCHASING: { label: "購買と入荷", description: "購買依頼が発注を待っているとき、入荷した品物を返品したとき" },
   QUALITY: { label: "品質", description: "不適合が報告されたとき" },
   ACCOUNT: { label: "ロールと権限", description: "自分のロールや、使える機能が変わったとき" },

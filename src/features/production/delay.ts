@@ -37,7 +37,7 @@ export const toSteps = (operations: Operation[]): ProgressStep[] =>
 
 const DAY = 24 * 60 * 60 * 1000;
 
-/** 完成前の計画と製造指示が、必要日に間に合うか。完成と取消では呼び出さない */
+/** 完成前の計画と指示書が、必要日に間に合うか。完成と取消では呼び出さない */
 export function assessDelay(order: DelayTarget, today: string, calendar: WorkCalendar): Delay {
   const steps = toSteps(order.operations);
   const dueDate = toIsoDate(order.dueDate);
@@ -56,7 +56,7 @@ function causeOf(order: DelayTarget, steps: ProgressStep[], today: string): stri
   if (order.status === "INSPECTION") return "最終検査と承認を待っています";
   if (order.status === "PLANNED") {
     return toIsoDate(order.plannedStart) < today
-      ? "開始予定日を過ぎても、製造指示を発行していません"
+      ? "開始予定日を過ぎても、指示書を発行していません"
       : "計画した日程が、必要日に間に合いません";
   }
   const index = steps.findIndex((step) => step.status !== "COMPLETED");

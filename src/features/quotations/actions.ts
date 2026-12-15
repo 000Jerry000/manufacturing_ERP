@@ -45,6 +45,12 @@ export const requestQuotationApprovalAction = authorizedMutation({
   handler: service.requestQuotationApproval,
 });
 
+export const confirmQuotationAction = authorizedMutation({
+  permission,
+  schema: versionedId,
+  handler: service.confirmQuotation,
+});
+
 export const withdrawQuotationAction = authorizedMutation({
   permission,
   schema: versionedId,

@@ -25,7 +25,7 @@ export default async function SubcontractPage() {
     <>
       <PageHeader
         title="外注の手配"
-        description="製造指示を発行した製品の外注工程のうち、まだ発注していないものです。"
+        description="指示書を発行した製品の外注工程のうち、まだ発注していないものです。"
       trail={[{ label: "発注", href: "/purchase-orders" }]}
         />
       <PurchaseNav current="/purchase-orders/subcontract" />
@@ -45,7 +45,7 @@ export default async function SubcontractPage() {
             ),
           },
           {
-            label: "製造指示",
+            label: "指示書",
             value: (row) => (
               <RelatedLink
                 href={`/production-orders/${row.productionOrder.id}`}

@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import {
   Area,
   AreaChart,
@@ -79,7 +80,7 @@ function ChartTooltip({ active, payload, label, series, unit }: Partial<TooltipC
   };
   return (
     <div className="rounded-md border bg-popover px-3 py-2 text-xs shadow-md">
-      <p className="mb-1 text-muted-foreground">{label}</p>
+      <p className="mb-1 text-muted-foreground">{[label, payload[0]?.payload?.note].filter(Boolean).join(" ")}</p>
       {series.map((row, index) => (
         <p key={row.key} className="flex items-center gap-2">
           <span className="h-0.5 w-3 shrink-0" style={{ background: colorOf(row, index) }} aria-hidden />
@@ -151,15 +152,31 @@ function shorten(text: string): string {
   return end < 0 ? text : `${Array.from(text).slice(0, end - 1).join("")}…`;
 }
 
-type NameTickProps = { y?: number | string; payload?: { value: string } };
+type NameTickProps = {
+  y?: number | string;
+  index?: number;
+  payload?: { value: string };
+  data?: readonly ChartPoint[];
+  /** 棒の左ではなく、棒の上に 1 行で書く */
+  isAbove?: boolean;
+};
 
-/** 名前は、棒の根元ではなく左端にそろえて読みやすくする */
-const NameTick = ({ y, payload }: NameTickProps) => (
-  <text x={0} y={y} dy="0.35em" fontSize={12} fill="var(--foreground)">
-    <title>{payload?.value}</title>
-    {shorten(payload?.value ?? "")}
-  </text>
-);
+/** 名前は、棒の根元ではなく左端にそろえて読みやすくする。data の点に note があれば、2 行目に示す */
+function NameTick({ y, index, payload, data, isAbove = false }: NameTickProps) {
+  const name = payload?.value ?? "";
+  const note = data?.[index!]?.note;
+  return (
+    <text x={isAbove ? 6 : 0} y={y} dy={isAbove ? "-1.1em" : note ? "-0.3em" : "0.35em"} fontSize={12} fill="var(--foreground)">
+      <title>{note ? `${name} ${note}` : name}</title>
+      {isAbove ? name : shorten(name)}
+      {note && (
+        <tspan x={isAbove ? undefined : 0} dx={isAbove ? 8 : 0} dy={isAbove ? 0 : "1.25em"} fill="var(--muted-foreground)" fontSize={11}>
+          {shorten(String(note))}
+        </tspan>
+      )}
+    </text>
+  );
+}
 
 /** 得意先や製品を、値の大きい順に比べる横棒。値を棒の先に示すため、目盛りは付けない */
 export function RankingChart({ title, data, series, unit }: ChartProps) {
@@ -183,6 +200,89 @@ export function RankingChart({ title, data, series, unit }: ChartProps) {
           <Bar dataKey={main!.key} name={main!.label} fill={colorOf(main!, 0)} maxBarSize={18} radius={[0, 4, 4, 0]} isAnimationActive={false}>
             <LabelList dataKey={main!.key} position="right" formatter={valueText} fontSize={12} fill="var(--foreground)" />
           </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    </figure>
+  );
+}
+
+/** これより幅が狭いとき(スマートフォンなど)は、棒を長く描けるように、名前を棒の上に書く */
+const NARROW_WIDTH = 420;
+
+type EndLabelProps = { x?: number | string; y?: number | string; width?: number | string; height?: number | string; index?: number };
+
+/**
+ * 製品や担当者ごとの値を、内訳に分けて比べる横棒。
+ * 点の end は棒の先に、note は名前の下に書く。マイナスの値(赤字など)は、0 の線の左側に伸ばす。
+ * 合計を読み取ってほしいときは end に合計を渡し、別の値を渡すときは hasScale で目盛りを付ける。
+ */
+export function BreakdownChart({ title, data, series, unit, hasScale = false }: ChartProps & { hasScale?: boolean }) {
+  const [isNarrow, setNarrow] = useState(false);
+  if (data.length === 0) {
+    return <p className="py-6 text-center text-sm text-muted-foreground">この期間のデータはありません。</p>;
+  }
+  const rowHeight = RANK_HEIGHT + (isNarrow ? 18 : data.some((point) => point.note) ? 10 : 0);
+  // 値のない系列の棒は描かれず、マイナスの棒は左に伸びるため、行ごとに、右端になる棒の先に書く
+  const endLabel = (row: ChartSeries) => {
+    function EndLabel({ x, y, width, height, index }: EndLabelProps) {
+      const point = data[index!];
+      if (!point?.end || row !== series.findLast(({ key }) => Number(point[key] ?? 0) > 0)) return null;
+      const middle = Number(y) + Number(height) / 2;
+      return (
+        <text x={Number(x) + Number(width) + 6} y={middle} dy="0.35em" fontSize={12} fill="var(--foreground)">
+          {point.end}
+        </text>
+      );
+    }
+    return EndLabel;
+  };
+  return (
+    <figure aria-label={title}>
+      <Legend series={series} />
+      <ResponsiveContainer
+        width="100%"
+        height={data.length * rowHeight + (hasScale ? 32 : 8)}
+        onResize={(width) => setNarrow(width < NARROW_WIDTH)}
+      >
+        <BarChart
+          data={data}
+          layout="vertical"
+          stackOffset="sign"
+          margin={{ top: 4, right: hasScale ? 112 : 72, bottom: 4, left: 0 }}
+          barCategoryGap="30%"
+        >
+          {hasScale && <CartesianGrid horizontal={false} stroke="var(--border)" />}
+          <XAxis type="number" hide={!hasScale} tickLine={false} axisLine={false} tick={axisText} tickFormatter={tickText} />
+          <YAxis
+            type="category"
+            dataKey="label"
+            width={isNarrow ? 1 : 170}
+            tickLine={false}
+            axisLine={false}
+            interval={0}
+            tick={<NameTick data={data} isAbove={isNarrow} />}
+          />
+          <ReferenceLine x={0} stroke="var(--input)" />
+          <Tooltip
+            cursor={{ fill: "var(--muted)", opacity: 0.6 }}
+            isAnimationActive={false}
+            content={<ChartTooltip series={series} unit={unit} />}
+          />
+          {series.map((row, index) => (
+            <Bar
+              key={row.key}
+              dataKey={row.key}
+              name={row.label}
+              stackId="stack"
+              fill={colorOf(row, index)}
+              maxBarSize={isNarrow ? 14 : 18}
+              stroke="var(--card)"
+              strokeWidth={1}
+              isAnimationActive={false}
+            >
+              <LabelList dataKey={row.key} content={endLabel(row)} />
+            </Bar>
+          ))}
         </BarChart>
       </ResponsiveContainer>
     </figure>

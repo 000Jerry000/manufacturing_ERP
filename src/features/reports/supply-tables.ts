@@ -120,7 +120,7 @@ export const SUPPLY_TABLES = {
     columns: () => [
       ["製品コード", (row) => row.code],
       ["製品名", (row) => row.name],
-      ["製造指示(件)", (row) => count(row.orders), "number"],
+      ["指示書(件)", (row) => count(row.orders), "number"],
       ["うち納期内", (row) => count(row.onTime), "number"],
       ["納期遵守率(%)", (row) => percentOf(row.onTime, row.orders), "number"],
       ["指示した数", (row) => (row.id ? row.planned.toString() : ""), "number"],
@@ -202,7 +202,7 @@ export const SUPPLY_TABLES = {
     columns: (permissions) => [
       ["月", monthOf],
       ["使った材料(品目)", (row) => (row.month ? count(row.items) : ""), "number"],
-      ["製造指示(件)", (row) => (row.month ? count(row.orders) : ""), "number"],
+      ["指示書(件)", (row) => (row.month ? count(row.orders) : ""), "number"],
       ...ifMaterialCost<queries.MaterialMonth>(permissions, [
         ["使用額(円)", (row) => yen(row.used), "yen"],
         ["材料の仕入高(円)", (row) => yen(row.received), "yen"],
@@ -226,7 +226,7 @@ export const SUPPLY_TABLES = {
       ["材料コード", (row) => row.code],
       ["品名", (row) => row.name],
       ["区分", (row) => row.category],
-      ["製造指示(件)", (row) => (row.id ? count(row.orders) : ""), "number"],
+      ["指示書(件)", (row) => (row.id ? count(row.orders) : ""), "number"],
       ["使用数", (row) => (row.id ? row.quantity.toString() : ""), "number"],
       ["単位", (row) => row.unit],
       ...ifMaterialCost<queries.MaterialUsage>(permissions, [
@@ -435,10 +435,10 @@ export const SUPPLY_TABLES = {
   "labor-cost-by-department": laborCostTable("DEPARTMENT", "部署別の労務費"),
   "labor-cost-by-employee": laborCostTable("EMPLOYEE", "社員別の労務費"),
   "labor-cost-by-product": laborCostTable("PRODUCT", "製品別の労務費"),
-  "labor-cost-by-order": laborCostTable("ORDER", "製造指示別の労務費"),
+  "labor-cost-by-order": laborCostTable("ORDER", "指示書別の労務費"),
   "costs-by-order": table<CostListRow>({
     analysis: "costs",
-    title: "製造指示別の原価(完成した製造)",
+    title: "指示書別の原価(完成した製造)",
     columns: () => COST_COLUMNS.filter(([label]) => label !== "状態"),
     load: queries.completedCosts,
     rowKey: (row) => row.id,
@@ -451,7 +451,7 @@ export const SUPPLY_TABLES = {
   }),
   "profit-by-order": table<CostListRow>({
     analysis: "costs",
-    title: "製造指示別の収益(粗利率の低い順)",
+    title: "指示書別の収益(粗利率の低い順)",
     columns: () =>
       pickColumns(COST_COLUMNS, [
         "製造番号",

@@ -14,8 +14,9 @@ import {
 import type { OrderRequestLinesInput } from "@/features/purchase-requests/schema";
 import type { ReorderLine } from "@/features/replenishment/schema";
 import { claimSuggestions } from "@/features/replenishment/service";
+import { loadFlowSetting } from "@/features/settings/service";
 import type { Prisma } from "@/generated/prisma/client";
-import type { PurchaseOrderStatus } from "@/generated/prisma/enums";
+import type { ProductionOrderStatus, PurchaseOrderStatus } from "@/generated/prisma/enums";
 import { describe, diffDescriptions, removedDescription } from "@/lib/audit";
 import { EMPTY_LINE, type LineValues } from "@/lib/document-lines";
 import { businessToday, formatDecimal, formatYen, fromIsoDate, toIsoDate } from "@/lib/format";
@@ -78,13 +79,25 @@ async function buildData(tx: Prisma.TransactionClient, input: PurchaseOrderInput
       dueDate: fromIsoDate(line.dueDate),
     });
   }
+  const isSubcontract = input.type === "SUBCONTRACT";
+  const productionOrderId = isSubcontract ? null : input.productionOrderId;
+  if (productionOrderId && productionOrderId !== current?.productionOrderId) {
+    const target = await tx.productionOrder.findUnique({ where: { id: productionOrderId } });
+    if (!target || !isOpenProduction(target)) {
+      const message = "製造が終わっていない指示書を選択してください。";
+      throw new BusinessError(message, { productionOrderId: message });
+    }
+  }
   const tax = summarizeTax(lines, PURCHASE_TAX_ROUNDING);
   return {
     header: {
       type: input.type,
       supplierId: input.supplierId,
       orderDate: fromIsoDate(input.orderDate),
+      productionOrderId,
       deliveryPlace: input.deliveryPlace,
+      suppliedItems: isSubcontract ? input.suppliedItems : "",
+      workInstructions: isSubcontract ? input.workInstructions : "",
       notes: input.notes,
       internalNotes: input.internalNotes,
       subtotal: tax.subtotal.toString(),
@@ -93,6 +106,17 @@ async function buildData(tx: Prisma.TransactionClient, input: PurchaseOrderInput
     },
     lines,
   };
+}
+
+const isOpenProduction = ({ status }: { status: ProductionOrderStatus }) =>
+  status !== "COMPLETED" && status !== "CANCELLED";
+
+/** 完成した指示書の原価は確定しているため、あとから発注しても加わらない。注文する前に、対象を確かめる */
+function assertProductionOpen({ productionOrder }: PurchaseOrderDetail) {
+  if (!productionOrder || isOpenProduction(productionOrder)) return;
+  throw new BusinessError(
+    `対象の指示書「${productionOrder.number}」の製造は終わっています。発注を編集し、対象の指示書を直してください。`,
+  );
 }
 
 /**
@@ -135,7 +159,7 @@ async function resolveRequestLines(
   };
 }
 
-/** 同じ工程を二重に発注しないよう、製造指示の行をロックして確認する */
+/** 同じ工程を二重に発注しないよう、指示書の行をロックして確認する */
 async function assertOrderableOperation(
   tx: Prisma.TransactionClient,
   operationId: string,
@@ -146,7 +170,7 @@ async function assertOrderableOperation(
   if (!found?.isOutsourced) throw new BusinessError("対象の外注工程が見つかりません。");
   await lockRow(tx, "production_orders", found.productionOrderId);
   const order = await tx.productionOrder.findUniqueOrThrow({ where: { id: found.productionOrderId } });
-  assertStatus(order.status, ["RELEASED", "IN_PROGRESS"], "製造指示を発行した工程だけ、外注へ発注できます。");
+  assertStatus(order.status, ["RELEASED", "IN_PROGRESS"], "指示書を発行した工程だけ、外注へ発注できます。");
   if (toDecimal(quantity).gt(toDecimal(order.quantity))) {
     throw new BusinessError(`製造数(${formatDecimal(order.quantity)})を超えて発注することはできません。`);
   }
@@ -301,7 +325,11 @@ export async function orderOperation(context: ServiceContext, operationId: strin
     if (!operation) throw new BusinessError("対象の外注工程が見つかりません。");
     if (!operation.supplierId) {
       throw new BusinessError(
-        `工程「${operation.process.name}」の外注先が決まっていません。工程マスタで標準の外注先を登録してください。`,
+        `工程「${operation.process.name}」の外注先が決まっていません。${
+          operation.productionOrder.hasOwnSteps
+            ? "指示書を未発行に戻し、工程の外注先を選んでください。"
+            : "工程マスタで標準の外注先を登録してください。"
+        }`,
       );
     }
     const { item, operations } = operation.productionOrder;
@@ -319,7 +347,8 @@ export async function orderOperation(context: ServiceContext, operationId: strin
       supplierId: operation.supplierId,
       orderDate: today,
       deliveryPlace: company.address,
-      notes: operation.notes,
+      workInstructions: operation.notes,
+      notes: "",
       internalNotes: "",
       lines: [
         {
@@ -430,6 +459,7 @@ export const requestPurchaseOrderApproval = (context: ServiceContext, target: Ta
     invalid: "作成中の発注だけ承認を申請できます。",
     verb: "承認申請しました",
     data: { requestedById: context.actor?.id ?? null, rejectionReason: "" },
+    before: assertProductionOpen,
     after: (tx, row) =>
       notifyApprovers(tx, context, "purchaseOrders.approve", {
         title: "発注の承認依頼があります",
@@ -437,6 +467,21 @@ export const requestPurchaseOrderApproval = (context: ServiceContext, target: Ta
         href: hrefOf(row.id),
       }),
   });
+
+/** 承認を省く設定のときに、担当者がそのまま発注する */
+export async function placePurchaseOrder(context: ServiceContext, target: Target) {
+  if ((await loadFlowSetting(db)).requiresPurchaseApproval) {
+    throw new BusinessError("発注には承認が必要です。承認を申請してください。");
+  }
+  return transition(context, target, {
+    from: ["DRAFT"],
+    to: "ORDERED",
+    invalid: "作成中の発注だけ確定できます。",
+    verb: "確定し、発注済にしました",
+    data: { rejectionReason: "" },
+    before: assertProductionOpen,
+  });
+}
 
 export const withdrawPurchaseOrder = (context: ServiceContext, target: Target) =>
   transition(context, target, {
@@ -454,7 +499,10 @@ export const approvePurchaseOrder = (context: ServiceContext, target: Target) =>
     invalid: "承認待ちの発注だけ承認できます。",
     verb: "承認し、発注済にしました",
     data: { approvedById: context.actor?.id ?? null, approvedAt: nowOf(context) },
-    before: (row) => assertNotSelfApproval(context, row.requestedById),
+    before: (row) => {
+      assertNotSelfApproval(context, row.requestedById);
+      assertProductionOpen(row);
+    },
     after: (tx, row) =>
       notifyRequester(tx, context, row.requestedById, {
         title: "発注が承認されました",

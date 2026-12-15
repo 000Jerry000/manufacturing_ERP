@@ -48,7 +48,7 @@ type PlanFormProps = {
   today: string;
 };
 
-type Preview = Extract<Awaited<ReturnType<typeof previewProductionPlanAction>>, { ok: true }>["data"];
+export type PlanPreviewData = Extract<Awaited<ReturnType<typeof previewProductionPlanAction>>, { ok: true }>["data"];
 
 const toSlash = (isoDate: string) => isoDate.replaceAll("-", "/");
 const monthDay = (isoDate: string) => toSlash(isoDate).slice(5);
@@ -58,7 +58,7 @@ export function PlanForm(props: PlanFormProps) {
   const { editing, defaultValues, item, departments, manager, isItemFixed, today } = props;
   const router = useRouter();
   const [unit, setUnit] = useState(item?.unit ?? "");
-  const [preview, setPreview] = useState<Preview | null>(null);
+  const [preview, setPreview] = useState<PlanPreviewData | null>(null);
   const [isPreviewing, startPreview] = useTransition();
   const form = useForm({
     resolver: zodResolver(productionPlanSchema, undefined, { raw: true }),
@@ -171,7 +171,7 @@ export function PlanForm(props: PlanFormProps) {
           name="notes"
           label="備考"
           className="sm:col-span-2"
-          hint="製造指示書に印刷されます"
+          hint="指示書に印刷されます"
         />
       </FormSection>
     </EntityForm>
@@ -179,7 +179,7 @@ export function PlanForm(props: PlanFormProps) {
 }
 
 /** 登録する前の確認。日程のほかに、工程の能力と部材がそろうかどうかを知らせる */
-function PlanPreview({ preview, today }: { preview: Preview; today: string }) {
+export function PlanPreview({ preview, today }: { preview: PlanPreviewData; today: string }) {
   const { operations, materials, bomRevision } = preview;
   const start = operations[0]!.start;
   const end = operations.at(-1)!.end;

@@ -80,7 +80,7 @@ export async function getWorkTimeReconciliation(month: string, client: Client = 
       workDays: own.length,
       workMinutes: own.reduce((total, day) => total + day.workMinutes, 0),
       attendedMinutes,
-      /** 直接作業率(%)。勤務時間のうち、製造指示の作業に使った時間の割合 */
+      /** 直接作業率(%)。勤務時間のうち、指示書の作業に使った時間の割合 */
       directRate: attendedMinutes > 0 ? Math.round((settledWork / attendedMinutes) * 1000) / 10 : null,
       issueDays: own.filter((day) => day.issues.length > 0).length,
     };

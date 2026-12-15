@@ -380,7 +380,7 @@ describe("購買依頼と発注", () => {
   });
 });
 
-describe("製造指示と検査", () => {
+describe("指示書と検査", () => {
   const planValues = (quantity: string) => ({
     itemId: shop.shaft,
     salesOrderLineId: "",
@@ -418,7 +418,7 @@ describe("製造指示と検査", () => {
     await step("inspection", id, act(inspections.approveInspectionAction));
   };
 
-  it("製造指示は、許した状態でだけ操作できる", async () => {
+  it("指示書は、許した状態でだけ操作できる", async () => {
     const values = planValues("3");
     const rules: Rules = {
       計画の変更: { run: act(production.updateProductionOrderAction, { values }), from: ["PLANNED"] },

@@ -31,10 +31,10 @@ export default async function ProductionReportPage({ searchParams }: PageProps<"
   const standard = sum(efficiency.map((row) => row.standard));
 
   return (
-    <AnalysisPage analysis="production" context={context} description="完成した製造指示の納期、工程の稼働、不良の状況を確認します。">
+    <AnalysisPage analysis="production" context={context} description="完成した指示書の納期、工程の稼働、不良の状況を確認します。">
       <StatTiles
         stats={[
-          { label: "完成した製造指示", value: `${formatCount(count("completed"))}件`, href: hrefIf(context.permissions, "productionOrders.view", "/production-orders?status=COMPLETED") },
+          { label: "完成した指示書", value: `${formatCount(count("completed"))}件`, href: hrefIf(context.permissions, "productionOrders.view", "/production-orders?status=COMPLETED") },
           {
             label: "納期遵守率",
             value: percent(percentOf(count("onTime"), count("completed"))),

@@ -16,7 +16,7 @@ import type { CurrentUser } from "@/server/auth/session";
 const COLUMN_LIMIT = 30;
 
 const COLUMNS: { status: ProductionOrderStatus; label: string; description: string }[] = [
-  { status: "PLANNED", label: "計画", description: "製造指示の発行を待つもの" },
+  { status: "PLANNED", label: "計画", description: "指示書の発行を待つもの" },
   { status: "RELEASED", label: "指示済", description: "着手を待つもの" },
   { status: "IN_PROGRESS", label: "製造中", description: "工程を進めているもの" },
   { status: "INSPECTION", label: "検査待ち", description: "最終検査と完成の登録を待つもの" },
@@ -26,7 +26,7 @@ type KanbanProps = { open: KanbanOrder[]; completed: CompletedOrder[]; user: Cur
 
 const PRIORITY_ORDER = { URGENT: 0, HIGH: 1, NORMAL: 2 } as const;
 
-/** 製造指示を状態ごとの列に並べる。次に行う操作は、カードのボタンから始められる */
+/** 指示書を状態ごとの列に並べる。次に行う操作は、カードのボタンから始められる */
 export function Kanban({ open, completed, user, department }: KanbanProps) {
   const listHref = (status: string) =>
     `/production-orders?status=${status}${department === "ALL" ? "" : `&department=${department}`}`;
@@ -154,9 +154,9 @@ function CardAction({ order, user }: { order: KanbanOrder; user: CurrentUser }) 
         action={releaseProductionOrderAction}
         input={{ id: order.id, version: order.version }}
         size="sm"
-        success="製造指示を発行しました"
+        success="指示書を発行しました"
         dialog={{
-          title: "製造指示を発行しますか?",
+          title: "指示書を発行しますか?",
           description: `${order.number} ${order.item.name}を、現場の作業者に通知し、材料を在庫から引き当てます。`,
           confirmLabel: "発行する",
         }}

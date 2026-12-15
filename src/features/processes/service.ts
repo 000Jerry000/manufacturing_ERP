@@ -24,12 +24,12 @@ async function toData(tx: Prisma.TransactionClient, { type, ...fields }: Process
       throw new BusinessError(message, { supplierId: message });
     }
   }
-  return { ...fields, isOutsourced, supplierId: isOutsourced ? fields.supplierId : null };
+  return { ...fields, isOutsourced, supplierId: isOutsourced ? fields.supplierId : null, quoteRate: isOutsourced ? "0" : fields.quoteRate };
 }
 
 /**
  * 社内と外注を切り替えると、工程順序の時間や外注単価が合わなくなり、計画中の工程も負荷から外れる。
- * 使用中の工程順序と、終わっていない製造指示で使っていないときだけ切り替えられる。
+ * 使用中の工程順序と、終わっていない指示書で使っていないときだけ切り替えられる。
  */
 async function assertTypeChangeable(tx: Prisma.TransactionClient, id: string) {
   const routing = await tx.routingStep.findFirst({
@@ -43,7 +43,7 @@ async function assertTypeChangeable(tx: Prisma.TransactionClient, id: string) {
   if (!routing && !operation) return;
   const usage = routing
     ? `製品「${routing.routing.product.item.code} ${routing.routing.product.item.name}」の工程順序`
-    : `製造指示「${operation!.productionOrder.number}」`;
+    : `指示書「${operation!.productionOrder.number}」`;
   const message = `${usage}などで使っているため、社内と外注を切り替えられません。新しい工程を登録し、製品の工程順序を変更してください。`;
   throw new BusinessError(message, { type: message });
 }

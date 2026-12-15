@@ -39,7 +39,7 @@ export const PURCHASE_REQUEST_STATUS_LABELS: Record<PurchaseRequestStatus, strin
 export const PURCHASE_REQUEST_SOURCE_LABELS: Record<PurchaseRequestSource, string> = {
   MANUAL: "画面で入力",
   REORDER: "手配の提案から作成",
-  PRODUCTION: "製造指示の不足から作成",
+  PRODUCTION: "指示書の不足から作成",
 };
 
 const line = z

@@ -8,7 +8,7 @@ import { type DecimalInput, toDecimal } from "@/lib/money";
 export type FlowState = "done" | "active" | "waiting" | "skipped";
 export type FlowStep = { label: string; state: FlowState; note: string };
 
-type FlowOrder = Pick<SalesOrderDetail, "status" | "quotation" | "closeReason" | "lines" | "shipments">;
+type FlowOrder = Pick<SalesOrderDetail, "status" | "linksInventory" | "quotation" | "closeReason" | "lines" | "shipments">;
 
 /** 取り消していない売上と、請求、入金 */
 export type FlowSale = {
@@ -21,6 +21,9 @@ export function orderFlow(order: FlowOrder, sales: FlowSale[] | null): FlowStep[
   const hasPlan = order.lines.some((line) => line.productionOrders.length > 0);
   const isShipped = order.status === "COMPLETED";
   const shipped = progressPercent(shipmentProgress(order.lines));
+  // 在庫と連動しない受注では、出荷を登録せず、完成した分をそのまま売上にする
+  const usesShipment = order.linksInventory !== false;
+  const production = usesShipment ? "生産" : "製造";
   const steps: FlowStep[] = [
     order.quotation
       ? { label: "見積", state: "done", note: order.quotation.number }
@@ -29,14 +32,22 @@ export function orderFlow(order: FlowOrder, sales: FlowSale[] | null): FlowStep[
       ? { label: "受注", state: "done", note: "確定済" }
       : { label: "受注", state: "active", note: order.status === "PENDING" ? "承認待ち" : "未確定" },
     produced === null
-      ? { label: "生産", state: "skipped", note: "在庫から出荷" }
+      ? { label: production, state: "skipped", note: "在庫から出荷" }
       : produced >= 100 || isShipped
-        ? { label: "生産", state: "done", note: !hasPlan ? "在庫から出荷" : produced >= 100 ? "完成" : `${produced}%で打ち切り` }
-        : { label: "生産", state: hasPlan ? "active" : "waiting", note: hasPlan ? `${produced}% 完成` : "未手配" },
-    isShipped
-      ? { label: "出荷", state: "done", note: order.closeReason ? `${shipped}%で打ち切り` : "すべて出荷" }
-      : { label: "出荷", state: shipped > 0 ? "active" : "waiting", note: shipped > 0 ? `${shipped}% 出荷` : "未出荷" },
+        ? { label: production, state: "done", note: !hasPlan ? "在庫から出荷" : produced >= 100 ? "完成" : `${produced}%で打ち切り` }
+        : {
+            label: production,
+            state: hasPlan ? "active" : "waiting",
+            note: hasPlan ? `${produced}% 完成` : usesShipment ? "未手配" : "指示書なし",
+          },
   ];
+  if (usesShipment) {
+    steps.push(
+      isShipped
+        ? { label: "出荷", state: "done", note: order.closeReason ? `${shipped}%で打ち切り` : "すべて出荷" }
+        : { label: "出荷", state: shipped > 0 ? "active" : "waiting", note: shipped > 0 ? `${shipped}% 出荷` : "未出荷" },
+    );
+  }
   if (!sales) return steps;
 
   const shipments = order.shipments.filter((row) => !row.cancelledAt);

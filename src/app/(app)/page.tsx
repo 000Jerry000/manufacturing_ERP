@@ -13,10 +13,12 @@ import { ClockCard } from "@/features/attendance/clock-card";
 import { ActivityList } from "@/features/audit-logs/activity-list";
 import { listRecentAuditLogs } from "@/features/audit-logs/queries";
 import { DueInvoices, ExpectedReceipts, StaffSections } from "@/features/dashboard/duty-sections";
+import { FlowBoard } from "@/features/dashboard/flow-board";
 import * as dashboard from "@/features/dashboard/queries";
 import { canViewSalesPrice } from "@/features/items/access";
 import { monthTick, yen } from "@/features/reports/display";
 import { salesWithPrior } from "@/features/reports/trade-queries";
+import { loadFlowSetting } from "@/features/settings/service";
 import { getRunningWork } from "@/features/work-logs/queries";
 import { CurrentWork } from "@/features/work-logs/work-actions";
 import { businessToday, formatLongDate } from "@/lib/format";
@@ -26,8 +28,11 @@ import type { Permission } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { addMonths } from "@/lib/work-calendar";
 import { requireUser } from "@/server/auth/session";
+import { db } from "@/server/db";
 
 const RECENT_ACTIVITY_LIMIT = 8;
+/** 仕事の流れの図に件数がある業務。図を出すときは、同じ数字を重ねて出さない */
+const FLOW_PATHS = ["/quotations", "/sales-orders", "/production-orders", "/invoices"];
 
 export default async function HomePage() {
   const user = await requireUser();
@@ -45,9 +50,11 @@ export default async function HomePage() {
 
   const canWork = can("workLogs.edit") && can("processes.view");
 
-  const [processes, currentWork] = canWork
-    ? await Promise.all([dashboard.processSummary(), getRunningWork(user.id)])
-    : [null, null];
+  const [{ usesFlowMenu, linksInventory }, processes, currentWork] = await Promise.all([
+    loadFlowSetting(db),
+    canWork ? dashboard.processSummary() : null,
+    canWork ? getRunningWork(user.id) : null,
+  ]);
   const [approvals, stats, shipping, months, loads, activities] = await Promise.all([
     canApprove ? dashboard.pendingApprovals(user) : [],
     loadStats(user.permissions, processes, isInCharge),
@@ -58,8 +65,11 @@ export default async function HomePage() {
     can("productionPlans.view") ? dashboard.upcomingLoads(today) : null,
     can("auditLogs.view") ? listRecentAuditLogs(RECENT_ACTIVITY_LIMIT) : null,
   ]);
+  const tiles = usesFlowMenu
+    ? stats.tiles.filter(({ href }) => !FLOW_PATHS.includes(href?.split("?")[0] ?? ""))
+    : stats.tiles;
   const showMargin = can("costs.view");
-  const hasMain = stats.tiles.length > 0 || !!months || !!processes || !!shipping || Object.values(duties).some(Boolean);
+  const hasMain = tiles.length > 0 || !!months || !!processes || !!shipping || Object.values(duties).some(Boolean);
   const hasSide = canApprove || stats.alerts.length > 0 || !!loads || !!activities;
 
   return (
@@ -72,11 +82,12 @@ export default async function HomePage() {
       {user.employeeId && <ClockCard employeeId={user.employeeId} showLink />}
 
       <CurrentWork log={currentWork} />
+      {usesFlowMenu && <FlowBoard permissions={user.permissions} linksInventory={linksInventory} />}
 
       <div className={cn("grid items-start gap-4", hasSide && hasMain && "lg:grid-cols-[minmax(0,1fr)_20rem]")}>
         {hasMain && (
           <div className="grid min-w-0 gap-4">
-            {stats.tiles.length > 0 && <StatTiles stats={stats.tiles} className="mb-0" />}
+            {tiles.length > 0 && <StatTiles stats={tiles} className="mb-0" />}
             {months && (
               <SectionCard
                 title={showMargin ? "月別の売上高と粗利" : "月別の売上高"}
@@ -143,13 +154,16 @@ export default async function HomePage() {
               <TableCard
                 title="納期の近い受注"
                 aside={
-                  <Link href="/shipments/waiting" className="text-[13px] whitespace-nowrap text-link hover:underline">
-                    出荷予定をすべて見る
+                  <Link
+                    href={linksInventory ? "/shipments/waiting" : "/sales-orders?status=CONFIRMED"}
+                    className="text-[13px] whitespace-nowrap text-link hover:underline"
+                  >
+                    {linksInventory ? "出荷予定をすべて見る" : "受注をすべて見る"}
                   </Link>
                 }
                 rows={shipping.next}
                 rowKey={(line) => line.id}
-                empty="出荷を待っている受注はありません。"
+                empty="納期を待っている受注はありません。"
                 columns={[
                   {
                     label: "納期",
@@ -278,9 +292,9 @@ async function loadStats(
     when("productionOrders.view", async () => {
       const { open, late } = await dashboard.productionSummary();
       return [
-        { label: "完成前の製造指示", value: `${open}件`, href: "/production-orders?status=OPEN" },
+        { label: "完成前の指示書", value: `${open}件`, href: "/production-orders?status=OPEN" },
         {
-          label: "必要日を過ぎた製造指示",
+          label: "必要日を過ぎた指示書",
           value: `${late}件`,
           href: "/production-orders?status=LATE",
           alert: late > 0,

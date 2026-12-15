@@ -16,7 +16,7 @@ test("受注を生産計画にし、不足した材料を発注して入荷す�
   await page.getByRole("button", { name: "受注を確定" }).click();
   await expect(page.getByText("確定", { exact: true })).toBeVisible();
 
-  // 生産管理: 受注から計画を作り、製造指示を発行する
+  // 生産管理: 受注から計画を作り、指示書を発行する
   await loginAs(page, "production", DEMO_PASSWORD);
   await page.goto("/production-plans/orders");
   await page.getByRole("row", { name: new RegExp(salesNumber) }).getByRole("link", { name: "計画を作成" }).click();
@@ -27,7 +27,7 @@ test("受注を生産計画にし、不足した材料を発注して入荷す�
   await expect(page.getByRole("heading", { level: 1, name: /^MO/ })).toBeVisible();
   const productionNumber = await page.getByRole("heading", { level: 1 }).innerText();
   const productionUrl = page.url();
-  await page.getByRole("button", { name: "製造指示を発行" }).click();
+  await page.getByRole("button", { name: "指示書を発行" }).click();
   await page.getByRole("button", { name: "発行する" }).click();
   await expect(page.getByText("指示済", { exact: true })).toBeVisible();
   // 60 個 × 0.85kg × 1.1 = 56.1kg に対して、在庫は 45kg

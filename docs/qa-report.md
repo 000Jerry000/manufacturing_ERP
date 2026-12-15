@@ -49,7 +49,7 @@ Manufacturing ERP Pro の全機能を、公開する前の品質保証の立場�
 | 8 | 受注 | 見積からの変換、確定、与信の確認、取消。同じ見積を同時に受注にしても 1 件 | `sales`、`order-to-cash`、`01-quotation-to-order` |
 | 9 | 生産計画 | 受注からの計画、稼働日での日程、工程の負荷、二重の計画の防止 | `manufacturing`、`workflow`、`02-order-to-production` |
 | 10 | 部品構成の計算 | ロス率を含む必要数、版の切り替え、循環の防止。デモデータの 190 行を SQL で再計算 | `manufacturing`、`masters`、`fields` |
-| 11 | 製造指示 | 発行、担当の割り当て、部材の出庫と戻し、カンバン、PDF | `manufacturing`、`shopfloor`、`04-manufacturing` |
+| 11 | 指示書 | 発行、担当の割り当て、部材の出庫と戻し、カンバン、PDF | `manufacturing`、`shopfloor`、`04-manufacturing` |
 | 12 | 作業時間 | 開始と終了、休憩、時間外、訂正と取消、時間の重なりの拒否 | `shopfloor`、`04-manufacturing`、`07-attendance-and-cost` |
 | 13 | 材料の購買 | 購買依頼、承認、仕入先ごとの発注、手配の提案 | `procurement`、`purchasing`、`03-purchase-to-stock` |
 | 14 | 入荷 | 分けた入荷、不良、取消、返品、発注残を超える入荷の拒否 | `procurement`、`purchasing`、`03-purchase-to-stock` |
@@ -76,7 +76,7 @@ Manufacturing ERP Pro の全機能を、公開する前の品質保証の立場�
 | データの食い違い | 業務の流れのテストの終わりに、データベース全体を 37 の条件で調べる |
 | 権限の抜け | すべての操作を、権限のない利用者として直接呼ぶ。メニューを隠すことには頼っていない |
 | 二重の登録 | 同じ送信が 2 回届いた場合と、2 人が同時に登録した場合を確かめた |
-| 誤った状態の変更 | 見積、受注、購買依頼、発注、製造指示、検査、棚卸について、状態と操作の組み合わせをすべて試した(`status-transitions`) |
+| 誤った状態の変更 | 見積、受注、購買依頼、発注、指示書、検査、棚卸について、状態と操作の組み合わせをすべて試した(`status-transitions`) |
 | でたらめな入力 | すべての操作に、型の違う値、長すぎる文字、制御文字など 11 種類を送った(`every-action`) |
 | 読み込み中の表示 | 遅い画面へ移るときの進捗の帯と仮の表示を、画面のテストで確かめた(`lists`) |
 | 見せかけのデータ | 画面に固定の配列を使っているところはない。すべて PostgreSQL から読む |

@@ -11,7 +11,9 @@ async function listIncoming(tx: Prisma.TransactionClient, itemIds: string[]) {
     SELECT l.item_id, l.due_date AS due, l.quantity - l.received_quantity AS quantity
     FROM purchase_order_lines l
     JOIN purchase_orders o ON o.id = l.purchase_order_id AND o.status IN ('DRAFT', 'PENDING', 'ORDERED')
+    LEFT JOIN production_orders po ON po.id = o.production_order_id
     WHERE l.item_id = ANY(${itemIds}::uuid[]) AND l.quantity > l.received_quantity
+      AND COALESCE(po.links_inventory, true)
     UNION ALL
     SELECT l.item_id, l.desired_date, l.quantity
     FROM purchase_request_lines l
@@ -29,7 +31,7 @@ async function listIncoming(tx: Prisma.TransactionClient, itemIds: string[]) {
 
 type Requirement = { itemId: string; requiredQuantity: DecimalInput };
 
-/** 製造指示の部材のうち、これから出庫する数 */
+/** 指示書の部材のうち、これから出庫する数 */
 export const remainingMaterials = (
   materials: { itemId: string; requiredQuantity: DecimalInput; issuedQuantity: DecimalInput }[],
 ): Requirement[] =>
@@ -39,7 +41,7 @@ export const remainingMaterials = (
   }));
 
 /**
- * 部材がそろうかどうかを確かめる。ほかの計画と製造指示で使う分は、先に引いておく。
+ * 部材がそろうかどうかを確かめる。ほかの計画と指示書で使う分は、先に引いておく。
  * 登録済みの計画を確かめるときは、その計画で使う分を own に渡して、二重に引かないようにする。
  */
 export async function checkMaterials(
@@ -56,7 +58,7 @@ export async function checkMaterials(
     const required = toDecimal(requiredQuantity);
     const ownQuantity = toDecimal(own.find((row) => row.itemId === itemId)?.requiredQuantity ?? 0);
     const reserved = position.allocated.add(position.planned).sub(ownQuantity);
-    // 出庫が終わった部材は、ほかの製造指示で在庫が足りなくても、この製造には影響しない
+    // 出庫が終わった部材は、ほかの指示書で在庫が足りなくても、この製造には影響しない
     let covered = required.isZero() ? required : position.onHand.sub(reserved);
     let arrival: string | null = null;
     for (const row of incoming.filter((line) => line.item_id === itemId)) {

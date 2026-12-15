@@ -15,7 +15,7 @@ import { businessToday, formatDecimal, formatYen, fromIsoDate, toIsoDate } from 
 import { type Decimal, lineAmount, salesAmount, sum, taxRateLabel, toDecimal } from "@/lib/money";
 import { writeAudit } from "@/server/audit";
 import { BusinessError, type ServiceContext, nowOf } from "@/server/context";
-import { db } from "@/server/db";
+import { type DbClient, db } from "@/server/db";
 import { auditStatusChange } from "@/server/documents";
 import { lockRow } from "@/server/locks";
 import { nextDocumentNumber } from "@/server/numbering";
@@ -77,6 +77,15 @@ export async function postShipmentSale(
   const movements = await tx.stockMovement.findMany({
     where: { shipmentLine: { shipmentId: shipment.id }, reversesId: null },
   });
+  const unstocked = shipment.salesOrder.linksInventory
+    ? []
+    : shipment.lines.filter((line) => !movements.some((row) => row.shipmentLineId === line.id));
+  const unitCosts = await productionUnitCosts(tx, unstocked);
+  const costOf = (line: ShipmentDetail["lines"][number]) => {
+    const unitCost = unitCosts.get(line.salesOrderLineId);
+    if (unitCost) return unitCost.mul(toDecimal(line.quantity)).toDecimalPlaces(2);
+    return sum(movements.filter((row) => row.shipmentLineId === line.id).map((row) => row.amount)).neg();
+  };
   return createSale(tx, context, {
     type: "SALE",
     customerId: shipment.customer.id,
@@ -85,7 +94,6 @@ export async function postShipmentSale(
     salesDate,
     lines: shipment.lines.map((line) => {
       const ordered = line.salesOrderLine;
-      const cost = sum(movements.filter((row) => row.shipmentLineId === line.id).map((row) => row.amount));
       return {
         shipmentLineId: line.id,
         itemId: ordered.itemId,
@@ -97,10 +105,34 @@ export async function postShipmentSale(
         discountRate: ordered.discountRate.toString(),
         amount: salesAmount(line.quantity, ordered).toString(),
         taxRate: ordered.taxRate,
-        cost: cost.neg().toString(),
+        cost: costOf(line).toString(),
       };
     }),
   });
+}
+
+/** 在庫を通さない明細の原価。その明細の指示書で確定した実際原価を使い、指示書がなければ標準原価とする */
+async function productionUnitCosts(
+  tx: Prisma.TransactionClient,
+  lines: ShipmentDetail["lines"],
+): Promise<Map<string, Decimal>> {
+  const rows = await tx.salesOrderLine.findMany({
+    where: { id: { in: lines.map((line) => line.salesOrderLineId) } },
+    include: {
+      item: { select: { standardCost: true } },
+      productionOrders: {
+        where: { status: "COMPLETED" },
+        select: { completedQuantity: true, costs: { where: { cancelledAt: null }, select: { totalCost: true } } },
+      },
+    },
+  });
+  return new Map(
+    rows.map((row) => {
+      const quantity = sum(row.productionOrders.map((order) => order.completedQuantity));
+      const total = sum(row.productionOrders.flatMap((order) => order.costs.map((cost) => cost.totalCost)));
+      return [row.id, quantity.gt(0) ? total.div(quantity) : toDecimal(row.item.standardCost)];
+    }),
+  );
 }
 
 async function loadSaleForUpdate(tx: Prisma.TransactionClient, id: string): Promise<SaleDetail> {
@@ -295,6 +327,15 @@ async function moveOrderBacklog(
   });
 }
 
+/** 在庫から出した明細。在庫と連動しない受注の明細は含めない */
+export async function stockedLineIds(client: DbClient, sale: SaleDetail): Promise<Set<string>> {
+  const rows = await client.stockMovement.findMany({
+    where: { shipmentLineId: { in: sale.lines.flatMap((line) => line.shipmentLineId ?? []) } },
+    select: { shipmentLineId: true },
+  });
+  return new Set(rows.map((row) => row.shipmentLineId!));
+}
+
 export async function createSalesReturn(context: ServiceContext, input: SalesReturnInput) {
   return db.$transaction(async (tx) => {
     if (input.reship) {
@@ -309,8 +350,11 @@ export async function createSalesReturn(context: ServiceContext, input: SalesRet
       }
     }
     const sale = await loadAdjustable(tx, context, input.originalId, input.salesDate);
-    const warehouse = input.warehouseId && (await tx.warehouse.findUnique({ where: { id: input.warehouseId } }));
-    if (input.warehouseId && (!warehouse || !warehouse.isActive)) {
+    // 在庫から出していない売上の返品は、在庫にも戻さない
+    const stocked = await stockedLineIds(tx, sale);
+    const warehouse =
+      stocked.size > 0 && input.warehouseId && (await tx.warehouse.findUnique({ where: { id: input.warehouseId } }));
+    if (stocked.size > 0 && input.warehouseId && (!warehouse || !warehouse.isActive)) {
       const message = "使用中の倉庫を選択してください。";
       throw new BusinessError(message, { warehouseId: message });
     }
@@ -346,7 +390,7 @@ export async function createSalesReturn(context: ServiceContext, input: SalesRet
             amount: (quantity.eq(rest.quantity) ? rest.amount : salesAmount(quantity, line)).neg().toString(),
             taxRate: line.taxRate,
             // 在庫に戻さない分は、原価の負担が残る
-            cost: warehouse ? quantity.mul(unitCost).toDecimalPlaces(2).neg().toString() : "0",
+            cost: warehouse && stocked.has(line.shipmentLineId!) ? quantity.mul(unitCost).toDecimalPlaces(2).neg().toString() : "0",
           },
         },
       ];
@@ -376,6 +420,7 @@ export async function createSalesReturn(context: ServiceContext, input: SalesRet
       const movements: NewMovement[] = [];
       for (const [index, line] of row.lines.entries()) {
         const shipmentLineId = line.shipmentLineId!;
+        if (!stocked.has(shipmentLineId)) continue;
         const shipped = { OR: [{ shipmentLineId }, { saleLine: { shipmentLineId } }] };
         const parts = await partsToReturn(tx, shipped, toDecimal(line.quantity).neg());
         movements.push(

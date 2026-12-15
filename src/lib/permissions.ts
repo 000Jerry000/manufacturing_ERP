@@ -42,7 +42,7 @@ export const MODULES = {
   shipments: { label: "出荷", actions: ["view", "edit"] },
   sales: { label: "売上", actions: ["view", "edit"] },
   productionPlans: { label: "生産計画", actions: ["view", "edit"] },
-  productionOrders: { label: "製造指示", actions: ["view", "edit", "approve"] },
+  productionOrders: { label: "指示書", actions: ["view", "edit", "approve"] },
   processes: { label: "工程管理", actions: ["view", "edit"] },
   workLogs: { label: "作業実績", actions: ["view", "edit"] },
   inspections: { label: "品質検査", actions: ["view", "edit", "approve"] },
@@ -136,7 +136,7 @@ export const ROLE_DEFAULTS: Record<SystemRoleCode, RoleDefault> = {
   },
   PRODUCTION_MANAGER: {
     name: "生産管理",
-    description: "生産計画、製造指示、工程・品質・原価の管理",
+    description: "生産計画、指示書、工程・品質・原価の管理",
     permissions: [
       ...full("products", "materials", "productionPlans", "productionOrders", "processes"),
       ...full("workLogs", "inspections", "costs"),
@@ -147,7 +147,7 @@ export const ROLE_DEFAULTS: Record<SystemRoleCode, RoleDefault> = {
   },
   PRODUCTION_WORKER: {
     name: "製造作業者",
-    description: "製造指示の確認、作業実績と検査結果の入力",
+    description: "指示書の確認、作業実績と検査結果の入力",
     permissions: [
       ...withoutApprove("workLogs", "inspections"),
       ...view("productionOrders", "processes", "products", "materials"),

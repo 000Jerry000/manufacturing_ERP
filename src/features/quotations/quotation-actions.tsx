@@ -5,6 +5,7 @@ import { PdfLink } from "@/components/common/pdf-link";
 import { Button } from "@/components/ui/button";
 import {
   approveQuotationAction,
+  confirmQuotationAction,
   duplicateQuotationAction,
   loseQuotationAction,
   rejectQuotationAction,
@@ -14,13 +15,21 @@ import {
   submitQuotationAction,
   withdrawQuotationAction,
 } from "@/features/quotations/actions";
+import { isCalculated } from "@/features/process-steps/calculation";
 import type { QuotationDetail } from "@/features/quotations/queries";
 import { EDITABLE_QUOTATION_STATUSES, OFFERED_QUOTATION_STATUSES } from "@/features/quotations/schema";
 import { businessToday } from "@/lib/format";
 import type { CurrentUser } from "@/server/auth/session";
 
+type QuotationActionsProps = {
+  quotation: QuotationDetail;
+  user: CurrentUser;
+  /** false では、承認を経ずに確定する */
+  requiresApproval: boolean;
+};
+
 /** 状態と権限に応じて、いま行える操作だけを並べる */
-export function QuotationActions({ quotation, user }: { quotation: QuotationDetail; user: CurrentUser }) {
+export function QuotationActions({ quotation, user, requiresApproval }: QuotationActionsProps) {
   const { id, number, status, version } = quotation;
   const target = { id, version };
   const canEdit = user.permissions.has("quotations.edit");
@@ -31,6 +40,9 @@ export function QuotationActions({ quotation, user }: { quotation: QuotationDeta
   return (
     <>
       <PdfLink href={`/quotations/${id}/pdf`}>見積書</PdfLink>
+      {quotation.lines.some(isCalculated) && (
+        <PdfLink href={`/quotations/${id}/pdf?breakdown=1`}>見積書(内訳つき)</PdfLink>
+      )}
       {canEdit && (
         <ActionButton action={duplicateQuotationAction} input={{ id }} success="見積を複製しました">
           <Copy />
@@ -60,15 +72,27 @@ export function QuotationActions({ quotation, user }: { quotation: QuotationDeta
               編集
             </Link>
           </Button>
-          <ActionButton
-            action={requestQuotationApprovalAction}
-            input={target}
-            variant="default"
-            success="承認を申請しました"
-          >
-            <Send />
-            承認を申請
-          </ActionButton>
+          {requiresApproval ? (
+            <ActionButton
+              action={requestQuotationApprovalAction}
+              input={target}
+              variant="default"
+              success="承認を申請しました"
+            >
+              <Send />
+              承認を申請
+            </ActionButton>
+          ) : (
+            <ActionButton
+              action={confirmQuotationAction}
+              input={target}
+              variant="default"
+              success="見積を確定しました"
+            >
+              <Check />
+              見積を確定
+            </ActionButton>
+          )}
         </>
       )}
       {status === "PENDING" && canEdit && (
@@ -111,7 +135,7 @@ export function QuotationActions({ quotation, user }: { quotation: QuotationDeta
           success="見積を作成中に戻しました"
           dialog={{
             title: "見積を作成中に戻しますか?",
-            description: "内容を編集できるようになります。提出する前に、もう一度承認が必要です。",
+            description: `内容を編集できるようになります。提出する前に、もう一度${requiresApproval ? "承認" : "確定"}が必要です。`,
             confirmLabel: "作成中に戻す",
           }}
         >

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { EMPTY_STEP, type StepValues } from "@/features/process-steps/schema";
 import { UNITS } from "@/features/items/schema";
 import { decimal, optionalDecimal, optionalText, positiveDecimal } from "@/lib/fields";
 import { TAX_RATES, toDecimal } from "@/lib/money";
@@ -22,6 +23,12 @@ export type LineValues = {
   requestLineId?: string;
   /** 購買依頼だけで使う、希望の仕入先 */
   supplierId?: string;
+  /** 見積から作った受注だけで使う、元の見積の明細 */
+  quotationLineId?: string;
+  /** 見積だけで使う、工程ごとの計算 */
+  processes?: StepValues[];
+  materialUnitCost?: string;
+  profitRate?: string;
 };
 
 export const EMPTY_LINE: LineValues = {
@@ -36,6 +43,14 @@ export const EMPTY_LINE: LineValues = {
   dueDate: "",
   notes: "",
 };
+
+/** 工程ごとに計算する見積の、新しい明細 */
+export const emptyCalculatedLine = (profitRate: number) => ({
+  ...EMPTY_LINE,
+  processes: [EMPTY_STEP],
+  materialUnitCost: "",
+  profitRate: String(profitRate),
+});
 
 export const lineFields = {
   name: optionalText(100),

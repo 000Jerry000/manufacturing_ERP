@@ -19,8 +19,11 @@ import {
   lookupSalesProductsAction,
 } from "@/features/lookup/actions";
 import type { LineItemOption, LookupOption, SalesCustomerOption } from "@/features/lookup/types";
+import type { ProcessOption } from "@/features/process-steps/schema";
 import { createQuotationAction, updateQuotationAction } from "@/features/quotations/actions";
+import { LineCalculation } from "@/features/quotations/line-calculation";
 import { type QuotationFormValues, quotationSchema } from "@/features/quotations/schema";
+import { EMPTY_LINE, emptyCalculatedLine } from "@/lib/document-lines";
 import { applyActionErrors } from "@/lib/form-errors";
 import { useSend } from "@/lib/use-send";
 
@@ -31,9 +34,25 @@ type QuotationFormProps = {
   customer: SalesCustomerOption | null;
   salesRep: LookupOption | null;
   items: LineItemOption[];
+  /** 工程ごとの見積計算に使う、工程の選択肢と、登録済みの工程の外注先 */
+  processes: ProcessOption[];
+  suppliers?: LookupOption[];
+  /** 管理費と利益の割合(%)の初期値 */
+  profitRate: number;
+  /** 工程ごとに計算することを前提に、計算の欄をはじめから開く */
+  isProcessBased: boolean;
 };
 
-export function QuotationForm({ editing, defaultValues, items, ...initial }: QuotationFormProps) {
+export function QuotationForm({
+  editing,
+  defaultValues,
+  items,
+  processes,
+  suppliers = [],
+  profitRate,
+  isProcessBased,
+  ...initial
+}: QuotationFormProps) {
   const router = useRouter();
   const send = useSend();
   const [customer, setCustomer] = useState(initial.customer);
@@ -116,6 +135,16 @@ export function QuotationForm({ editing, defaultValues, items, ...initial }: Quo
           allowFreeText
           withDiscount
           taxRounding={customer?.taxRounding ?? "FLOOR"}
+          emptyLine={isProcessBased ? emptyCalculatedLine(profitRate) : EMPTY_LINE}
+          detail={(index) => (
+            <LineCalculation
+              index={index}
+              processes={processes}
+              suppliers={suppliers}
+              profitRate={profitRate}
+              isPrimary={isProcessBased}
+            />
+          )}
         />
         <FormSection title="備考と引合">
           <TextareaField control={control} name="notes" label="備考" hint="見積書に印刷されます" />

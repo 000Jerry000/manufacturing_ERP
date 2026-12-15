@@ -1,4 +1,4 @@
-import { CalendarPlus, PackageCheck, Undo2 } from "lucide-react";
+import { CalendarPlus, ClipboardList, PackageCheck, Undo2 } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ActionButton } from "@/components/common/action-button";
@@ -12,6 +12,7 @@ import { getPositions } from "@/features/inventory/positions";
 import { setLineFromStockAction } from "@/features/production/actions";
 import { PlanNav } from "@/features/production/plan-nav";
 import { listOpenOrderLines } from "@/features/production/queries";
+import { arrangementOf } from "@/features/production/schema";
 import { businessToday, formatDate, toIsoDate } from "@/lib/format";
 import { requirePermission } from "@/server/auth/session";
 import { db } from "@/server/db";
@@ -30,6 +31,7 @@ export default async function PlanOrdersPage() {
   const arranged = lines.filter((line) => line.unplanned.isZero());
 
   type Line = (typeof lines)[number];
+  const isDirect = (line: Line) => !line.salesOrder.linksInventory || (line.quotationLine?._count.processes ?? 0) > 0;
   const orderLink = (line: Line) => (
     <RelatedLink href={`/sales-orders/${line.salesOrder.id}`} allowed={permissions.has("salesOrders.view")}>
       {line.salesOrder.number}
@@ -82,7 +84,8 @@ export default async function PlanOrdersPage() {
             align: "right",
             value: (line) => (
               <div className="flex justify-end gap-2">
-                {line.productionOrders.length === 0 &&
+                {line.salesOrder.linksInventory &&
+                  line.productionOrders.length === 0 &&
                   positions.get(line.itemId)!.available.gte(line.quantity.sub(line.shippedQuantity).toString()) && (
                     <ActionButton
                       action={setLineFromStockAction}
@@ -94,7 +97,14 @@ export default async function PlanOrdersPage() {
                       在庫から出荷
                     </ActionButton>
                   )}
-                {line.item.product && line.item.product.routings.length > 0 ? (
+                {isDirect(line) ? (
+                  <Button size="sm" asChild>
+                    <Link href={arrangementOf(line.id, true).href}>
+                      <ClipboardList />
+                      指示書を作成
+                    </Link>
+                  </Button>
+                ) : line.item.product && line.item.product.routings.length > 0 ? (
                   <Button size="sm" asChild>
                     <Link href={`/production-plans/new?line=${line.id}`}>
                       <CalendarPlus />

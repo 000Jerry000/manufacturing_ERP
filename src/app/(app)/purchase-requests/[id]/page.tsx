@@ -49,7 +49,7 @@ export default async function PurchaseRequestDetailPage({ params }: PageProps<"/
             ...(request.productionOrder
               ? ([
                   [
-                    "製造指示",
+                    "指示書",
                     <RelatedLink
                       key="production"
                       href={`/production-orders/${request.productionOrder.id}`}

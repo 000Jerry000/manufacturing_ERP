@@ -32,7 +32,7 @@ export const AUDIT_ENTITIES = {
   process: "工程",
   costRate: "原価の基準と単価",
   calendar: "稼働日カレンダー",
-  productionOrder: "生産計画・製造指示",
+  productionOrder: "生産計画・指示書",
   purchaseRequest: "購買依頼",
   purchaseOrder: "発注",
   goodsReceipt: "入荷",

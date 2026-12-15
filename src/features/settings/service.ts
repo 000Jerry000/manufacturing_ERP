@@ -1,21 +1,36 @@
 import "server-only";
 import { cache } from "react";
+import { COMPANY_SETTING_LABELS, type CompanySettingInput, companySettingSchema } from "@/features/settings/schema";
 import {
-  COMPANY_SETTING_LABELS,
-  type CompanySettingInput,
-  companySettingSchema,
-} from "@/features/settings/schema";
-import { SYSTEM_SETTING_LABELS, type SystemSettingInput, systemSettingSchema } from "@/features/settings/system-schema";
+  type FlowSetting,
+  SYSTEM_SETTING_LABELS,
+  type SystemSettingInput,
+  systemSettingSchema,
+} from "@/features/settings/system-schema";
 import { diffChanges } from "@/lib/audit";
 import { writeAudit } from "@/server/audit";
 import type { ServiceContext } from "@/server/context";
-import { db } from "@/server/db";
+import { type DbClient, db } from "@/server/db";
 
 /** 1 行だけの表。1 回の表示の中では、何度使っても 1 回だけ読み込む */
 const loadSetting = cache(() => db.companySetting.findUniqueOrThrow({ where: { id: 1 } }));
 
-/** 分析の基準と入力の初期値 */
+/** 業務の進め方、分析の基準、入力の初期値 */
 export const getSystemSetting = async (): Promise<SystemSettingInput> => systemSettingSchema.parse(await loadSetting());
+
+/** 登録の処理の中で使う、業務の進め方。表示用の保存を使わず、いまの設定を読み込む */
+export const loadFlowSetting = (client: DbClient): Promise<FlowSetting> =>
+  client.companySetting.findUniqueOrThrow({
+    where: { id: 1 },
+    select: {
+      requiresQuotationApproval: true,
+      requiresPurchaseApproval: true,
+      requiresFinalInspection: true,
+      linksInventory: true,
+      linksAttendance: true,
+      usesFlowMenu: true,
+    },
+  });
 
 export const getCompanySetting = cache(async (): Promise<CompanySettingInput> => {
   const row = await loadSetting();

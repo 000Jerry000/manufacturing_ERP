@@ -1,4 +1,6 @@
 import { MASTER_PERMISSIONS } from "@/features/masters/access";
+import { SUMMARY_PERMISSIONS } from "@/features/order-summary/access";
+import { PAYABLE_PERMISSIONS } from "@/features/payables/access";
 import { ANALYSIS_PERMISSIONS, REPORT_PERMISSIONS } from "@/features/reports/access";
 import type { Permission } from "@/lib/permissions";
 
@@ -29,7 +31,20 @@ export const NAV_GROUP_LABELS = {
 
 export type NavGroupKey = keyof typeof NAV_GROUP_LABELS;
 
-export type NavGroup = { key: NavGroupKey; label: string; items: readonly NavItem[] };
+/** 仕事の流れの順のメニューだけで使うグループ */
+export const FLOW_GROUP_LABELS = {
+  order: "見積・受注",
+  inhouse: "① 社内加工",
+  subcontract: "② 外注加工・発注",
+  billing: "売上・請求・入金",
+  summary: "③ 集計",
+  master: "マスタ",
+  more: "そのほかの機能",
+} as const;
+
+export type MenuGroupKey = NavGroupKey | keyof typeof FLOW_GROUP_LABELS;
+
+export type NavGroup = { key: MenuGroupKey; label: string; items: readonly NavItem[] };
 
 const ITEMS: Record<NavGroupKey, readonly NavItem[]> = {
   dashboard: [
@@ -45,7 +60,7 @@ const ITEMS: Record<NavGroupKey, readonly NavItem[]> = {
   ],
   production: [
     { label: "生産計画", href: "/production-plans", permission: "productionPlans.view" },
-    { label: "製造指示", href: "/production-orders", permission: "productionOrders.view" },
+    { label: "指示書", href: "/production-orders", permission: "productionOrders.view" },
     { label: "生産進捗", href: "/production-progress", permission: "productionOrders.view" },
     { label: "工程管理", href: "/processes", permission: "processes.view" },
     { label: "生産の完成", href: "/production-completions", permission: "productionOrders.view" },
@@ -59,7 +74,8 @@ const ITEMS: Record<NavGroupKey, readonly NavItem[]> = {
   purchasing: [
     { label: "購買依頼", href: "/purchase-requests", permission: "purchaseRequests.view" },
     { label: "発注", href: "/purchase-orders", permission: "purchaseOrders.view" },
-    { label: "入荷", href: "/goods-receipts", permission: "goodsReceipts.view" },
+    { label: "入荷・検収", href: "/goods-receipts", permission: "goodsReceipts.view" },
+    { label: "支払予定", href: "/payables", permission: PAYABLE_PERMISSIONS },
     { label: "購買履歴", href: "/purchase-history", permission: "purchaseOrders.view" },
     { label: "仕入先の評価", href: "/supplier-performance", permission: "purchaseOrders.view" },
     { label: "仕入先", href: "/suppliers", permission: "suppliers.view", isMaster: true },
@@ -75,6 +91,7 @@ const ITEMS: Record<NavGroupKey, readonly NavItem[]> = {
   costing: [
     { label: "作業実績", href: "/work-logs", permission: "workLogs.view" },
     { label: "作業時間の集計", href: "/work-logs/summary", permission: "workLogs.view" },
+    { label: "工数と原価の集計", href: "/summary", permission: SUMMARY_PERMISSIONS },
     { label: "製造原価", href: "/costs", permission: "costs.view" },
     { label: "単価と配賦", href: "/costs/rates", permission: "costs.view", isMaster: true },
   ],
@@ -121,14 +138,109 @@ export const NAV_GROUPS: readonly NavGroup[] = (Object.keys(NAV_GROUP_LABELS) as
   items: ITEMS[key],
 }));
 
-/** 権限のある項目だけに絞り込む。項目がなくなったグループは除く */
-export function visibleNavigation(permissions: ReadonlySet<Permission>): NavGroup[] {
-  return NAV_GROUPS.map((group) => ({
-    ...group,
-    items: group.items.filter(
-      ({ permission }) => !permission || [permission].flat().some((name) => permissions.has(name)),
+const STANDARD_ITEMS = NAV_GROUPS.flatMap((group) => group.items);
+
+/** 標準のメニューの項目を、権限はそのままで、別の名前で並べる */
+function pick(...hrefs: (string | readonly [href: string, label: string])[]): NavItem[] {
+  return hrefs.map((target) => {
+    const [href, label] = typeof target === "string" ? [target] : target;
+    const { permission, ...item } = STANDARD_ITEMS.find((row) => row.href === href)!;
+    return { label: label ?? item.label, href, permission };
+  });
+}
+
+/**
+ * 見積から集計までを、仕事の流れの順に並べたメニュー。毎日使う画面を上に、省くことのできる画面を「そのほかの機能」に
+ * まとめる。開ける画面は、標準のメニューと変わらない。
+ */
+export const FLOW_GROUPS: readonly NavGroup[] = [
+  {
+    key: "dashboard",
+    label: NAV_GROUP_LABELS.dashboard,
+    items: pick("/", "/notifications", "/management"),
+  },
+  { key: "order", label: FLOW_GROUP_LABELS.order, items: pick("/quotations", "/sales-orders") },
+  {
+    key: "inhouse",
+    label: FLOW_GROUP_LABELS.inhouse,
+    items: pick("/production-orders", ["/work-logs", "工数の入力"], "/production-progress"),
+  },
+  {
+    key: "subcontract",
+    label: FLOW_GROUP_LABELS.subcontract,
+    items: [
+      { label: "外注の手配", href: "/purchase-orders/subcontract", permission: "purchaseOrders.view" },
+      ...pick("/purchase-orders", "/goods-receipts", "/payables"),
+    ],
+  },
+  {
+    key: "billing",
+    label: FLOW_GROUP_LABELS.billing,
+    items: pick("/sales", "/invoices", "/payments", "/invoices/receivables"),
+  },
+  { key: "summary", label: FLOW_GROUP_LABELS.summary, items: pick("/summary", "/costs", "/analysis", "/reports") },
+  { key: "stock", label: NAV_GROUP_LABELS.stock, items: ITEMS.stock },
+  {
+    key: "hr",
+    label: "勤怠管理",
+    items: pick("/my-attendance", "/attendance", "/leaves", "/schedules"),
+  },
+  {
+    key: "master",
+    label: FLOW_GROUP_LABELS.master,
+    items: pick(
+      "/customers",
+      "/suppliers",
+      "/products",
+      "/materials",
+      "/process-master",
+      "/employees",
+      "/departments",
+      "/costs/rates",
+      "/product-categories",
+      "/material-categories",
+      "/defect-categories",
+      "/calendar",
+      "/masters",
     ),
-  })).filter((group) => group.items.length > 0);
+  },
+  {
+    key: "more",
+    label: FLOW_GROUP_LABELS.more,
+    items: pick(
+      "/production-plans",
+      "/processes",
+      "/production-completions",
+      "/boms",
+      "/routings",
+      "/purchase-requests",
+      "/purchase-history",
+      "/supplier-performance",
+      "/work-logs/summary",
+      "/inspections",
+      "/defect-reports",
+      "/inspection-standards",
+      "/shipments/waiting",
+      "/shipments",
+      "/monthly-closing",
+    ),
+  },
+  { key: "system", label: NAV_GROUP_LABELS.system, items: pick("/users", "/roles", "/settings", "/audit-logs") },
+];
+
+/** 設定「仕事の流れの順のメニュー」に応じた、メニューのグループ */
+export const navGroupsOf = (usesFlowMenu: boolean) => (usesFlowMenu ? FLOW_GROUPS : NAV_GROUPS);
+
+/** 権限のある項目だけに絞り込む。項目がなくなったグループは除く */
+export function visibleNavigation(permissions: ReadonlySet<Permission>, usesFlowMenu = false): NavGroup[] {
+  return navGroupsOf(usesFlowMenu)
+    .map((group) => ({
+      ...group,
+      items: group.items.filter(
+        ({ permission }) => !permission || [permission].flat().some((name) => permissions.has(name)),
+      ),
+    }))
+    .filter((group) => group.items.length > 0);
 }
 
 /**

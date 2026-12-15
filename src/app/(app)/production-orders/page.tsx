@@ -17,7 +17,7 @@ import { businessToday, formatDate } from "@/lib/format";
 import { requirePermission } from "@/server/auth/session";
 import { db } from "@/server/db";
 
-export const metadata: Metadata = { title: "製造指示" };
+export const metadata: Metadata = { title: "指示書" };
 
 export default async function ProductionOrdersPage({ searchParams }: PageProps<"/production-orders">) {
   const { permissions } = await requirePermission("productionOrders.view");
@@ -31,8 +31,8 @@ export default async function ProductionOrdersPage({ searchParams }: PageProps<"
 
   return (
     <DataList
-      title="製造指示"
-      description="生産計画から発行した製造指示の、進み具合と予定を確認します。"
+      title="指示書"
+      description="生産計画から発行した指示書の、進み具合と予定を確認します。"
       path="/production-orders"
       params={params}
       total={total}
@@ -44,11 +44,11 @@ export default async function ProductionOrdersPage({ searchParams }: PageProps<"
           label: "発行",
           icon: <Send />,
           action: releaseProductionOrdersAction,
-          description: "製造指示を発行し、材料の出庫と作業を始められるようにします。担当者に通知します。",
+          description: "指示書を発行し、材料の出庫と作業を始められるようにします。担当者に通知します。",
           target: ({ id, version, status }) => (status === "PLANNED" ? { id, version } : null),
         },
       ]}
-      empty="条件に一致する製造指示はありません。検索条件を変えてお試しください。"
+      empty="条件に一致する指示書はありません。検索条件を変えてお試しください。"
       filters={[
         { type: "text", name: "q", label: "製造番号・製品・受注番号・得意先" },
         {

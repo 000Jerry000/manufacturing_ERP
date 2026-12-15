@@ -61,6 +61,11 @@ export default async function ProcessMasterPage({ searchParams }: PageProps<"/pr
         { label: "区分", value: (row) => (row.isOutsourced ? "外注" : "社内") },
         { label: "標準の外注先", value: (row) => row.supplier?.name ?? "–" },
         showRate && {
+          label: "見積単価(円/時)",
+          align: "right",
+          value: (row) => (row.isOutsourced ? "–" : formatDecimal(row.quoteRate)),
+        },
+        showRate && {
           label: "労務費(円/時)",
           align: "right",
           value: (row) => (row.isOutsourced ? "–" : formatDecimal(row.rates[0]?.laborRate ?? 0)),

@@ -30,11 +30,12 @@ async function seedCalendar() {
 
 async function seedProcesses() {
   const supplierId = idsByCode(await db.supplier.findMany());
-  await forMissing(PROCESSES, await db.process.findMany(), async ({ supplier, notes = "", ...values }) =>
+  await forMissing(PROCESSES, await db.process.findMany(), async ({ supplier, quoteRate = "", notes = "", ...values }) =>
     createProcess(
       SEED_CONTEXT,
       createProcessSchema.parse({
         ...values,
+        quoteRate,
         type: supplier ? "OUTSOURCED" : "INTERNAL",
         supplierId: supplier ? supplierId(supplier) : "",
         // コードの番号が、標準的な順番を表す

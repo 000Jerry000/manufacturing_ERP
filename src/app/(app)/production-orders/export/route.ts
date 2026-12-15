@@ -8,7 +8,7 @@ import { exportTable } from "@/server/table-export";
 export const GET = authorizedRoute("productionOrders.view", async (context, request) =>
   exportTable(context, request, {
     entityType: "productionOrder",
-    title: "製造指示一覧",
+    title: "指示書一覧",
     columns: PRODUCTION_LIST_COLUMNS,
     rows: await listProductionOrdersForExport(productionListSchema.parse(searchParamsOf(request))),
   }),

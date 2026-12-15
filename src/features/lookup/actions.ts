@@ -11,7 +11,12 @@ import { canViewMaterialCost } from "@/features/items/access";
 import { ITEM_TYPE_LABELS } from "@/features/items/schema";
 import { plainText } from "@/lib/fields";
 import { codeNameKanaFilter } from "@/lib/search-text";
-import { toLineItemOption, toPurchaseItemOption, toSalesCustomerOption } from "@/features/lookup/options";
+import {
+  toLineItemOption,
+  toProductionOrderOption,
+  toPurchaseItemOption,
+  toSalesCustomerOption,
+} from "@/features/lookup/options";
 import { authorizedAction } from "@/server/authorized";
 import { db } from "@/server/db";
 
@@ -78,6 +83,8 @@ export const lookupSuppliersAction = authorizedAction({
     "purchaseOrders.edit",
     "purchaseRequests.edit",
     "inspections.edit",
+    "quotations.edit",
+    "productionPlans.edit",
   ],
   schema,
   handler: async (_context, { query }): Promise<LookupOption[]> =>
@@ -87,6 +94,31 @@ export const lookupSuppliersAction = authorizedAction({
       take: LIMIT,
       select: { id: true, code: true, name: true },
     }),
+});
+
+/** 材料や部品を発注するときに選ぶ、製造の終わっていない指示書 */
+export const lookupProductionOrdersAction = authorizedAction({
+  permission: "purchaseOrders.edit",
+  schema,
+  handler: async (_context, { query }): Promise<LookupOption[]> => {
+    const halfWidth = query.normalize("NFKC");
+    const rows = await db.productionOrder.findMany({
+      where: {
+        status: { notIn: ["COMPLETED", "CANCELLED"] },
+        ...(query && {
+          OR: [
+            { number: { contains: halfWidth, mode: "insensitive" } },
+            { item: { code: { contains: halfWidth, mode: "insensitive" } } },
+            { item: { name: { contains: query, mode: "insensitive" } } },
+          ],
+        }),
+      },
+      orderBy: { number: "desc" },
+      take: LIMIT,
+      select: { id: true, number: true, item: { select: { code: true, name: true } } },
+    });
+    return rows.map(toProductionOrderOption);
+  },
 });
 
 export const lookupEmployeesAction = authorizedAction({

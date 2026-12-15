@@ -1,5 +1,6 @@
 import "server-only";
 import { listReservations } from "@/features/inventory/order-reservations";
+import { saleableOf } from "@/features/sales-orders/progress";
 import type { ShipmentListParams, ShipmentStatus } from "@/features/shipments/schema";
 import type { Prisma } from "@/generated/prisma/client";
 import { Decimal, sum, toDecimal } from "@/lib/money";
@@ -29,6 +30,7 @@ export const shipmentInclude = {
       subject: true,
       customerOrderNumber: true,
       createdById: true,
+      linksInventory: true,
       salesRep: { select: { name: true } },
     },
   },
@@ -118,12 +120,17 @@ export async function listWaitingAcceptance() {
 const openLineInclude = {
   item: { select: { id: true, code: true, stock: { select: { quantity: true } } } },
   salesOrder: {
-    select: { id: true, number: true, customer: { select: { name: true, salesRecognition: true } } },
+    select: {
+      id: true,
+      number: true,
+      linksInventory: true,
+      customer: { select: { name: true, salesRecognition: true } },
+    },
   },
   productionOrders: {
     where: { status: { not: "CANCELLED" } },
     orderBy: { number: "asc" },
-    select: { id: true, number: true, status: true },
+    select: { id: true, number: true, status: true, completedQuantity: true },
   },
 } satisfies Prisma.SalesOrderLineInclude;
 
@@ -140,6 +147,11 @@ export async function listShippableLines() {
   const reservations = await listReservations(db, [...new Set(lines.map((line) => line.itemId))]);
   return lines.map((line) => {
     const remaining = line.quantity.sub(line.shippedQuantity);
+    // 在庫と連動しない受注では、在庫の代わりに、完成した数で判断する
+    if (!line.salesOrder.linksInventory && !line.fromStock) {
+      const available = saleableOf(line);
+      return { ...line, remaining, reserved: toDecimal(0), available, isReady: available.gte(toDecimal(remaining)) };
+    }
     const onHand = toDecimal(line.item.stock?.quantity ?? 0);
     const others = reservations.filter((row) => row.itemId === line.itemId && row.id !== line.salesOrder.id);
     const reserved = Decimal.min(sum(others.map((row) => row.quantity)), onHand);

@@ -32,27 +32,29 @@ export const LOCATIONS: { warehouse: string; code: string; name: string; items: 
 ];
 
 type ProcessSeed = Pick<ProcessFormValues, "code" | "name" | "laborRate" | "overheadRate" | "dailyCapacityMinutes"> & {
+  /** 見積に使う時間単価。外注では省く */
+  quoteRate?: string;
   supplier?: string;
   notes?: string;
 };
 
-/** 時間単価は、労務費と、機械の償却や電力などの経費に分ける */
+/** 原価の時間単価は、労務費と、機械の償却や電力などの経費に分ける。見積には、その合計に余裕を見た単価を使う */
 export const PROCESSES: ProcessSeed[] = [
-  { code: "OP010", name: "切断", laborRate: "3000", overheadRate: "1800", dailyCapacityMinutes: "480", notes: "バンドソー1台" },
-  { code: "OP020", name: "旋盤加工", laborRate: "3400", overheadRate: "3200", dailyCapacityMinutes: "1440", notes: "NC旋盤3台" },
-  { code: "OP030", name: "マシニング加工", laborRate: "3600", overheadRate: "4800", dailyCapacityMinutes: "1440", notes: "縦型マシニングセンタ3台" },
-  { code: "OP035", name: "穴あけ", laborRate: "3000", overheadRate: "1500", dailyCapacityMinutes: "960", notes: "ボール盤2台、タッピング盤1台" },
-  { code: "OP040", name: "研削", laborRate: "3600", overheadRate: "3600", dailyCapacityMinutes: "960", notes: "円筒研削盤1台、平面研削盤1台" },
-  { code: "OP045", name: "溶接", laborRate: "3200", overheadRate: "1600", dailyCapacityMinutes: "480", notes: "TIG溶接機1台" },
+  { code: "OP010", name: "切断", laborRate: "3000", overheadRate: "1800", quoteRate: "5500", dailyCapacityMinutes: "480", notes: "バンドソー1台" },
+  { code: "OP020", name: "旋盤加工", laborRate: "3400", overheadRate: "3200", quoteRate: "7500", dailyCapacityMinutes: "1440", notes: "NC旋盤3台" },
+  { code: "OP030", name: "マシニング加工", laborRate: "3600", overheadRate: "4800", quoteRate: "9500", dailyCapacityMinutes: "1440", notes: "縦型マシニングセンタ3台" },
+  { code: "OP035", name: "穴あけ", laborRate: "3000", overheadRate: "1500", quoteRate: "5200", dailyCapacityMinutes: "960", notes: "ボール盤2台、タッピング盤1台" },
+  { code: "OP040", name: "研削", laborRate: "3600", overheadRate: "3600", quoteRate: "8000", dailyCapacityMinutes: "960", notes: "円筒研削盤1台、平面研削盤1台" },
+  { code: "OP045", name: "溶接", laborRate: "3200", overheadRate: "1600", quoteRate: "5500", dailyCapacityMinutes: "480", notes: "TIG溶接機1台" },
   { code: "OP050", name: "熱処理", laborRate: "0", overheadRate: "0", dailyCapacityMinutes: "480", supplier: "S0008" },
   { code: "OP060", name: "表面処理", laborRate: "0", overheadRate: "0", dailyCapacityMinutes: "480", supplier: "S0007" },
-  { code: "OP070", name: "仕上げ・洗浄", laborRate: "2600", overheadRate: "1200", dailyCapacityMinutes: "960" },
-  { code: "OP080", name: "組立", laborRate: "3000", overheadRate: "1200", dailyCapacityMinutes: "960" },
-  { code: "OP090", name: "検査", laborRate: "2800", overheadRate: "800", dailyCapacityMinutes: "480", notes: "動作と精度の確認。最終検査の前に行う" },
-  { code: "OP100", name: "梱包", laborRate: "2400", overheadRate: "600", dailyCapacityMinutes: "480" },
+  { code: "OP070", name: "仕上げ・洗浄", laborRate: "2600", overheadRate: "1200", quoteRate: "4300", dailyCapacityMinutes: "960" },
+  { code: "OP080", name: "組立", laborRate: "3000", overheadRate: "1200", quoteRate: "4800", dailyCapacityMinutes: "960" },
+  { code: "OP090", name: "検査", laborRate: "2800", overheadRate: "800", quoteRate: "4200", dailyCapacityMinutes: "480", notes: "動作と精度の確認。最終検査の前に行う" },
+  { code: "OP100", name: "梱包", laborRate: "2400", overheadRate: "600", quoteRate: "3500", dailyCapacityMinutes: "480" },
 ];
 
-/** 製造指示書に載せる、工程ごとの標準の注意点 */
+/** 指示書に載せる、工程ごとの標準の注意点 */
 export const PROCESS_INSTRUCTIONS: Record<string, string> = {
   OP020: "初品の寸法を測定してから、続けて加工する",
   OP030: "初品の寸法を測定してから、続けて加工する",

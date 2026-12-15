@@ -98,7 +98,7 @@ export function MaterialForm({ defaultValues, materials }: MaterialFormProps) {
         <div className="border-t px-6 py-3 text-sm text-muted-foreground">
           {isIssue
             ? "予定より多く使うときは、必要数を超えて出庫できます。今回使わない部材は、数を空欄にしてください。"
-            : "使わずに残った分を戻すと、この製造指示の材料費から除きます。"}
+            : "使わずに残った分を戻すと、この指示書の材料費から除きます。"}
           {listError && (
             <p role="alert" className="mt-1 text-xs text-destructive">
               {listError}

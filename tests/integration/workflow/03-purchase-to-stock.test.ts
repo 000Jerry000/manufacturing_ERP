@@ -35,7 +35,7 @@ afterAll(() => db.$disconnect());
 
 let shop: Workshop;
 let planId: string;
-/** 丸棒 10 本の在庫に対して、丸棒 21 本とボルト 160 個を使う製造指示。丸棒 20 本とボルト 200 個を依頼する */
+/** 丸棒 10 本の在庫に対して、丸棒 21 本とボルト 160 個を使う指示書。丸棒 20 本とボルト 200 個を依頼する */
 beforeEach(async () => {
   shop = await newWorkshop();
   await stock(shop.bar, "10");
@@ -101,7 +101,7 @@ const stateOf = async (orderId: string) => {
   return [order.status, String(order.lines[0]!.receivedQuantity), String(onHand)];
 };
 
-it("製造指示の不足を仕入先ごとに発注し、2 回に分けて入荷すると、在庫と平均単価、発注の状態が変わる", async () => {
+it("指示書の不足を仕入先ごとに発注し、2 回に分けて入荷すると、在庫と平均単価、発注の状態が変わる", async () => {
   const request = await approvedRequest();
   // 発注できるのは購買だけ。依頼は、丸棒とボルトの仕入先ごとの発注書になる
   await refused(planner, purchasing.createPurchaseOrderAction, {} as never, "権限がありません");
@@ -218,7 +218,7 @@ it("権限のない人、先の日付、数の誤りによる入荷を断り、�
   await expectConsistent();
 });
 
-it("部材の出庫が終わった製造指示は、ほかの製造指示で材料が足りなくなっても、購買を依頼しない", async () => {
+it("部材の出庫が終わった指示書は、ほかの指示書で材料が足りなくなっても、購買を依頼しない", async () => {
   await stock(shop.bar, "11");
   await stock(shop.bolt, "160");
   await moveAll(planId, "ISSUE");

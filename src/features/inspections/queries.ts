@@ -1,5 +1,6 @@
 import "server-only";
 import { findCurrentStandard } from "@/features/inspection-standards/queries";
+import { STOCKED_PURCHASE } from "@/features/inventory/positions";
 import type { InspectionListParams, MeasurementListParams } from "@/features/inspections/schema";
 import type { Prisma } from "@/generated/prisma/client";
 import type { InspectionType } from "@/generated/prisma/enums";
@@ -111,7 +112,7 @@ export async function previousMeasurements({ itemId, type, processId }: Measurem
   return previous?.measurements ?? [];
 }
 
-/** すべての工程が終わり、最終検査をまだ登録していない製造指示 */
+/** すべての工程が終わり、最終検査をまだ登録していない指示書 */
 export async function listOrdersToInspect() {
   return db.productionOrder.findMany({
     where: { status: "INSPECTION", inspections: { none: { type: "FINAL", status: { not: "CANCELLED" } } } },
@@ -136,6 +137,8 @@ export async function listReceiptsToInspect() {
       goodsReceipt: {
         cancelledAt: null,
         receiptDate: { gte: fromIsoDate(addCalendarDays(businessToday(), -RECEIVING_DAYS)) },
+        // 在庫と連動しない指示書のための材料は、届いたらそのまま使うため、検査の対象にしない
+        purchaseOrder: STOCKED_PURCHASE,
       },
       inspections: { none: { status: { not: "CANCELLED" } } },
     },

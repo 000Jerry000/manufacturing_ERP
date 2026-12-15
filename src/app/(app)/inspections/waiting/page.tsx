@@ -23,7 +23,7 @@ export default async function WaitingInspectionsPage() {
     <>
       <PageHeader
         title="検査待ち"
-        description="これから検査する製品と材料です。工程内検査は、製造指示の工程から登録します。"
+        description="これから検査する製品と材料です。工程内検査は、指示書の工程から登録します。"
       trail={[{ label: "品質検査", href: "/inspections" }]}
         />
       <InspectionNav current="/inspections/waiting" />
@@ -31,7 +31,7 @@ export default async function WaitingInspectionsPage() {
         title={`最終検査待ち(${orders.length}件)`}
         rows={orders}
         rowKey={(row) => row.id}
-        empty="最終検査を待つ製造指示はありません。"
+        empty="最終検査を待つ指示書はありません。"
         columns={[
           {
             label: "製造番号",

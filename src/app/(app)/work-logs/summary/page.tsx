@@ -186,7 +186,7 @@ export default async function WorkSummaryPage({ searchParams }: PageProps<"/work
         />
       </div>
       <p className="mt-3 text-xs text-muted-foreground">
-        時間の単位は「時間」です。画面の右上の出力は、{SUMMARY_UNITS[unit]}と{WORK_GROUPS[group]}ごとの両方で分けた明細です。標準時間は、出来高に応じた加工の時間と、段取りの標準時間です。手直しの標準時間は0とします。良品数と不良数は、通った工程の数だけ数えます。
+        時間の単位は「時間」です。画面の右上の出力は、{SUMMARY_UNITS[unit]}と{WORK_GROUPS[group]}ごとの両方で分けた明細です。標準時間は、出来高に応じた加工の時間と、段取りの標準時間です。手直しの標準時間は0、検査の標準時間は実績と同じとします。良品数と不良数は、通った工程の数だけ数えます。
       </p>
     </>
   );

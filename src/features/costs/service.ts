@@ -5,7 +5,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { type ServiceContext, nowOf } from "@/server/context";
 
 /**
- * 製造指示の完成か中止と同じトランザクションで、実際原価を確定する。
+ * 指示書の完成か中止と同じトランザクションで、実際原価を確定する。
  * 確定した値は変更できない。完成を取り消したときは無効にし、もう一度完成したときに新しく確定する。
  */
 export async function confirmProductionCost(tx: Prisma.TransactionClient, context: ServiceContext, orderId: string) {

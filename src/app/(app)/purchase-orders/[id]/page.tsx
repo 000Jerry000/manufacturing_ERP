@@ -14,11 +14,13 @@ import { type PurchaseOrderDetail, getPurchaseOrder } from "@/features/purchase-
 import { PURCHASE_ORDER_TYPE_LABELS, PURCHASE_TAX_ROUNDING } from "@/features/purchase-orders/schema";
 import { returnedQuantityOf } from "@/features/purchase-returns/queries";
 import { RETURN_HANDLING_LABELS, handlingOf } from "@/features/purchase-returns/schema";
+import { loadFlowSetting } from "@/features/settings/service";
 import { businessToday, formatDate, formatDateTime, formatDecimal, formatYen } from "@/lib/format";
 import { isOverdue } from "@/lib/line-progress";
 import { sum, summarizeTax, taxRateLabel } from "@/lib/money";
 import { findByRouteId } from "@/lib/route-params";
 import { requirePermission } from "@/server/auth/session";
+import { db } from "@/server/db";
 
 export const metadata: Metadata = { title: "発注の詳細" };
 
@@ -42,7 +44,13 @@ export default async function PurchaseOrderDetailPage({ params }: PageProps<"/pu
         description={supplier.name}
         badge={<PurchaseOrderStatusBadge order={order} />}
         trail={[{ label: "発注", href: "/purchase-orders" }]}
-        actions={<PurchaseOrderActions order={order} user={user} />}
+        actions={
+          <PurchaseOrderActions
+            order={order}
+            user={user}
+            requiresApproval={(await loadFlowSetting(db)).requiresPurchaseApproval}
+          />
+        }
       />
       {status === "DRAFT" && order.rejectionReason && (
         <Notice tone="warning">差し戻されました。理由: {order.rejectionReason}</Notice>
@@ -68,7 +76,27 @@ export default async function PurchaseOrderDetailPage({ params }: PageProps<"/pu
             ],
             ["区分", PURCHASE_ORDER_TYPE_LABELS[order.type]],
             ["発注日", formatDate(order.orderDate)],
+            ...(order.productionOrder
+              ? ([
+                  [
+                    "対象の指示書",
+                    <RelatedLink
+                      key="production"
+                      href={`/production-orders/${order.productionOrder.id}`}
+                      allowed={permissions.has("productionOrders.view")}
+                    >
+                      {order.productionOrder.number} {order.productionOrder.item.name}
+                    </RelatedLink>,
+                  ],
+                ] as const)
+              : []),
             ["納入場所", order.deliveryPlace],
+            ...(isSubcontract
+              ? ([
+                  ["支給品", order.suppliedItems],
+                  ["加工の指示", order.workInstructions],
+                ] as const)
+              : []),
             ["備考", order.notes],
           ]}
         />
@@ -110,7 +138,7 @@ export default async function PurchaseOrderDetailPage({ params }: PageProps<"/pu
                       href={`/production-orders/${line.operation.productionOrder.id}`}
                       allowed={permissions.has("productionOrders.view")}
                     >
-                      製造指示 {line.operation.productionOrder.number}
+                      指示書 {line.operation.productionOrder.number}
                     </RelatedLink>
                   </span>
                 )}

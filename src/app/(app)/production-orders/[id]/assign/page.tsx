@@ -23,7 +23,7 @@ export default async function AssignProductionOrderPage({ params }: PageProps<"/
         title="担当の変更"
         description={`${order.number} ${order.item.name}`}
         trail={[
-          { label: "製造指示", href: "/production-orders" },
+          { label: "指示書", href: "/production-orders" },
           { label: order.number, href: `/production-orders/${order.id}` },
         ]}
       />

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { toIsoDate } from "@/lib/format";
+import { addCalendarDays } from "@/lib/work-calendar";
 
 /** 末日は 31 で表す(DB の CHECK 制約と合わせる) */
 export const END_OF_MONTH = 31;
@@ -67,4 +68,15 @@ export function nextClosingDate(isoDate: string, closingDay: number): string {
 export function paymentDueDate(closingDate: string, terms: PaymentTerms): string {
   const [year, month] = yearMonthOf(closingDate);
   return dayOfMonth(year, month + terms.paymentMonthOffset, terms.paymentDay);
+}
+
+/** その月(YYYY-MM)に支払期限が来る、締めの期間。前の締日の翌日から締日まで */
+export function closingPeriodPaidIn(month: string, terms: PaymentTerms): { from: string; to: string; dueDate: string } {
+  const [year, paymentMonth] = yearMonthOf(month);
+  const closingMonth = paymentMonth - terms.paymentMonthOffset;
+  return {
+    from: addCalendarDays(dayOfMonth(year, closingMonth - 1, terms.closingDay), 1),
+    to: dayOfMonth(year, closingMonth, terms.closingDay),
+    dueDate: dayOfMonth(year, paymentMonth, terms.paymentDay),
+  };
 }

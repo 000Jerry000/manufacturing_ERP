@@ -113,7 +113,7 @@ export async function createInspection({
   );
 }
 
-/** 準備として、製造指示の発行から完成までを済ませる。材料の在庫は、先に用意しておく */
+/** 準備として、指示書の発行から完成までを済ませる。材料の在庫は、先に用意しておく */
 export async function make(itemId: string, quantity: string, salesOrderLineId = "") {
   const id = await releasedPlan(itemId, quantity, salesOrderLineId);
   await moveAll(id, "ISSUE");

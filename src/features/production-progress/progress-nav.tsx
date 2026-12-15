@@ -3,7 +3,7 @@ import { listHref } from "@/lib/list-href";
 
 const ITEMS = [
   { href: "/production-progress", label: "概況" },
-  { href: "/production-progress/orders", label: "製造指示ごとの進み具合" },
+  { href: "/production-progress/orders", label: "指示書ごとの進み具合" },
   { href: "/production-progress/board", label: "カンバン" },
   { href: "/production-progress/schedule", label: "予定と実績の日程" },
 ];

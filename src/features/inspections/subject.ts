@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { STOCKED_PURCHASE } from "@/features/inventory/positions";
 import type { InspectionType } from "@/generated/prisma/enums";
 import { db } from "@/server/db";
 import { defaultWarehouse } from "@/server/stock";
@@ -74,7 +75,11 @@ export async function findInspectionSubject(query: {
   const receiptLineId = idOf(query.receipt);
   if (!receiptLineId) return null;
   const line = await db.goodsReceiptLine.findFirst({
-    where: { id: receiptLineId, acceptedQuantity: { gt: 0 }, goodsReceipt: { cancelledAt: null } },
+    where: {
+      id: receiptLineId,
+      acceptedQuantity: { gt: 0 },
+      goodsReceipt: { cancelledAt: null, purchaseOrder: STOCKED_PURCHASE },
+    },
     include: { goodsReceipt: { include: { supplier: true } }, purchaseOrderLine: { include: { item: true } } },
   });
   const item = line?.purchaseOrderLine.item;

@@ -37,7 +37,7 @@ export default async function PurchaseReturnDetailPage({ params }: PageProps<"/g
           )
         }
         trail={[
-          { label: "入荷", href: "/goods-receipts" },
+          { label: "入荷・検収", href: "/goods-receipts" },
           { label: "仕入先への返品", href: "/goods-receipts/returns" },
         ]}
         actions={

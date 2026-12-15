@@ -35,7 +35,7 @@ import { auditStatusChange } from "@/server/documents";
 import { lockRow } from "@/server/locks";
 
 /**
- * 作業実績。製造指示 → 作業実績 → 社員の順にロックする。
+ * 作業実績。指示書 → 作業実績 → 社員の順にロックする。
  * 工程の良品数・不良数・状態は、必ず applyProgress を通して変える。
  * 部署と時間単価は、作業日の内容を実績に残し、あとで異動や単価の改定があっても変えない。
  */
@@ -75,7 +75,7 @@ async function loadOperation(tx: Prisma.TransactionClient, operationId: string) 
   assertStatus(
     order.status,
     ["RELEASED", "IN_PROGRESS", "INSPECTION"],
-    "製造指示を発行してから完成するまでの間だけ、作業を登録できます。",
+    "指示書を発行してから完成するまでの間だけ、作業を登録できます。",
   );
   return { order, operation };
 }
@@ -111,13 +111,13 @@ async function assertFreeTime(
   throw new BusinessError(message, { startTime: message });
 }
 
-/** 製造指示を発行した日から、今日までの作業だけを登録できる */
+/** 指示書を発行した日から、今日までの作業だけを登録できる */
 function assertWorkDate(context: ServiceContext, order: { releasedAt: Date | null }, workDate: string) {
   const message =
     workDate > businessToday(nowOf(context))
       ? "今日までの日付を入力してください。"
       : order.releasedAt && workDate < businessToday(order.releasedAt)
-        ? "製造指示を発行した日以降の日付を入力してください。"
+        ? "指示書を発行した日以降の日付を入力してください。"
         : null;
   if (message) throw new BusinessError(message, { workDate: message });
 }
@@ -153,7 +153,7 @@ const ratesOf = (log: { laborRate: Prisma.Decimal; overheadRate: Prisma.Decimal;
 
 /**
  * 工程の実績に、標準時間を割り当て直す。加工は出来高に応じた時間、段取りは標準の段取り時間を実績の時間で分けた分とする。
- * 手直しは本来いらない作業のため、標準時間を 0 とする。
+ * 手直しは本来いらない作業のため、標準時間を 0 とする。検査は標準を決めていないため、能率に響かないように実績と同じとする。
  */
 const assignStandardMinutes = (tx: Prisma.TransactionClient, operationId: string) => tx.$executeRaw`
   UPDATE work_logs w SET standard_minutes = s.minutes
@@ -162,6 +162,7 @@ const assignStandardMinutes = (tx: Prisma.TransactionClient, operationId: string
       WHEN 'RUN' THEN o.run_minutes * (l.good_quantity + l.defect_quantity)
       WHEN 'SETUP' THEN o.setup_minutes * l.minutes
         / SUM(l.minutes) FILTER (WHERE l.cancelled_at IS NULL) OVER (PARTITION BY l.work_type)
+      WHEN 'INSPECTION' THEN l.minutes
       ELSE 0 END, 1) END AS minutes
     FROM work_logs l JOIN production_order_operations o ON o.id = l.operation_id
     WHERE l.operation_id = ${operationId}::uuid
@@ -490,7 +491,7 @@ async function auditOperation(
     entityType: "productionOrder",
     entityId: order.id,
     label: productionLabel(order),
-    summary: `製造指示「${productionLabel(order)}」の工程「${process.name}」を${change.verb}`,
+    summary: `指示書「${productionLabel(order)}」の工程「${process.name}」を${change.verb}`,
     before: change.before,
     after: change.after,
   });

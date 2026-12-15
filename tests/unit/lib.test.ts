@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 import { diffChanges } from "@/lib/audit";
 import { toCsv } from "@/lib/csv";
 import { businessToday, endOfBusinessDay, formatDateTime, startOfBusinessDay } from "@/lib/format";
-import { latestClosingDate, nextClosingDate, paymentDueDate } from "@/lib/payment-terms";
+import { closingPeriodPaidIn, latestClosingDate, nextClosingDate, paymentDueDate } from "@/lib/payment-terms";
 import { distribute, enteredYen } from "@/features/payments/schema";
 import { userListSchema } from "@/features/users/schema";
 import { toDecimal } from "@/lib/money";
+import { addCalendarDays } from "@/lib/work-calendar";
 
 describe("CSV", () => {
   it("BOM と CRLF を付け、区切り文字や引用符をエスケープする", () => {
@@ -68,6 +69,27 @@ describe("締日と支払期限", () => {
     expect(paymentDueDate("2026-12-31", terms)).toBe("2027-02-28");
     expect(paymentDueDate("2026-11-20", { closingDay: 20, paymentMonthOffset: 1, paymentDay: 10 })).toBe("2026-12-10");
     expect(paymentDueDate("2026-11-15", { closingDay: 15, paymentMonthOffset: 0, paymentDay: 31 })).toBe("2026-11-30");
+  });
+
+  it("支払う月から、締めの期間と支払日を求める", () => {
+    // 末日締め 翌月末日払い
+    expect(closingPeriodPaidIn("2027-01", { closingDay: 31, paymentMonthOffset: 1, paymentDay: 31 })).toEqual({
+      from: "2026-12-01",
+      to: "2026-12-31",
+      dueDate: "2027-01-31",
+    });
+    // 20 日締め 翌々月 10 日払い。短い月でも、前の締めの期間とすき間も重なりもない
+    expect(closingPeriodPaidIn("2027-04", { closingDay: 20, paymentMonthOffset: 2, paymentDay: 10 })).toEqual({
+      from: "2027-01-21",
+      to: "2027-02-20",
+      dueDate: "2027-04-10",
+    });
+    const terms = { closingDay: 31, paymentMonthOffset: 1, paymentDay: 31 };
+    const months = ["2027-02", "2027-03", "2027-04", "2027-05"].map((month) => closingPeriodPaidIn(month, terms));
+    for (const [index, period] of months.entries()) {
+      if (index > 0) expect(addCalendarDays(months[index - 1]!.to, 1)).toBe(period.from);
+      expect(paymentDueDate(period.to, terms)).toBe(period.dueDate);
+    }
   });
 });
 

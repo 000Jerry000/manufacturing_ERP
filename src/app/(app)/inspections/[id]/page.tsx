@@ -65,7 +65,7 @@ export default async function InspectionDetailPage({ params }: PageProps<"/inspe
                   </RelatedLink>,
                 ]
               : [
-                  "製造指示",
+                  "指示書",
                   productionOrder && (
                     <RelatedLink
                       href={`/production-orders/${productionOrder.id}`}

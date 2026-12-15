@@ -1,4 +1,5 @@
 import "server-only";
+import { quotationProcessInclude } from "@/features/process-steps/queries";
 import { OFFERED_QUOTATION_STATUSES, type QuotationListParams } from "@/features/quotations/schema";
 import type { Prisma } from "@/generated/prisma/client";
 import { businessToday, fromIsoDate } from "@/lib/format";
@@ -20,13 +21,23 @@ export const quotationInclude = {
   approvedBy: { select: { name: true } },
   lines: {
     orderBy: { lineNumber: "asc" },
-    include: { item: { include: { product: true } } },
+    include: {
+      item: { include: { product: true } },
+      processes: {
+        orderBy: { sequence: "asc" },
+        include: quotationProcessInclude,
+      },
+    },
   },
-  salesOrders: { orderBy: { number: "asc" }, select: { id: true, number: true, subject: true, status: true } },
+  salesOrders: { orderBy: { number: "asc" }, select: { id: true, number: true, subject: true, status: true, linksInventory: true } },
 } satisfies Prisma.QuotationInclude;
 
-export type QuotationRow = Prisma.QuotationGetPayload<{ include: typeof listInclude }>;
-export type QuotationDetail = Prisma.QuotationGetPayload<{ include: typeof quotationInclude }>;
+export type QuotationRow = Prisma.QuotationGetPayload<{
+  include: typeof listInclude;
+}>;
+export type QuotationDetail = Prisma.QuotationGetPayload<{
+  include: typeof quotationInclude;
+}>;
 
 /** 期限切れの見積は、承認済と提出済に含めない。画面に表示する状態(quotationStatusOf)と合わせる */
 function statusWhere(status: QuotationListParams["status"]): Prisma.QuotationWhereInput {

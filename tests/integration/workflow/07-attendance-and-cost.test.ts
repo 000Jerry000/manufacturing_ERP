@@ -133,8 +133,8 @@ it("作業の訂正と取消は、理由を残して、原価を計算し直す"
   await refused(operator, work.updateWorkAction, await correct({ endTime: "11:00", reason: "" }), "訂正の理由", "values.reason");
   await send(operator, work.updateWorkAction, await correct({ endTime: "11:00" }));
   expect(await costOf()).toEqual(["6000", "2400"]);
-  await send(operator, work.cancelWorkAction, { ...(await targetOf("workLog", id)), reason: "別の製造指示の作業" });
-  expect(await db.workLog.findUniqueOrThrow({ where: { id } })).toMatchObject({ cancelReason: "別の製造指示の作業", minutes: 120 });
+  await send(operator, work.cancelWorkAction, { ...(await targetOf("workLog", id)), reason: "別の指示書の作業" });
+  expect(await db.workLog.findUniqueOrThrow({ where: { id } })).toMatchObject({ cancelReason: "別の指示書の作業", minutes: 120 });
   const audit = await auditOf(id);
   expect(audit.some((row) => row.includes("訂正") || row.includes("変更"))).toBe(true);
   expect(audit.at(-1)).toContain("取り消");

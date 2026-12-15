@@ -1,10 +1,12 @@
 import { z } from "zod";
 import type { StatusTone } from "@/components/common/status-badge";
 import type { QuotationStatus } from "@/generated/prisma/enums";
+import { processStepsSchema } from "@/features/process-steps/schema";
 import { linesOf, salesLineFields } from "@/lib/document-lines";
 import {
   evenIfUnreadable,
   optionalDate,
+  optionalDecimal,
   optionalId,
   optionalText,
   requiredDate,
@@ -45,11 +47,36 @@ export const quotationStatusOf = (
 ): QuotationDisplayStatus =>
   OFFERED_QUOTATION_STATUSES.includes(row.status) && toIsoDate(row.validUntil) < today ? "EXPIRED" : row.status;
 
-const line = z.object({ ...salesLineFields, itemId: optionalId }).superRefine((value, context) => {
-  if (!value.itemId && !value.name) {
-    context.addIssue({ code: "custom", path: ["name"], message: "品名を入力するか、製品を選択してください" });
-  }
-}, evenIfUnreadable);
+const line = z
+  .object({
+    ...salesLineFields,
+    itemId: optionalId,
+    /** 工程ごとの見積計算。計算せずに単価を決めた明細では空 */
+    processes: processStepsSchema.default([]),
+    materialUnitCost: optionalDecimal({
+      label: "材料費",
+      integerDigits: 12,
+      scale: 2,
+    })
+      .transform((value) => value ?? "0")
+      .default("0"),
+    profitRate: optionalDecimal({
+      label: "管理費と利益",
+      integerDigits: 3,
+      scale: 2,
+    })
+      .transform((value) => value ?? "0")
+      .default("0"),
+  })
+  .superRefine((value, context) => {
+    if (!value.itemId && !value.name) {
+      context.addIssue({
+        code: "custom",
+        path: ["name"],
+        message: "品名を入力するか、製品を選択してください",
+      });
+    }
+  }, evenIfUnreadable);
 
 export const quotationSchema = z
   .object({

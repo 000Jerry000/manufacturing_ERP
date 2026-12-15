@@ -86,6 +86,8 @@ type BusinessDocumentProps<Row> = {
   discount?: DecimalInput;
   /** 明細の下に加える行(前回請求額など) */
   extraSummary?: readonly (readonly [label: string, value: string])[];
+  /** 備考の前に並べる、見出しの付いた欄(支給品、加工の指示など)。空でも枠を印刷する */
+  sections?: readonly (readonly [title: string, text: string])[];
   notes?: string;
   notesTitle?: string;
   /** 未承認の伝票に重ねる文字 */
@@ -216,6 +218,13 @@ export function BusinessPage<Row>(props: BusinessDocumentProps<Row>) {
           ))}
         </View>
       )}
+
+      {props.sections?.map(([title, text]) => (
+        <View key={title} style={styles.notes} wrap={false}>
+          <Text style={styles.notesTitle}>{title}</Text>
+          <Text>{text}</Text>
+        </View>
+      ))}
 
       {props.notes && (
         <View style={styles.notes} wrap={false}>

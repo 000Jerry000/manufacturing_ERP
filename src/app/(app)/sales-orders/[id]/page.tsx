@@ -12,12 +12,14 @@ import { DocumentHistory } from "@/features/audit-logs/document-history";
 import { InvoiceStatusBadge } from "@/features/invoices/invoice-status";
 import { canViewSalesPrice } from "@/features/items/access";
 import { ProductionLinks } from "@/features/production/production-links";
+import { unplannedQuantity } from "@/features/production/queries";
+import { arrangementOf } from "@/features/production/schema";
 import { saleTypeLabel } from "@/features/sales/columns";
 import { listSalesOfOrder } from "@/features/sales/queries";
 import { exceedsCredit, getCreditStatus } from "@/features/sales-orders/credit";
 import { orderFlow } from "@/features/sales-orders/flow";
 import { OrderFlowCard } from "@/features/sales-orders/order-flow-card";
-import { backlogAmountOf, outstandingOf, producedOf } from "@/features/sales-orders/progress";
+import { backlogAmountOf, outstandingOf, processingOf, producedOf } from "@/features/sales-orders/progress";
 import { getSalesOrder } from "@/features/sales-orders/queries";
 import { SalesOrderActions } from "@/features/sales-orders/sales-order-actions";
 import { SalesOrderStatusBadge } from "@/features/sales-orders/sales-order-status";
@@ -37,7 +39,7 @@ export default async function SalesOrderDetailPage({ params }: PageProps<"/sales
   const order = await findByRouteId(params, getSalesOrder);
   const can = (permission: Permission) => user.permissions.has(permission);
   const showPrice = canViewSalesPrice(user.permissions);
-  const { status } = order;
+  const { status, linksInventory } = order;
   const today = businessToday();
   const isUnconfirmed = status === "DRAFT" || status === "PENDING";
   // 売上は金額を含むため、売上と請求の両方を参照できる人にだけ示す
@@ -49,7 +51,7 @@ export default async function SalesOrderDetailPage({ params }: PageProps<"/sales
       <PageHeader
         title={order.number}
         description={order.subject}
-        badge={<SalesOrderStatusBadge status={status} />}
+        badge={<SalesOrderStatusBadge order={order} />}
         trail={[{ label: "受注", href: "/sales-orders" }]}
         actions={<SalesOrderActions order={order} user={user} />}
       />
@@ -58,7 +60,7 @@ export default async function SalesOrderDetailPage({ params }: PageProps<"/sales
       )}
       {status === "CANCELLED" && <Notice>取り消しました。理由: {order.cancelReason}</Notice>}
       {status === "COMPLETED" && order.closeReason && (
-        <Notice>残りの出荷を打ち切って完了にしました。理由: {order.closeReason}</Notice>
+        <Notice>{linksInventory ? "残りの出荷" : "残り"}を打ち切って完了にしました。理由: {order.closeReason}</Notice>
       )}
       {status !== "CANCELLED" && (
         <OrderFlowCard
@@ -161,7 +163,7 @@ export default async function SalesOrderDetailPage({ params }: PageProps<"/sales
       {!isUnconfirmed && status !== "CANCELLED" && (
         <TableCard
           className="mt-4"
-          title="生産と出荷の進み具合"
+          title={linksInventory ? "生産と出荷の進み具合" : "製造と売上の進み具合"}
           aside={
             showPrice &&
             status === "CONFIRMED" && (
@@ -179,18 +181,24 @@ export default async function SalesOrderDetailPage({ params }: PageProps<"/sales
             { label: "製品", value: (line) => line.name },
             {
               label: "手配",
-              value: (line) =>
-                line.fromStock ? (
-                  "在庫から出荷"
-                ) : line.productionOrders.length > 0 ? (
-                  <ProductionLinks orders={line.productionOrders} allowed={can("productionOrders.view")} />
-                ) : status === "CONFIRMED" && can("productionPlans.edit") ? (
-                  <RelatedLink href={`/production-plans/new?line=${line.id}`} allowed>
-                    生産を計画
-                  </RelatedLink>
-                ) : (
-                  "未手配"
-                ),
+              value: (line) => {
+                if (line.fromStock) return "在庫から出荷";
+                const arrangement = arrangementOf(line.id, !linksInventory || !!line.quotationLine?.processes.length);
+                return (
+                  <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+                    {line.productionOrders.length > 0 && (
+                      <ProductionLinks orders={line.productionOrders} allowed={can("productionOrders.view")} />
+                    )}
+                    {status === "CONFIRMED" && unplannedQuantity(line).gt(0) && can("productionPlans.edit") ? (
+                      <RelatedLink href={arrangement.href} allowed>
+                        {arrangement.label}
+                      </RelatedLink>
+                    ) : (
+                      line.productionOrders.length === 0 && "未手配"
+                    )}
+                  </span>
+                );
+              },
             },
             {
               label: "終わった工程",
@@ -201,6 +209,7 @@ export default async function SalesOrderDetailPage({ params }: PageProps<"/sales
                 return operations.length > 0 ? `${completed.length} / ${operations.length}` : "–";
               },
             },
+            { label: "加工区分", value: (line) => processingOf(line) ?? "–" },
             { label: "受注数", align: "right", value: (line) => <Quantity value={line.quantity} unit={line.unit} /> },
             {
               label: "完成数",
@@ -208,7 +217,7 @@ export default async function SalesOrderDetailPage({ params }: PageProps<"/sales
               value: (line) => (line.fromStock ? "–" : <Quantity value={producedOf(line)} unit={line.unit} />),
             },
             {
-              label: "出荷済",
+              label: linksInventory ? "出荷済" : "売上計上済",
               align: "right",
               value: (line) => <Quantity value={line.shippedQuantity} unit={line.unit} />,
             },
@@ -220,7 +229,7 @@ export default async function SalesOrderDetailPage({ params }: PageProps<"/sales
           ]}
         />
       )}
-      {can("shipments.view") && order.shipments.length > 0 && (
+      {linksInventory && can("shipments.view") && order.shipments.length > 0 && (
         <TableCard
           className="mt-4"
           title={`出荷(${order.shipments.length}件)`}
@@ -254,7 +263,7 @@ export default async function SalesOrderDetailPage({ params }: PageProps<"/sales
             { label: "売上番号", value: (row) => <PrimaryLink href={`/sales/${row.id}`}>{row.number}</PrimaryLink> },
             { label: "種類", value: (row) => saleTypeLabel(row) },
             { label: "計上日", value: (row) => formatDate(row.salesDate) },
-            { label: "出荷番号", value: (row) => row.shipment?.number ?? "–" },
+            linksInventory && { label: "出荷番号", value: (row) => row.shipment?.number ?? "–" },
             { label: "金額(税抜)", align: "right", value: (row) => formatYen(row.amount) },
             {
               label: "請求",

@@ -89,4 +89,18 @@ describe("見積から入金までの進み具合", () => {
       "入金:active:入金待ち",
     ]);
   });
+
+  it("在庫と連動しない受注では、出荷の段階を示さず、完成したものをそのまま売上にする", () => {
+    const simple = { linksInventory: false };
+    expect(textOf(order(simple), [])).toEqual([
+      "見積:skipped:見積なし",
+      "受注:done:確定済",
+      "製造:waiting:指示書なし",
+      "売上:waiting:未計上",
+      "請求:waiting:未請求",
+      "入金:waiting:未入金",
+    ]);
+    const made = { ...line, productionOrders: [{ completedQuantity: "10" }] };
+    expect(textOf(order({ ...simple, lines: [made] }), []).slice(2, 4)).toEqual(["製造:done:完成", "売上:waiting:未計上"]);
+  });
 });

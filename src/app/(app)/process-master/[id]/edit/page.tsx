@@ -26,7 +26,7 @@ export default async function EditProcessPage({ params }: PageProps<"/process-ma
             basePath="/process-master"
             hideEdit
             stopLabel="使用停止"
-            stopDescription="製品の工程に新しく追加できなくなります。登録済みの製造指示には影響しません。"
+            stopDescription="製品の工程に新しく追加できなくなります。登録済みの指示書には影響しません。"
             setActive={setProcessActiveAction}
             remove={removeProcessAction}
           />
@@ -43,6 +43,7 @@ export default async function EditProcessPage({ params }: PageProps<"/process-ma
           // 編集では変更しない
           laborRate: "0",
           overheadRate: "0",
+          quoteRate: process.quoteRate.toString(),
           dailyCapacityMinutes: String(process.dailyCapacityMinutes),
           sortOrder: String(process.sortOrder),
           notes: process.notes,

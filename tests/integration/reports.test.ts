@@ -266,7 +266,7 @@ describe("生産", () => {
     expect(processes.find((row) => row.id === operation.processId)!.defects.gte(2)).toBe(true);
   });
 
-  it("必要日を過ぎた製造指示の数が、一覧と一致する", async () => {
+  it("必要日を過ぎた指示書の数が、一覧と一致する", async () => {
     const id = await releasedPlan((await itemByCode("P00004")).id, "5");
     const before = (await dashboard.productionSummary(today)).late;
     await db.productionOrder.update({ where: { id }, data: { dueDate: fromIsoDate(addCalendarDays(today, -1)) } });

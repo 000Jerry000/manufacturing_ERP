@@ -166,7 +166,7 @@ it("2 人で 2 つの工程を分担して作り、不良を除いた数が完�
     [cost.materialCost, cost.laborCost, cost.overheadCost, cost.outsourcingCost, cost.totalCost, cost.completedQuantity].map(String),
   ).toEqual(["13200", "10300", "3700", "0", "27200", "37"]);
 
-  // 完成品は、標準原価の 600 円で 37 個入庫する。実際原価との差は、製造指示の差異になる。材料は、使った分だけ減る
+  // 完成品は、標準原価の 600 円で 37 個入庫する。実際原価との差は、指示書の差異になる。材料は、使った分だけ減る
   const shaft = await db.itemStock.findUniqueOrThrow({ where: { itemId: shop.shaft } });
   expect([shaft.quantity, shaft.averageCost].map(String)).toEqual(["37", "600"]);
   expect(String((await positionOf(shop.bar)).onHand)).toBe("10");
@@ -182,7 +182,7 @@ it("2 人で 2 つの工程を分担して作り、不良を除いた数が完�
 });
 
 describe("部材の出庫", () => {
-  it("在庫より多くは出せず、2 つの製造指示が同時に出しても、マイナスにならない", async () => {
+  it("在庫より多くは出せず、2 つの指示書が同時に出しても、マイナスにならない", async () => {
     const [first, second] = [await releasedPlan(shop.shaft, "40"), await releasedPlan(shop.shaft, "40")];
     await refused(turner, production.moveMaterialsAction, await materialInput(first, "ISSUE", ["31"]), "在庫が不足しています");
     const { done, reasons } = await race(

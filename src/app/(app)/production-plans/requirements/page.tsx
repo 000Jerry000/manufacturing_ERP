@@ -28,7 +28,7 @@ export default async function RequirementsPage() {
     <>
       <PageHeader
         title="材料と半製品の所要"
-        description="生産計画と製造指示に必要な材料と半製品のうち、在庫と入荷の予定では足りないものです。"
+        description="生産計画と指示書に必要な材料と半製品のうち、在庫と入荷の予定では足りないものです。"
       trail={[{ label: "生産計画", href: "/production-plans" }]}
         />
       <PlanNav current="/production-plans/requirements" />

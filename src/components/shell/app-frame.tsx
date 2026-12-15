@@ -2,6 +2,7 @@
 
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { FlowMenuProvider } from "@/components/common/menu-style";
 import { MobileNav } from "@/components/shell/mobile-nav";
 import { SIDEBAR_COOKIE, rememberDisplay } from "@/components/shell/navigation-state";
 import { SidebarNav } from "@/components/shell/sidebar-nav";
@@ -12,6 +13,7 @@ import type { NavGroup } from "@/lib/navigation";
 type AppFrameProps = {
   companyName: string;
   groups: NavGroup[];
+  usesFlowMenu: boolean;
   defaultRail: boolean;
   /** 画面の上部に並べる検索、通知、利用者のメニュー */
   toolbar: ReactNode;
@@ -22,7 +24,7 @@ type AppFrameProps = {
  * 業務画面の外枠。メニューは、パソコンでは常に表示し、細くすることもできる。
  * タブレットでは細いメニューを、スマートフォンでは引き出して使うメニューを表示する。
  */
-export function AppFrame({ companyName, groups, defaultRail, toolbar, children }: AppFrameProps) {
+export function AppFrame({ companyName, groups, usesFlowMenu, defaultRail, toolbar, children }: AppFrameProps) {
   const [isRail, setIsRail] = useState(defaultRail);
   const toggle = () => {
     setIsRail(!isRail);
@@ -66,7 +68,7 @@ export function AppFrame({ companyName, groups, defaultRail, toolbar, children }
         </Button>
         {toolbar}
       </header>
-      {children}
+      <FlowMenuProvider usesFlowMenu={usesFlowMenu}>{children}</FlowMenuProvider>
     </div>
   );
 }

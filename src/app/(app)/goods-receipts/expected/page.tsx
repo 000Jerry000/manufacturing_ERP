@@ -28,7 +28,7 @@ export default async function ExpectedReceiptsPage({ searchParams }: PageProps<"
     <DataList
       title="入荷予定"
       description="発注済で、まだ届いていない品物です。届いたら入荷を登録します。"
-      trail={[{ label: "入荷", href: "/goods-receipts" }]}
+      trail={[{ label: "入荷・検収", href: "/goods-receipts" }]}
       path="/goods-receipts/expected"
       params={params}
       total={total}

@@ -87,7 +87,7 @@ export async function listRecentSalesOrders(customerId: string) {
     where: { customerId },
     orderBy: [{ orderDate: "desc" }, { number: "desc" }],
     take: RECENT,
-    select: recentSelect,
+    select: { ...recentSelect, linksInventory: true },
   });
 }
 

@@ -36,6 +36,12 @@ export const PURCHASE_ORDER_TYPE_LABELS: Record<PurchaseOrderType, string> = {
   SUBCONTRACT: "外注加工",
 };
 
+/** 仕入先へ渡す書類の名前。材料や部品の発注と、協力会社への加工の依頼で、別の書類にする */
+export const PURCHASE_ORDER_DOCUMENTS: Record<PurchaseOrderType, string> = {
+  MATERIAL: "注文書",
+  SUBCONTRACT: "加工依頼書",
+};
+
 /** 仕入先ごとの端数処理の違いは、仕入先の請求書と照合するときに調整する */
 export const PURCHASE_TAX_ROUNDING = "FLOOR";
 
@@ -60,7 +66,12 @@ export const purchaseOrderSchema = z
     type: enumOf(PURCHASE_ORDER_TYPE_LABELS, "区分"),
     supplierId: requiredId("仕入先"),
     orderDate: requiredDate("発注日"),
+    /** 材料や部品を、どの製造のために買うか。外注加工では、明細の工程から決まるため使わない */
+    productionOrderId: optionalId.default(null),
     deliveryPlace: optionalText(200),
+    /** 外注加工で、外注先に渡す材料や図面と、加工の指示 */
+    suppliedItems: optionalText(500).default(""),
+    workInstructions: optionalText(1000).default(""),
     notes: optionalText(1000),
     internalNotes: optionalText(1000),
     lines: linesOf(line),
