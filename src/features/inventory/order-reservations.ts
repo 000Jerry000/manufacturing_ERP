@@ -27,7 +27,7 @@ export async function listReservations(
     SELECT l.item_id, o.id, o.number, o.created_by_id,
       SUM(LEAST(GREATEST(p.completed - l.shipped_quantity, 0), l.quantity - l.shipped_quantity)) AS quantity
     FROM sales_order_lines l
-    JOIN sales_orders o ON o.id = l.sales_order_id AND o.status = 'CONFIRMED'
+    JOIN sales_orders o ON o.id = l.sales_order_id AND o.status = 'CONFIRMED' AND o.links_inventory
       AND o.id IS DISTINCT FROM ${exceptOrderId ?? null}::uuid
     JOIN (
       SELECT sales_order_line_id, SUM(completed_quantity) AS completed

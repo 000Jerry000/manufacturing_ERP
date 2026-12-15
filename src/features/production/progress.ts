@@ -1,5 +1,6 @@
 import "server-only";
 import { notify } from "@/features/notifications/service";
+import { completeProduction, skipsInspection } from "@/features/production/completion";
 import { productionLabel, transitionProduction } from "@/features/production/service";
 import type { Prisma } from "@/generated/prisma/client";
 import type { OperationStatus } from "@/generated/prisma/enums";
@@ -14,7 +15,7 @@ import { lockRow } from "@/server/locks";
  *
  * - 工程で扱える数は、前の工程の良品数まで(最初の工程は製造数まで)
  * - 次の工程で使った数より、良品数を減らすことはできない
- * - 製造指示の状態は、工程の状態から決める
+ * - 指示書の状態は、工程の状態から決める
  */
 
 const operationsInclude = {
@@ -25,7 +26,7 @@ const operationsInclude = {
 
 type Order = Prisma.ProductionOrderGetPayload<{ include: typeof operationsInclude }>;
 
-/** 製造指示の行をロックして、最新の工程を読み込む */
+/** 指示書の行をロックして、最新の工程を読み込む */
 export async function loadProductionForUpdate(tx: Prisma.TransactionClient, id: string): Promise<Order> {
   await lockRow(tx, "production_orders", id);
   return tx.productionOrder.findUniqueOrThrow({ where: { id }, include: operationsInclude });
@@ -59,7 +60,7 @@ export async function applyProgress(
   assertStatus(
     order.status,
     ["RELEASED", "IN_PROGRESS", "INSPECTION"],
-    `製造指示「${productionLabel(order)}」は、製造中ではありません。`,
+    `指示書「${productionLabel(order)}」は、製造中ではありません。`,
   );
   const index = order.operations.findIndex((row) => row.id === change.operationId);
   const operation = order.operations[index];
@@ -134,7 +135,7 @@ const firstStart = (order: Order) =>
     .flatMap((row) => row.startedAt ?? [])
     .toSorted((a, b) => a.getTime() - b.getTime())[0];
 
-/** 工程と出庫の状態に合わせて、製造指示の状態を進める、または戻す */
+/** 工程と出庫の状態に合わせて、指示書の状態を進める、または戻す */
 export async function refreshProductionStatus(
   tx: Prisma.TransactionClient,
   context: ServiceContext,
@@ -157,6 +158,16 @@ export async function refreshProductionStatus(
       );
     }
   }
+  const startedAt = to === "RELEASED" ? null : (order.startedAt ?? firstStart(order) ?? nowOf(context));
+  // 最終検査を省く進め方では、最後の工程の完了と同時に完成にする
+  if (to === "INSPECTION" && (await skipsInspection(tx, order))) {
+    await completeProduction(tx, context, {
+      productionOrderId,
+      passed: order.operations.at(-1)!.goodQuantity,
+      startedAt: startedAt ?? undefined,
+    });
+    return;
+  }
   const verbs = {
     RELEASED: "製造開始前に戻しました",
     IN_PROGRESS: order.status === "INSPECTION" ? "製造中に戻しました" : "開始しました",
@@ -165,9 +176,9 @@ export async function refreshProductionStatus(
   await transitionProduction(tx, context, order, {
     from: ["RELEASED", "IN_PROGRESS", "INSPECTION"],
     to,
-    invalid: "製造中の製造指示ではありません。",
+    invalid: "製造中の指示書ではありません。",
     verb: verbs[to],
-    data: { startedAt: to === "RELEASED" ? null : (order.startedAt ?? firstStart(order) ?? nowOf(context)) },
+    data: { startedAt },
   });
   if (to === "INSPECTION" && order.createdById && order.createdById !== context.actor?.id) {
     await notify(tx, context, [order.createdById], {

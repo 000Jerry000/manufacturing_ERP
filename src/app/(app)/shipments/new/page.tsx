@@ -4,6 +4,7 @@ import { z } from "zod";
 import { PageHeader } from "@/components/common/page-header";
 import { listActiveWarehouses } from "@/features/inventory/queries";
 import { listReservations } from "@/features/inventory/order-reservations";
+import { saleableOf } from "@/features/sales-orders/progress";
 import { getSalesOrder } from "@/features/sales-orders/queries";
 import { ShipmentForm } from "@/features/shipments/shipment-form";
 import { NOT_SELECTED } from "@/lib/fields";
@@ -34,7 +35,10 @@ export default async function NewShipmentPage({ searchParams }: PageProps<"/ship
     }),
     listReservations(db, itemIds, { exceptOrderId: order.id }),
   ]);
+  // 在庫と連動しない受注では、在庫の代わりに、完成してまだ出荷していない数を示す
+  const usesStock = (line: (typeof open)[number]) => order.linksInventory || line.fromStock;
   const lines = open.map((line) => ({
+    usesStock: usesStock(line),
     id: line.id,
     code: line.item.code,
     name: line.name,
@@ -42,12 +46,16 @@ export default async function NewShipmentPage({ searchParams }: PageProps<"/ship
     unit: line.unit,
     dueDate: formatDate(line.dueDate),
     remaining: line.quantity.sub(line.shippedQuantity).toString(),
-    reserved: sum(reservations.filter((row) => row.itemId === line.itemId).map((row) => row.quantity)).toString(),
+    reserved: usesStock(line)
+      ? sum(reservations.filter((row) => row.itemId === line.itemId).map((row) => row.quantity)).toString()
+      : "0",
     stocks: Object.fromEntries(
-      balances.filter((row) => row.itemId === line.itemId).map((row) => [row.warehouseId, row.quantity.toString()]),
+      usesStock(line)
+        ? balances.filter((row) => row.itemId === line.itemId).map((row) => [row.warehouseId, row.quantity.toString()])
+        : warehouses.map((row) => [row.id, saleableOf(line).toString()]),
     ),
     lots: Object.fromEntries(
-      [...Map.groupBy(lots.filter((row) => row.lot.itemId === line.itemId), (row) => row.warehouseId)].map(
+      [...Map.groupBy(lots.filter((row) => usesStock(line) && row.lot.itemId === line.itemId), (row) => row.warehouseId)].map(
         ([warehouseId, rows]) => [
           warehouseId,
           rows.map((row) => ({

@@ -1,4 +1,8 @@
 import "server-only";
+import { stepAmount } from "@/features/process-steps/calculation";
+import { toStepValues } from "@/features/process-steps/queries";
+import { processStepSchema } from "@/features/process-steps/schema";
+import { loadStepProcesses } from "@/features/process-steps/service";
 import { QUOTATION_AUDIT_COLUMNS } from "@/features/quotations/columns";
 import { type QuotationDetail, quotationInclude } from "@/features/quotations/queries";
 import {
@@ -7,6 +11,7 @@ import {
   QUOTATION_STATUS,
   type QuotationInput,
 } from "@/features/quotations/schema";
+import { loadFlowSetting } from "@/features/settings/service";
 import type { Prisma } from "@/generated/prisma/client";
 import type { QuotationStatus } from "@/generated/prisma/enums";
 import { describe, diffDescriptions, removedDescription } from "@/lib/audit";
@@ -38,7 +43,49 @@ const hrefOf = (id: string) => `/quotations/${id}`;
 const describeQuotation = (row: QuotationDetail) => ({
   ...describe(QUOTATION_AUDIT_COLUMNS, row),
   ...describeLines(row.lines),
+  ...Object.fromEntries(
+    row.lines
+      .filter((line) => line.processes.length > 0)
+      .map((line) => [`明細${line.lineNumber}の計算`, describeCalculation(line)]),
+  ),
 });
+
+const describeCalculation = (line: QuotationDetail["lines"][number]) =>
+  [
+    ...line.processes.map(
+      (step) => `${step.process.name}${step.isOutsourced ? "(外注)" : ""} ${formatYen(step.amount)}`,
+    ),
+    `材料費 ${line.materialUnitCost}円/${line.unit}`,
+    `管理費と利益 ${line.profitRate}%`,
+  ].join(" / ");
+
+/** 見積の計算に使った工程を確かめ、金額を付けて保存できる形にする */
+async function resolveSteps(
+  tx: Prisma.TransactionClient,
+  { processes, quantity }: QuotationInput["lines"][number],
+  index: number,
+  current?: QuotationDetail,
+) {
+  const used = current?.lines.flatMap((line) => line.processes) ?? [];
+  await loadStepProcesses(tx, processes, {
+    path: `lines.${index}.processes`,
+    prefix: `${index + 1}行目の`,
+    used,
+  });
+  return processes.map((step, position) => ({
+    sequence: position + 1,
+    processId: step.processId,
+    isOutsourced: step.isOutsourced,
+    supplierId: step.supplierId,
+    setupMinutes: step.setupMinutes,
+    runMinutes: step.runMinutes,
+    hourlyRate: step.hourlyRate,
+    outsourceUnitPrice: step.outsourceUnitPrice,
+    outsourceDays: step.outsourceDays,
+    amount: stepAmount(step, quantity).toString(),
+    notes: step.notes,
+  }));
+}
 
 async function buildData(
   tx: Prisma.TransactionClient,
@@ -55,6 +102,8 @@ async function buildData(
     customerId: customer.id,
     currentItemIds: current?.lines.map((line) => line.itemId),
   });
+  const steps: Awaited<ReturnType<typeof resolveSteps>>[] = [];
+  for (const [index, line] of lines.entries()) steps.push(await resolveSteps(tx, line, index, current));
   const tax = summarizeTax(
     resolved.map((row) => row.data),
     customer.taxRounding,
@@ -70,7 +119,13 @@ async function buildData(
       taxAmount: tax.taxAmount.toString(),
       totalAmount: tax.totalAmount.toString(),
     },
-    lines: resolved.map(({ data, standardCost }) => ({ ...data, standardCost })),
+    lines: resolved.map(({ line, data, standardCost }, index) => ({
+      ...data,
+      standardCost,
+      materialUnitCost: line.materialUnitCost,
+      profitRate: line.profitRate,
+      processes: { create: steps[index]! },
+    })),
   };
 }
 
@@ -209,6 +264,20 @@ export async function requestQuotationApproval(context: ServiceContext, target: 
   });
 }
 
+/** 承認を使わない設定のとき、作成した人がそのまま確定し、得意先に渡せるようにする */
+export async function confirmQuotation(context: ServiceContext, target: Target) {
+  const { requiresQuotationApproval } = await loadFlowSetting(db);
+  if (requiresQuotationApproval) throw new BusinessError("見積の承認が必要です。承認を申請してください。");
+  await transition(context, target, {
+    from: EDITABLE_QUOTATION_STATUSES,
+    to: "APPROVED",
+    invalid: "作成中か差戻しの見積だけ確定できます。",
+    verb: "確定しました",
+    data: { approvedById: context.actor?.id ?? null, approvedAt: nowOf(context), rejectionReason: "" },
+    before: (row) => assertValid(context, row, "編集して、有効期限を見直してから確定してください。"),
+  });
+}
+
 export async function withdrawQuotation(context: ServiceContext, target: Target) {
   await transition(context, target, {
     from: ["PENDING"],
@@ -332,6 +401,9 @@ export async function duplicateQuotation(context: ServiceContext, id: string) {
       taxRate: line.taxRate,
       dueDate: "",
       notes: line.notes,
+      processes: line.processes.map((step) => processStepSchema.parse(toStepValues(step))),
+      materialUnitCost: line.materialUnitCost.toString(),
+      profitRate: line.profitRate.toString(),
     })),
   });
 }

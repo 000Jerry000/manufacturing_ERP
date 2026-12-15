@@ -136,7 +136,7 @@ export const laborByGroup = (group: WorkGroup) => (range: MonthRange) => workByG
 type PlannedRow = { planned: Numeric; actual: number };
 const toPlanned = ({ planned, actual }: PlannedRow) => ({ planned: of(planned), actual: toDecimal(actual) });
 
-/** 期間内に完成した製造指示の、社内の工程の予定時間と実績時間 */
+/** 期間内に完成した指示書の、社内の工程の予定時間と実績時間 */
 export async function plannedHoursByOrder(range: MonthRange) {
   const { startAt, endAt } = boundsOf(range);
   const rows = await db.$queryRaw<

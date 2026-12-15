@@ -21,14 +21,14 @@ export default async function CostsPage({ searchParams }: PageProps<"/costs">) {
   return (
     <DataList
       title="製造原価"
-      description="製造指示ごとに、計画したときの見込み原価と、実際にかかった原価を比べます。「*」は、標準販売単価で計算した粗利です。"
+      description="指示書ごとに、計画したときの見込み原価と、実際にかかった原価を比べます。「*」は、標準販売単価で計算した粗利です。"
       path="/costs"
       params={params}
       total={total}
       rows={rows}
       rowKey={(row) => row.id}
       rowName={(row) => row.number}
-      empty="条件に一致する製造指示はありません。検索条件を変えてお試しください。"
+      empty="条件に一致する指示書はありません。検索条件を変えてお試しください。"
       filters={[
         { type: "text", name: "q", label: "製造番号・製品・得意先" },
         { type: "select", name: "status", label: "状態", options: optionsOf(COST_STATUS_LABELS) },

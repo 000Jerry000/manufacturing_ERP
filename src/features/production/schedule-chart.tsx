@@ -53,7 +53,7 @@ const BAR_COLORS = {
   INSPECTION: "bg-sidebar-accent text-white",
 } as const;
 
-/** 計画と製造指示の日程。1 本の帯が 1 つの工程を表す */
+/** 計画と指示書の日程。1 本の帯が 1 つの工程を表す */
 export function ScheduleChart({ orders, ...timeline }: TimelineProps & { orders: ProductionOrderRow[] }) {
   const { dates, calendar, today } = timeline;
   const first = dates[0]!;

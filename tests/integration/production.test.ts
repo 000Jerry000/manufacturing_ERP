@@ -120,7 +120,10 @@ describe("在庫の入出庫", () => {
       type: "MATERIAL",
       supplierId: (await db.supplier.findUniqueOrThrow({ where: { code: "S0005" } })).id,
       orderDate: today,
+      productionOrderId: null,
       deliveryPlace: "",
+      suppliedItems: "",
+      workInstructions: "",
       notes: "",
       internalNotes: "",
       lines: [
@@ -230,7 +233,7 @@ describe("外注工程", () => {
     await expect(purchasing.orderOperation(buyer, plating!.id)).rejects.toThrow("手配しています");
     await approve(order.id);
     await expect(receive(order.id, "5")).rejects.toThrow("前の工程「マシニング加工」の良品数(0個)を超えます");
-    // 外注へ発注した製造指示は、発注を取り消すまで取り消せない
+    // 外注へ発注した指示書は、発注を取り消すまで取り消せない
     await expect(production.cancelProductionOrder(planner, await planTarget(planId), "試験")).rejects.toThrow(
       "外注の発注",
     );

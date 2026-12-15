@@ -66,7 +66,7 @@ export function WorkLogForm({ defaultValues, operation, returnTo, ...shared }: W
         <LookupField
           control={control}
           name="operationId"
-          label="製造指示と工程"
+          label="指示書と工程"
           required
           hint="製造番号、製品名、工程名で検索できます"
           className="sm:col-span-2"

@@ -69,7 +69,7 @@ export function stepRatio(
 const averagePercent = (ratios: number[]) =>
   ratios.length === 0 ? 0 : Math.floor((ratios.reduce((total, ratio) => total + ratio, 0) / ratios.length) * 100);
 
-/** 製造指示の進み具合(%)。どの工程も同じ重さで数える */
+/** 指示書の進み具合(%)。どの工程も同じ重さで数える */
 export const actualPercent = (steps: ProgressStep[], orderQuantity: DecimalInput) =>
   averagePercent(steps.map((step) => stepRatio(step, orderQuantity)));
 

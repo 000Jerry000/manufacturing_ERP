@@ -414,6 +414,18 @@ model CompanySetting {
   reorderUsageDays          Int      @default(90) @map("reorder_usage_days")
   /// 見積の有効期限の初期値(発行日からの日数)
   quotationValidDays        Int      @default(30) @map("quotation_valid_days")
+  /// 工程ごとの見積計算で、原価に加える割合(%)の初期値
+  quotationProfitRate       Int      @default(20) @map("quotation_profit_rate")
+  /// 業務の進め方。見積と発注の承認、完成のときの最終検査を、行うかどうか
+  requiresQuotationApproval Boolean  @default(true) @map("requires_quotation_approval")
+  requiresPurchaseApproval  Boolean  @default(true) @map("requires_purchase_approval")
+  requiresFinalInspection   Boolean  @default(true) @map("requires_final_inspection")
+  /// 受注のための製造と出荷で、在庫を動かすか。動かさない場合、在庫は別に管理する
+  linksInventory            Boolean  @default(true) @map("links_inventory")
+  /// 作業実績の時刻を、勤怠の打刻と照らし合わせて確かめるか
+  linksAttendance           Boolean  @default(true) @map("links_attendance")
+  /// 見積から集計までの、仕事の流れの順に並べたメニューを使うか
+  usesFlowMenu              Boolean  @default(false) @map("uses_flow_menu")
   createdAt                 DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                 DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -490,7 +502,7 @@ model Employee {
   workLogs    WorkLog[]
   inspections Inspection[]
 
-  /// 責任者になっている製造指示と、担当する工程
+  /// 責任者になっている指示書と、担当する工程
   productionOrders   ProductionOrder[]
   assignedOperations ProductionOrderOperation[]
 
@@ -602,6 +614,7 @@ model Supplier {
 
   materials            Material[]
   processes            Process[]
+  quotationProcesses   QuotationProcess[]
   productionOperations ProductionOrderOperation[]
   purchaseRequestLines PurchaseRequestLine[]
   purchaseOrders       PurchaseOrder[]
@@ -875,32 +888,71 @@ model Quotation {
 }
 
 model QuotationLine {
-  id            String   @id @default(uuid(7)) @db.Uuid
-  quotationId   String   @map("quotation_id") @db.Uuid
-  lineNumber    Int      @map("line_number")
+  id               String   @id @default(uuid(7)) @db.Uuid
+  quotationId      String   @map("quotation_id") @db.Uuid
+  lineNumber       Int      @map("line_number")
   /// 製品マスタに登録する前の新規品は NULL(受注時に製品を割り当てる)
-  itemId        String?  @map("item_id") @db.Uuid
-  name          String   @db.VarChar(100)
-  specification String   @default("") @db.VarChar(100)
-  quantity      Decimal  @db.Decimal(14, 3)
-  unit          String   @db.VarChar(10)
-  unitPrice     Decimal  @map("unit_price") @db.Decimal(14, 2)
+  itemId           String?  @map("item_id") @db.Uuid
+  name             String   @db.VarChar(100)
+  specification    String   @default("") @db.VarChar(100)
+  quantity         Decimal  @db.Decimal(14, 3)
+  unit             String   @db.VarChar(10)
+  unitPrice        Decimal  @map("unit_price") @db.Decimal(14, 2)
   /// 値引率(%)
-  discountRate  Decimal  @default(0) @map("discount_rate") @db.Decimal(5, 2)
-  amount        Decimal  @db.Decimal(14, 0)
-  taxRate       Int      @map("tax_rate")
+  discountRate     Decimal  @default(0) @map("discount_rate") @db.Decimal(5, 2)
+  amount           Decimal  @db.Decimal(14, 0)
+  taxRate          Int      @map("tax_rate")
   /// 登録時の標準原価。粗利の確認に使う
-  standardCost  Decimal? @map("standard_cost") @db.Decimal(14, 2)
-  notes         String   @default("") @db.VarChar(200)
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  standardCost     Decimal? @map("standard_cost") @db.Decimal(14, 2)
+  /// 工程ごとの見積計算に使う、製品 1 単位あたりの材料費と、原価に加える割合(%)
+  materialUnitCost Decimal  @default(0) @map("material_unit_cost") @db.Decimal(14, 2)
+  profitRate       Decimal  @default(0) @map("profit_rate") @db.Decimal(5, 2)
+  notes            String   @default("") @db.VarChar(200)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  quotation Quotation @relation(fields: [quotationId], references: [id], onDelete: Restrict)
-  item      Item?     @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  quotation       Quotation          @relation(fields: [quotationId], references: [id], onDelete: Restrict)
+  item            Item?              @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  processes       QuotationProcess[]
+  salesOrderLines SalesOrderLine[]
 
   @@unique([quotationId, lineNumber])
   @@index([itemId])
   @@map("quotation_lines")
+}
+
+/// 見積の明細を計算した工程。受注すると、指示書の工程の初期値になる
+model QuotationProcess {
+  id                 String   @id @default(uuid(7)) @db.Uuid
+  quotationLineId    String   @map("quotation_line_id") @db.Uuid
+  sequence           Int
+  processId          String   @map("process_id") @db.Uuid
+  isOutsourced       Boolean  @map("is_outsourced")
+  /// 外注する工程の依頼先。決まっていなければ NULL
+  supplierId         String?  @map("supplier_id") @db.Uuid
+  /// 段取り時間(分)。数量に関係なくかかる
+  setupMinutes       Decimal  @default(0) @map("setup_minutes") @db.Decimal(8, 1)
+  /// 製品 1 単位あたりの加工時間(分)
+  runMinutes         Decimal  @default(0) @map("run_minutes") @db.Decimal(10, 3)
+  /// 見積に使った時間単価(円/時)
+  hourlyRate         Decimal  @default(0) @map("hourly_rate") @db.Decimal(10, 2)
+  /// 外注する工程の、製品 1 単位あたりの単価
+  outsourceUnitPrice Decimal  @default(0) @map("outsource_unit_price") @db.Decimal(14, 2)
+  /// 外注に出してから戻るまでの稼働日数
+  outsourceDays      Int      @default(0) @map("outsource_days")
+  /// 計算した金額。社内は時間 × 時間単価、外注は単価 × 数量
+  amount             Decimal  @db.Decimal(14, 0)
+  notes              String   @default("") @db.VarChar(200)
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  quotationLine QuotationLine @relation(fields: [quotationLineId], references: [id], onDelete: Cascade)
+  process       Process       @relation(fields: [processId], references: [id], onDelete: Restrict)
+  supplier      Supplier?     @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+
+  @@unique([quotationLineId, sequence])
+  @@index([processId])
+  @@index([supplierId])
+  @@map("quotation_processes")
 }
 
 // ---- 受注 --------------------------------------------------
@@ -934,6 +986,8 @@ model SalesOrder {
   subtotal            Decimal          @db.Decimal(14, 0)
   taxAmount           Decimal          @map("tax_amount") @db.Decimal(14, 0)
   totalAmount         Decimal          @map("total_amount") @db.Decimal(14, 0)
+  /// 在庫を動かす受注か。登録したときの設定を、最後まで使う
+  linksInventory      Boolean          @default(true) @map("links_inventory")
   notes               String           @default("") @db.VarChar(1000)
   internalNotes       String           @default("") @map("internal_notes") @db.VarChar(1000)
   status              SalesOrderStatus @default(DRAFT)
@@ -971,6 +1025,8 @@ model SalesOrderLine {
   id              String   @id @default(uuid(7)) @db.Uuid
   salesOrderId    String   @map("sales_order_id") @db.Uuid
   lineNumber      Int      @map("line_number")
+  /// 元の見積の明細。工程ごとの見積計算を、指示書に引き継ぐ
+  quotationLineId String?  @map("quotation_line_id") @db.Uuid
   itemId          String   @map("item_id") @db.Uuid
   name            String   @db.VarChar(100)
   specification   String   @default("") @db.VarChar(100)
@@ -993,10 +1049,12 @@ model SalesOrderLine {
 
   salesOrder       SalesOrder        @relation(fields: [salesOrderId], references: [id], onDelete: Restrict)
   item             Item              @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  quotationLine    QuotationLine?    @relation(fields: [quotationLineId], references: [id], onDelete: SetNull)
   productionOrders ProductionOrder[]
   shipmentLines    ShipmentLine[]
 
   @@unique([salesOrderId, lineNumber])
+  @@index([quotationLineId])
   @@index([itemId])
   @@index([dueDate])
   @@map("sales_order_lines")
@@ -1018,6 +1076,8 @@ model Process {
   supplierId           String?  @map("supplier_id") @db.Uuid
   /// 1 日に使える時間(分)。機械や人が複数ある場合は合計
   dailyCapacityMinutes Int      @default(480) @map("daily_capacity_minutes")
+  /// 見積に使う時間単価(円/時)。原価ではなく、得意先に請求する単価
+  quoteRate            Decimal  @default(0) @map("quote_rate") @db.Decimal(10, 2)
   notes                String   @default("") @db.VarChar(1000)
   isActive             Boolean  @default(true) @map("is_active")
   version              Int      @default(1)
@@ -1026,6 +1086,7 @@ model Process {
 
   supplier            Supplier?                  @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   rates               ProcessRate[]
+  quotationProcesses  QuotationProcess[]
   routingSteps        RoutingStep[]
   operations          ProductionOrderOperation[]
   inspectionStandards InspectionStandard[]
@@ -1094,7 +1155,7 @@ model CalendarDay {
 enum ProductionOrderStatus {
   /// 計画
   PLANNED
-  /// 製造指示済
+  /// 指示済
   RELEASED
   /// 製造中
   IN_PROGRESS
@@ -1112,7 +1173,7 @@ enum ProductionPriority {
   URGENT
 }
 
-/// 生産計画と製造指示。計画を発行すると製造指示になる
+/// 生産計画と指示書。計画を発行すると指示書になる
 model ProductionOrder {
   id                     String                @id @default(uuid(7)) @db.Uuid
   number                 String                @unique @db.VarChar(20)
@@ -1123,6 +1184,10 @@ model ProductionOrder {
   /// 計画に使った部品構成と工程順序の版。版を記録する前に作った計画では NULL
   bomId                  String?               @map("bom_id") @db.Uuid
   routingId              String?               @map("routing_id") @db.Uuid
+  /// 製品の工程順序ではなく、この指示書だけの工程を使う
+  hasOwnSteps            Boolean               @default(false) @map("has_own_steps")
+  /// 部材の出庫と完成品の入庫で、在庫を動かすか。受注のための製造では、受注の設定を引き継ぐ
+  linksInventory         Boolean               @default(true) @map("links_inventory")
   status                 ProductionOrderStatus @default(PLANNED)
   priority               ProductionPriority    @default(NORMAL)
   /// 製造を担当する部署と責任者
@@ -1168,6 +1233,8 @@ model ProductionOrder {
   defectReports    DefectReport[]
   /// 足りない部材の購買依頼
   purchaseRequests PurchaseRequest[]
+  /// この製造のために買う、材料と部品の発注
+  purchaseOrders   PurchaseOrder[]
 
   @@index([status, plannedStart])
   @@index([itemId])
@@ -1206,7 +1273,7 @@ enum OperationStatus {
   COMPLETED
 }
 
-/// 製造指示の工程。計画時の工程順序と単価を写す
+/// 指示書の工程。計画時の工程順序と単価を写す
 model ProductionOrderOperation {
   id                 String          @id @default(uuid(7)) @db.Uuid
   productionOrderId  String          @map("production_order_id") @db.Uuid
@@ -1378,7 +1445,7 @@ enum PurchaseRequestSource {
   MANUAL
   /// 在庫と所要量から計算した提案をもとに作った
   REORDER
-  /// 製造指示の部材の不足から作った
+  /// 指示書の部材の不足から作った
   PRODUCTION
 }
 
@@ -1388,7 +1455,7 @@ model PurchaseRequest {
   number            String                @unique @db.VarChar(20)
   source            PurchaseRequestSource @default(MANUAL)
   requestDate       DateTime              @map("request_date") @db.Date
-  /// 部材が足りない製造指示。source が PRODUCTION のときだけ持つ
+  /// 部材が足りない指示書。source が PRODUCTION のときだけ持つ
   productionOrderId String?               @map("production_order_id") @db.Uuid
   /// 依頼した部署
   departmentId      String?               @map("department_id") @db.Uuid
@@ -1473,37 +1540,45 @@ enum PurchaseOrderStatus {
 }
 
 model PurchaseOrder {
-  id              String              @id @default(uuid(7)) @db.Uuid
-  number          String              @unique @db.VarChar(20)
-  type            PurchaseOrderType   @default(MATERIAL)
-  supplierId      String              @map("supplier_id") @db.Uuid
-  orderDate       DateTime            @map("order_date") @db.Date
-  deliveryPlace   String              @default("") @map("delivery_place") @db.VarChar(200)
-  subtotal        Decimal             @db.Decimal(14, 0)
-  taxAmount       Decimal             @map("tax_amount") @db.Decimal(14, 0)
-  totalAmount     Decimal             @map("total_amount") @db.Decimal(14, 0)
+  id                String              @id @default(uuid(7)) @db.Uuid
+  number            String              @unique @db.VarChar(20)
+  type              PurchaseOrderType   @default(MATERIAL)
+  supplierId        String              @map("supplier_id") @db.Uuid
+  orderDate         DateTime            @map("order_date") @db.Date
+  /// 材料や部品を、どの製造のために買うか。外注加工では、明細の工程から決まるため NULL
+  productionOrderId String?             @map("production_order_id") @db.Uuid
+  deliveryPlace     String              @default("") @map("delivery_place") @db.VarChar(200)
+  subtotal          Decimal             @db.Decimal(14, 0)
+  taxAmount         Decimal             @map("tax_amount") @db.Decimal(14, 0)
+  totalAmount       Decimal             @map("total_amount") @db.Decimal(14, 0)
+  /// 外注加工で、外注先に渡す材料や治具など
+  suppliedItems     String              @default("") @map("supplied_items") @db.VarChar(500)
+  /// 外注加工で、加工のしかたや検査の条件
+  workInstructions  String              @default("") @map("work_instructions") @db.VarChar(1000)
   /// 注文書に印刷する備考
-  notes           String              @default("") @db.VarChar(1000)
-  internalNotes   String              @default("") @map("internal_notes") @db.VarChar(1000)
-  status          PurchaseOrderStatus @default(DRAFT)
-  requestedById   String?             @map("requested_by_id") @db.Uuid
-  approvedById    String?             @map("approved_by_id") @db.Uuid
-  approvedAt      DateTime?           @map("approved_at") @db.Timestamptz(3)
-  rejectionReason String              @default("") @map("rejection_reason") @db.VarChar(500)
+  notes             String              @default("") @db.VarChar(1000)
+  internalNotes     String              @default("") @map("internal_notes") @db.VarChar(1000)
+  status            PurchaseOrderStatus @default(DRAFT)
+  requestedById     String?             @map("requested_by_id") @db.Uuid
+  approvedById      String?             @map("approved_by_id") @db.Uuid
+  approvedAt        DateTime?           @map("approved_at") @db.Timestamptz(3)
+  rejectionReason   String              @default("") @map("rejection_reason") @db.VarChar(500)
   /// 取消、または残りを打ち切った理由
-  closeReason     String              @default("") @map("close_reason") @db.VarChar(500)
-  createdById     String?             @map("created_by_id") @db.Uuid
-  version         Int                 @default(1)
-  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  closeReason       String              @default("") @map("close_reason") @db.VarChar(500)
+  createdById       String?             @map("created_by_id") @db.Uuid
+  version           Int                 @default(1)
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  supplier    Supplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
-  createdBy   User?               @relation("PurchaseOrderCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  requestedBy User?               @relation("PurchaseOrderRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
-  approvedBy  User?               @relation("PurchaseOrderApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
-  lines       PurchaseOrderLine[]
-  receipts    GoodsReceipt[]
+  supplier        Supplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  productionOrder ProductionOrder?    @relation(fields: [productionOrderId], references: [id], onDelete: Restrict)
+  createdBy       User?               @relation("PurchaseOrderCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  requestedBy     User?               @relation("PurchaseOrderRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
+  approvedBy      User?               @relation("PurchaseOrderApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
+  lines           PurchaseOrderLine[]
+  receipts        GoodsReceipt[]
 
+  @@index([productionOrderId])
   @@index([supplierId, orderDate(sort: Desc)])
   @@index([status, orderDate(sort: Desc)])
   @@map("purchase_orders")
@@ -1765,12 +1840,12 @@ model StockBalance {
   @@map("stock_balances")
 }
 
-/// 製品と半製品のロット。完成した製造指示ごとに 1 つ作り、出荷や返品まで同じ番号で追える。材料では使わない
+/// 製品と半製品のロット。完成した指示書ごとに 1 つ作り、出荷や返品まで同じ番号で追える。材料では使わない
 model Lot {
   id                String   @id @default(uuid(7)) @db.Uuid
   number            String   @unique @db.VarChar(20)
   itemId            String   @map("item_id") @db.Uuid
-  /// 製造日。製造指示のないロットでは、在庫に加えた日
+  /// 製造日。指示書のないロットでは、在庫に加えた日
   producedOn        DateTime @map("produced_on") @db.Date
   /// 繰越や在庫調整で加えたロットでは NULL
   productionOrderId String?  @unique @map("production_order_id") @db.Uuid
@@ -1898,6 +1973,8 @@ enum WorkType {
   SETUP
   /// 加工
   RUN
+  /// 検査
+  INSPECTION
   /// 手直し
   REWORK
 }

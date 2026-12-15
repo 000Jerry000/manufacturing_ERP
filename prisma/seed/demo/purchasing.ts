@@ -241,7 +241,11 @@ export class Purchasing {
   /** 前の工程が終わった外注工程を発注する */
   private async orderSubcontracts(day: Day) {
     const orders = await db.productionOrder.findMany({
-      where: { status: "IN_PROGRESS", operations: { some: { isOutsourced: true, status: "PENDING" } } },
+      where: {
+        status: "IN_PROGRESS",
+        linksInventory: true,
+        operations: { some: { isOutsourced: true, status: "PENDING" } },
+      },
       include: {
         operations: {
           orderBy: { sequence: "asc" },
@@ -284,7 +288,14 @@ export class Purchasing {
   private async receive(day: Day) {
     const { calendar, random } = day.world;
     const orders = await db.purchaseOrder.findMany({
-      where: { status: "ORDERED" },
+      // 在庫と連動しない指示書のための発注は、JobShop が受け入れる
+      where: {
+        status: "ORDERED",
+        NOT: [
+          { productionOrder: { linksInventory: false } },
+          { lines: { some: { operation: { productionOrder: { linksInventory: false } } } } },
+        ],
+      },
       include: { lines: { orderBy: { lineNumber: "asc" }, include: { item: { include: { material: true } } } } },
       orderBy: { number: "asc" },
     });

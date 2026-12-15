@@ -116,7 +116,7 @@ const defect = z.object({
 export const inspectionSchema = z
   .object({
     type: enumOf(INSPECTION_TYPE_LABELS, "検査の種類"),
-    /** 検査の対象。種類によって、入荷の明細・工程・製造指示のいずれかの ID になる */
+    /** 検査の対象。種類によって、入荷の明細・工程・指示書のいずれかの ID になる */
     targetId: z.uuid(),
     /** 最終検査では完成品の入庫先、受入検査では不合格品を除く倉庫。工程内検査では使わない */
     warehouseId: optionalId,

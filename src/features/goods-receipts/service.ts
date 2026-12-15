@@ -19,6 +19,7 @@ import { type NewMovement, postMovements, reverseMovements } from "@/server/stoc
 
 const orderInclude = {
   supplier: { select: { name: true } },
+  productionOrder: { select: { linksInventory: true } },
   lines: { orderBy: { lineNumber: "asc" }, include: { operation: true } },
 } satisfies Prisma.PurchaseOrderInclude;
 
@@ -102,7 +103,8 @@ export async function createGoodsReceipt(context: ServiceContext, input: GoodsRe
         where: { id: ordered.id },
         data: { receivedQuantity: { increment: row.acceptedQuantity } },
       });
-      if (ordered.itemId) {
+      // 在庫と連動しない指示書のための材料は、届いたらそのまま製造に使う
+      if (ordered.itemId && (order.productionOrder?.linksInventory ?? true)) {
         movements.push({
           type: "RECEIPT",
           itemId: ordered.itemId,

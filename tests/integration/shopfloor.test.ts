@@ -168,7 +168,7 @@ describe("製造から完成まで", () => {
     expect((await orderOf(orderId)).status).toBe("IN_PROGRESS");
   });
 
-  it("製造指示は、計画したときの部品構成と工程の版を残す", async () => {
+  it("指示書は、計画したときの部品構成と工程の版を残す", async () => {
     const { id: itemId, version } = await itemByCode("P00012");
     const { id } = await production.createProductionOrder(planner, planInput(itemId, "10"));
     const planned = await db.productionOrder.findUniqueOrThrow({ where: { id }, include: { bom: true, routing: true } });

@@ -75,7 +75,7 @@ export default async function ProductionProgressPage({ searchParams }: PageProps
       <StatTiles
         stats={[
           {
-            label: "製造中の製造指示",
+            label: "製造中の指示書",
             value: `${countOf("RELEASED") + countOf("IN_PROGRESS")}件`,
             note: `うち着手前 ${countOf("RELEASED")}件`,
             href: `/production-progress/orders${department === "ALL" ? "" : `?department=${department}`}`,

@@ -21,6 +21,8 @@ const DEDUCTS_FEE = ["C0007", "C0013"];
 const ELECTRONIC = ["C0008"];
 /** 支払いが期限より遅れる得意先と、遅れる稼働日数 */
 const LATE_DAYS: Record<string, number> = { C0014: 8, C0011: 25 };
+/** 支払期限を過ぎた請求を、デモの日に必ず 1 件は残す。この稼働日数のうちに期限が来たものから選ぶ */
+const OVERDUE_DAYS = 22;
 const FEE = 440;
 /** 請求の一部だけが入金された日と、前払いを含む入金があった日(何稼働日前か) */
 const PARTIAL_DAY = 4;
@@ -88,7 +90,15 @@ export class Accounting {
     const arrived = open.filter(
       (row) => day.world.calendar.shift(toIsoDate(row.dueDate), LATE_DAYS[row.customer.code] ?? 0) <= day.date,
     );
-    for (const invoices of Map.groupBy(arrived, (row) => row.customerId).values()) {
+    // 遅れる得意先の請求が、デモの日に期限を過ぎているとは限らない。すべて入金されるときは、一番少ない 1 件を待つ
+    const isOverdue = (row: (typeof open)[number]) => toIsoDate(row.dueDate) < day.world.dates.at(-1)!;
+    const isOneLeft = open.some((row) => isOverdue(row) && !arrived.includes(row));
+    const awaited =
+      day.daysAgo <= OVERDUE_DAYS && !isOneLeft
+        ? arrived.filter(isOverdue).sort((a, b) => a.totalAmount.cmp(b.totalAmount))[0]
+        : undefined;
+    const paid = arrived.filter((row) => row !== awaited);
+    for (const invoices of Map.groupBy(paid, (row) => row.customerId).values()) {
       const { customer } = invoices[0]!;
       const total = sum(invoices.map((row) => row.totalAmount.sub(row.paidAmount)));
       const fee = DEDUCTS_FEE.includes(customer.code) && total.gt(FEE) ? FEE : 0;

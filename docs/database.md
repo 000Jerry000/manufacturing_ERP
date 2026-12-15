@@ -10,7 +10,7 @@ PostgreSQL 17 で動作を確認しています。スキーマの定義は `pris
 - データベースのタイムゾーンは UTC です。マイグレーションで設定するため、接続先を変えるときに手で設定する必要はありません。理由は[アーキテクチャ](architecture.md#日付とキャッシュ)にあります。
 - 伝票を削除しても、明細や実績は一緒に消えません。連動して削除(`CASCADE`)するのは、利用者のセッション、製品の部品構成のように、親がなければ意味を持たないものだけです。
 - 登録日時(`created_at`)と更新日時(`updated_at`)を持ちます。追記だけの表(台帳、売上、請求の明細など)には、更新日時がありません。`products` と `materials` の日時は、1 対 1 の `items` にあります。
-- 確定した内容は、あとでマスタを変えても変わりません。請求には得意先・自社・振込先・明細を、製造指示には部品構成と工程の版を、完成した製造には実際原価と標準原価を、作業実績には作業日の部署と時間単価を、検査には判定に使った検査基準の版を残します。
+- 確定した内容は、あとでマスタを変えても変わりません。請求には得意先・自社・振込先・明細を、指示書には部品構成と工程の版を、完成した製造には実際原価と標準原価を、作業実績には作業日の部署と時間単価を、検査には判定に使った検査基準の版を残します。
 - 監査ログは対象の名称も保存するため、対象を削除したあとも内容を確認できます。
 - 業務データの更新と監査ログの記録は、同じトランザクションで行います。
 - アプリケーションの不具合があっても守るべき条件は、DB の制約でも保証します。
@@ -23,6 +23,9 @@ PostgreSQL 17 で動作を確認しています。スキーマの定義は `pris
 
 ```mermaid
 erDiagram
+  quotations ||--|{ quotation_lines : "明細"
+  quotation_lines ||--o{ quotation_processes : "計算した工程"
+  quotation_lines ||--o{ sales_order_lines : "引き継いだ明細"
   quotations ||--o{ sales_orders : "受注"
   sales_orders ||--|{ sales_order_lines : "明細"
   sales_orders ||--o{ shipments : "出荷"
@@ -56,6 +59,7 @@ erDiagram
   production_order_operations ||--o{ inspections : "工程内検査"
   production_orders ||--o{ inspections : "最終検査"
   production_orders ||--o{ purchase_requests : "足りない部材"
+  production_orders ||--o{ purchase_orders : "この製造のための材料"
   purchase_requests ||--|{ purchase_request_lines : "明細"
   purchase_request_lines ||--o{ purchase_order_lines : "発注した分"
   purchase_orders ||--|{ purchase_order_lines : "明細"
@@ -121,7 +125,7 @@ erDiagram
 | `notifications` | 利用者ごとの通知。種類(`category`)を持つ。期限と在庫の警告は、同じ警告を重ねて送らないための目印(`dedupe_key`)を持つ |
 | `notification_policies` | 通知の種類ごとの、会社全体の設定。使うかどうかと、各自が止められるかどうか |
 | `notification_preferences` | 利用者ごとの通知の設定。変えていない種類の行はない |
-| `company_settings` | 自社情報と、分析やお知らせの基準 |
+| `company_settings` | 自社情報、分析やお知らせの基準と、業務の進め方(承認、在庫との連動、最終検査、勤怠の照合、メニューの並べ方) |
 
 ```
 users ─┬─< sessions
@@ -164,11 +168,12 @@ customers ──< products ──1:1── items ──1:1── materials >─�
 
 | テーブル | 内容 |
 |---|---|
-| `quotations`、`quotation_lines` | 見積と明細。明細の品目は、新規品の場合は空。登録時の標準原価も残す。値引率(`discount_rate`)は明細ごとに持つ |
-| `sales_orders`、`sales_order_lines` | 受注と明細。納期、出荷済数、値引率は明細ごとに持つ |
+| `quotations`、`quotation_lines` | 見積と明細。明細の品目は、新規品の場合は空。登録時の標準原価も残す。値引率(`discount_rate`)は明細ごとに持つ。工程ごとに計算した明細は、1 個あたりの材料費と、管理費と利益の割合も持つ |
+| `quotation_processes` | 見積の明細を計算した工程。社内の工程は段取り時間、加工時間、時間単価を、外注する工程は依頼先、単価、日数を持ち、計算した金額も残す。どちらの項目を使うかは、DB の制約でも保証する。見積の明細と一緒に削除する |
+| `sales_orders`、`sales_order_lines` | 受注と明細。納期、出荷済数、値引率は明細ごとに持つ。受注は、登録したときの在庫との連動の設定(`links_inventory`)を、明細は元の見積の明細を持つ |
 
 ```
-customers ─┬─< quotations ──< quotation_lines >── items
+customers ─┬─< quotations ──< quotation_lines ──< quotation_processes >── processes
            └─< sales_orders ──< sales_order_lines >── items
                     └── quotations(見積から登録した場合)
 ```
@@ -201,14 +206,14 @@ receivable_entries ── invoices または payments
 
 | テーブル | 内容 |
 |---|---|
-| `processes` | 工程マスタ。社内か外注か、1 日の能力。時間単価は `process_rates` にある |
+| `processes` | 工程マスタ。社内か外注か、1 日の能力。原価の時間単価は `process_rates` にあり、見積に使う時間単価(`quote_rate`)はここに持つ |
 | `routings` | 工程順序の版。変更するたびに新しい版を作り、使用中の版は製品ごとに 1 つ |
 | `routing_steps` | 版ごとの工程。段取り時間、加工時間、外注の単価と日数 |
 | `calendar_days` | 土日以外の休業日と、土日の出勤日 |
-| `production_orders` | 生産計画と製造指示。1 つのテーブルで、状態によって区別する。計画に使った部品構成と工程の版(版を導入する前の計画では空)、担当部署、責任者も参照する |
+| `production_orders` | 生産計画と指示書。1 つのテーブルで、状態によって区別する。計画に使った部品構成と工程の版(版を導入する前の計画では空)、担当部署、責任者も参照する。受注から直接作った指示書は `has_own_steps` が真で、工程の版を参照せず、自分だけの工程を持つ。受注のための製造では、在庫との連動(`links_inventory`)を受注から引き継ぐ |
 | `production_order_materials` | 製造に使う部材と出庫済の数。計画時の部品構成を写す |
-| `production_order_operations` | 製造指示の工程。計画時の工程、標準時間、単価を写し、担当者、良品数と不良数、開始と終了の日時を持つ |
-| `work_logs` | 作業実績。開始と終了の日時、休憩時間、作業時間を持ち、計測中は `minutes` が空。作業したときの部署、標準時間、時間外の時間、時間単価、割増率、原価も残す |
+| `production_order_operations` | 指示書の工程。計画時の工程、標準時間、単価を写し、担当者、良品数と不良数、開始と終了の日時を持つ |
+| `work_logs` | 作業実績。種類(`work_type`)は、段取り、加工、検査、手直し。開始と終了の日時、休憩時間、作業時間を持ち、計測中は `minutes` が空。作業したときの部署、標準時間、時間外の時間、時間単価、割増率、原価も残す |
 | `production_costs` | 完成か中止のときに確定した実際原価と、そのときの標準原価。完成を取り消すと無効にし、もう一度完成すると新しい行を加える |
 | `cost_policies` | 原価計算の基準。適用開始日ごとに、労務費の計算方法、時間外の割増率、製造間接費の配賦方法を持つ |
 | `process_rates`、`employee_rates` | 工程と社員の時間単価。適用開始日ごとに 1 行 |
@@ -218,7 +223,7 @@ receivable_entries ── invoices または payments
 | テーブル | 内容 |
 |---|---|
 | `inspection_standards`、`inspection_standard_items` | 検査基準の版と検査項目。対象の品目と検査の種類、抜き取る数、許容する不良率、項目ごとの規格。使用中の版は対象ごとに 1 つ |
-| `inspections` | 受入・工程内・最終の検査。種類に応じて、入荷明細、工程、製造指示のどれかを参照する。判定(`result`)と、使った検査基準の版を残す。受入検査は、不合格にした数(`rejected_quantity`)と扱い(`disposition`: 返品して代替品、返品して値引き、廃棄)を持つ |
+| `inspections` | 受入・工程内・最終の検査。種類に応じて、入荷明細、工程、指示書のどれかを参照する。判定(`result`)と、使った検査基準の版を残す。受入検査は、不合格にした数(`rejected_quantity`)と扱い(`disposition`: 返品して代替品、返品して値引き、廃棄)を持つ |
 | `inspection_measurements`、`inspection_defects` | 測定の結果と、不合格の内訳 |
 | `defect_categories` | 不良の分類。作業実績、検査、不適合で使う。最初の分類は、マイグレーションで登録する |
 | `defect_reports` | 不適合の報告。発生元、不良の分類、原因、不適合品の扱い。検査か作業実績から報告した場合は、元の記録を参照する |
@@ -228,13 +233,13 @@ receivable_entries ── invoices または payments
 
 | テーブル | 内容 |
 |---|---|
-| `purchase_requests`、`purchase_request_lines` | 購買依頼と明細。見込みの単価、希望納期、希望の仕入先。発注したかどうかは、明細を参照する発注から求める。作成の方法(`source`)が製造指示の不足のときは、元の製造指示も参照する |
-| `purchase_orders`、`purchase_order_lines` | 発注と明細。材料の発注では品目、外注では工程、購買依頼から作った発注では元の明細を参照する |
+| `purchase_requests`、`purchase_request_lines` | 購買依頼と明細。見込みの単価、希望納期、希望の仕入先。発注したかどうかは、明細を参照する発注から求める。作成の方法(`source`)が指示書の不足のときは、元の指示書も参照する |
+| `purchase_orders`、`purchase_order_lines` | 発注と明細。材料の発注では品目、外注では工程、購買依頼から作った発注では元の明細を参照する。指示書のために買う材料の発注は、その指示書を参照する。外注の発注は、支給品と加工の指示も持つ |
 | `goods_receipts`、`goods_receipt_lines` | 入荷と明細。納品数、返品数、受け入れた数 |
 | `purchase_returns`、`purchase_return_lines` | 受け入れたあとの、仕入先への返品。代替品を受け取るかどうかと、入荷したときの単価。受入検査の不合格から作った返品は、その検査を参照する |
 | `warehouses` | 倉庫 |
 | `storage_locations`、`item_locations` | 倉庫の中の棚番と、倉庫ごとに決めた品目の置き場 |
-| `lots` | 製品と半製品のロット。製造日と、完成した製造指示 |
+| `lots` | 製品と半製品のロット。製造日と、完成した指示書 |
 | `stock_movements` | 入出庫の台帳。製品の行はロットを参照する |
 | `stock_balances` | 品目と倉庫ごとの在庫数 |
 | `lot_balances` | ロットと倉庫ごとの在庫数 |
@@ -308,7 +313,7 @@ suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_rec
 | Supplier Performance | 入荷、検査、返品から毎回計算する。目標は `company_settings` |
 | Rejected quantities | `goods_receipt_lines.rejected_quantity`、受入検査の不合格、`purchase_return_lines` |
 | Storage location | `storage_locations`、`item_locations` |
-| Reserved stock、Available stock | 製造指示と受注から毎回計算する |
+| Reserved stock、Available stock | 指示書と受注から毎回計算する |
 | Average purchase price | `item_stocks` の移動平均単価 |
 | Production date、Lot number | `lots` |
 
@@ -352,7 +357,7 @@ suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_rec
 | 対象 | 内容 |
 |---|---|
 | `users.email` | 小文字のみ。大文字・小文字違いの重複登録を防ぐ |
-| `company_settings` | 1 行のみ。期首月は 1〜12、登録番号は「T + 13 桁」(検査用の数字はアプリケーションで確かめる)、終業時刻は始業時刻より後、残業とする時間は 60〜1440 分、仕入先の評価の目標は 0〜100。分析とお知らせの基準は、項目ごとの範囲内 |
+| `company_settings` | 1 行のみ。期首月は 1〜12、登録番号は「T + 13 桁」(検査用の数字はアプリケーションで確かめる)、終業時刻は始業時刻より後、残業とする時間は 60〜1440 分、仕入先の評価の目標は 0〜100。分析とお知らせの基準は、項目ごとの範囲内。最終検査を省けるのは、受注の製造と在庫を連動させないときだけ |
 | `roles` | コードは英大文字で始まり、英大文字、数字、下線だけ。コードの変更と、はじめからあるロールの削除をトリガーで拒否する |
 | `notification_policies` | 会社全体で止めた種類を、止められない通知にはできない |
 | `notifications` | 同じ警告の目印(`dedupe_key`)は、利用者ごとに 1 件まで(部分一意索引) |
@@ -361,30 +366,31 @@ suppliers ──< purchase_orders ──< purchase_order_lines ──< goods_rec
 | `audit_logs` | 更新と削除をトリガーで拒否する |
 | `customers`、`suppliers` | 締日と支払日は 1〜28 か 31、登録番号は「T + 13 桁」、与信限度額は 0 以上 |
 | `items`、`products`、`materials` | 単価、原価、在庫数、日数は 0 以上、発注単位は 0 より大きい。`products` は製品、`materials` は材料の品目だけ |
-| `boms`、`routings` | 製造指示が参照する版は削除できない。`routings` の使用中の版は製品ごとに 1 つ(部分一意索引) |
+| `boms`、`routings` | 指示書が参照する版は削除できない。`routings` の使用中の版は製品ごとに 1 つ(部分一意索引) |
 | `bom_lines` | 数量は 0 より大きい、ロス率は 0 以上 100 未満、自分自身を部材にできない |
 | `employees` | 退職日は入社日以降 |
 | `quotations` | 有効期限は見積日以降 |
-| `quotation_lines`、`sales_order_lines` | 数量は 0 より大きい、単価は 0 以上、税率は 0・8・10 のいずれか |
+| `quotation_lines`、`sales_order_lines` | 数量は 0 より大きい、単価は 0 以上、税率は 0・8・10 のいずれか。見積の材料費と、管理費と利益の割合は 0 以上 |
+| `quotation_processes` | 社内の工程は時間と時間単価だけを、外注する工程は外注単価と日数だけを持つ。依頼先を持てるのは外注する工程だけ。どの値も 0 以上 |
 | 見積、受注、売上、請求の明細 | 値引率は 0 以上 100 以下 |
 | `sales_order_lines` | 出荷済数は 0 以上で、受注数を超えない |
 | `processes`、`routing_steps` | 時間、単価、日数は 0 以上、1 日の能力は 0 より大きい |
 | `cost_policies`、`process_rates`、`employee_rates` | 単価は 0 以上(社員は 0 より大きい)、割増率は 0〜100。登録した内容の変更をトリガーで拒否する |
 | `production_orders` と部材・工程 | 数量は 0 より大きい、終了日は開始日以降、出庫済・良品・不良の数は 0 以上 |
 | `work_logs` | 時間、休憩、数量、単価、原価は 0 以上。終了は開始以降。時間外は作業時間を超えない。不良があれば分類が必要。計測中の作業は社員ごとに 1 件まで(部分一意索引) |
-| `inspections` | 種類と対象の組み合わせが正しい。取消以外の最終検査は製造指示ごとに 1 件まで、受入検査は入荷の明細ごとに 1 件まで(部分一意索引)。不合格の数と扱いは受入検査だけが持ち、数があるときだけ扱いを持つ |
+| `inspections` | 種類と対象の組み合わせが正しい。取消以外の最終検査は指示書ごとに 1 件まで、受入検査は入荷の明細ごとに 1 件まで(部分一意索引)。不合格の数と扱いは受入検査だけが持ち、数があるときだけ扱いを持つ |
 | `inspection_standards`、`inspection_standard_items` | 工程を指定するのは工程内検査だけ。抜取のときだけ抜き取る数が必要で、最終検査は全数。下限は上限以下。版の番号は対象ごとに重複せず、使用中の版は対象ごとに 1 つ(一意索引) |
 | `defect_reports`、`corrective_actions` | 数量は 0 より大きい。完了には原因と不適合品の扱いが必要。状態と、完了・実施・確認の日付が一致する |
 | `purchase_order_lines` | 数量は 0 より大きい、入荷済数は 0 以上で発注数を超えない |
 | `goods_receipt_lines` | 受け入れた数は、納品数から返品数を引いた数と等しい |
-| `purchase_requests` | 製造指示を参照するのは、製造指示の不足から作った依頼だけで、その依頼では必ず参照する |
+| `purchase_requests` | 指示書を参照するのは、指示書の不足から作った依頼だけで、その依頼では必ず参照する |
 | `purchase_request_lines`、`purchase_return_lines` | 数量は 0 より大きい、単価は 0 以上 |
 | `item_locations` | 棚番の倉庫と、置き場を決めた倉庫が一致する(複合外部キー) |
 | `shipments`、`shipment_lines` | 検収日は検収基準の出荷だけ。数量は 0 より大きい |
 | `sales`、`sale_lines` | 売上と追加請求は 0 以上、返品と値引は 0 以下(取消は反対)。出荷を参照しないのは追加請求だけ。返品と値引には元の売上が必要。受注残に戻すのは、取消でない返品だけ。更新と削除をトリガーで拒否する |
 | `invoices` | 入金済の金額と前回の請求額は 0 以上で、入金済の金額は請求額を超えない。取消以外の締めの請求は、得意先と締日ごとに 1 件まで(部分一意索引)。都度請求は、請求日と締日が同じで、前回までの未入金を持たない。入金済の金額と取消の情報のほかは変更できず、削除もできない(トリガー) |
 | `invoice_lines`、`invoice_taxes` | 更新と削除をトリガーで拒否する |
-| `production_costs` | 合計は費目の合計と等しい。有効な行は製造指示ごとに 1 件まで(部分一意索引)。取消は 1 回だけで、金額の変更と削除はトリガーで拒否する |
+| `production_costs` | 合計は費目の合計と等しい。有効な行は指示書ごとに 1 件まで(部分一意索引)。取消は 1 回だけで、金額の変更と削除はトリガーで拒否する |
 | `invoice_sales` | 1 つの売上を、有効な 2 つの請求に含めない(部分一意索引) |
 | `payments`、`payment_allocations` | 入金額と消込額は 0 より大きい。消込の合計は、入金額と振込手数料の合計を超えない |
 | `receivable_entries` | 種類に応じて請求か入金を参照する。更新と削除をトリガーで拒否する |

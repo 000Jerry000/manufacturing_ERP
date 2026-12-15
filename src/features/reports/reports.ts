@@ -241,7 +241,7 @@ export const REPORTS = {
   "production-performance": report({
     title: "生産実績報告書",
     group: "production",
-    description: "完成した製造指示の納期、能率、工程の稼働、不良をまとめます。",
+    description: "完成した指示書の納期、能率、工程の稼働、不良をまとめます。",
     allowed: anyOf("reports.view", "productionOrders.view"),
     tables: ["production-by-month", "efficiency-by-month", "production-by-process", "production-by-product"],
     summarize: ({ "production-by-month": months, "efficiency-by-month": work }) => {
@@ -252,7 +252,7 @@ export const REPORTS = {
       const effort = { standard: totalOf(work, (row) => row.standard), minutes: countOf(work, (row) => row.minutes) };
       return {
         stats: [
-          { label: "完成した製造指示", value: countText(completed) },
+          { label: "完成した指示書", value: countText(completed) },
           { label: "納期遵守率", value: percentText(percentOf(onTime, completed)), note: `必要日までに完成 ${countText(onTime)}` },
           {
             label: "能率",
@@ -566,7 +566,7 @@ export const REPORTS = {
   profitability: report({
     title: "収益性報告書",
     group: "costs",
-    description: "得意先、製品、製造指示ごとの粗利です。得意先と製品は計上した売上、製造指示は完成した数量で計算します。",
+    description: "得意先、製品、指示書ごとの粗利です。得意先と製品は計上した売上、指示書は完成した数量で計算します。",
     allowed: anyOf("costs.view"),
     tables: ["sales-by-month", "profit-by-customer", "profit-by-product", "profit-by-order"],
     summarize: ({ "sales-by-month": months, "profit-by-customer": customers, "profit-by-product": products, "profit-by-order": orders }) => {

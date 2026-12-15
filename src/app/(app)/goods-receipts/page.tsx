@@ -12,7 +12,7 @@ import { filterOptionsOf, recordFilterOptions } from "@/lib/fields";
 import { formatDate, formatYen } from "@/lib/format";
 import { requirePermission } from "@/server/auth/session";
 
-export const metadata: Metadata = { title: "入荷" };
+export const metadata: Metadata = { title: "入荷・検収" };
 
 export default async function GoodsReceiptsPage({ searchParams }: PageProps<"/goods-receipts">) {
   const { permissions } = await requirePermission("goodsReceipts.view");
@@ -26,7 +26,7 @@ export default async function GoodsReceiptsPage({ searchParams }: PageProps<"/go
 
   return (
     <DataList
-      title="入荷"
+      title="入荷・検収"
       description="仕入先から届いた品物の受け入れと、返品の記録です。"
       path="/goods-receipts"
       params={params}

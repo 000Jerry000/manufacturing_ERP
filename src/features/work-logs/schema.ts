@@ -18,7 +18,12 @@ import {
 } from "@/lib/fields";
 import { listParams } from "@/lib/list-params";
 
-export const WORK_TYPE_LABELS: Record<WorkType, string> = { SETUP: "段取り", RUN: "加工", REWORK: "手直し" };
+export const WORK_TYPE_LABELS: Record<WorkType, string> = {
+  SETUP: "段取り",
+  RUN: "加工",
+  INSPECTION: "検査",
+  REWORK: "手直し",
+};
 
 /** 空欄は 0 とみなす */
 const quantity = (label: string) =>
@@ -82,7 +87,7 @@ export const finishWorkSchema = versionedId
 
 export const workLogSchema = z
   .object({
-    operationId: requiredId("製造指示と工程"),
+    operationId: requiredId("指示書と工程"),
     /** 空欄は、登録する本人を表す */
     employeeId: optionalId,
     workType: enumOf(WORK_TYPE_LABELS, "作業の種類"),

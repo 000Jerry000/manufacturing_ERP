@@ -22,6 +22,7 @@ export default async function NewProcessPage() {
           supplierId: "",
           laborRate: "",
           overheadRate: "0",
+          quoteRate: "",
           dailyCapacityMinutes: "480",
           sortOrder: "100",
           notes: "",

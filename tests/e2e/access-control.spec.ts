@@ -1,4 +1,6 @@
 import { MASTER_PERMISSIONS } from "../../src/features/masters/access";
+import { SUMMARY_PERMISSIONS } from "../../src/features/order-summary/access";
+import { PAYABLE_PERMISSIONS } from "../../src/features/payables/access";
 import { ANALYSIS_PERMISSIONS, REPORT_PERMISSIONS } from "../../src/features/reports/access";
 import { DEMO_ACCOUNTS } from "../../src/lib/demo-accounts";
 import { visibleNavigation } from "../../src/lib/navigation";
@@ -44,9 +46,9 @@ const SCREENS: { path: string; title: string; permission: Permission | readonly 
   { path: "/production-plans/capacity", title: "工程の能力と、生産の遅れ", permission: "productionPlans.view" },
   { path: "/production-plans/requirements", title: "材料と半製品の所要", permission: "productionPlans.view" },
   { path: "/production-plans/new", title: "生産計画の作成", permission: "productionPlans.edit" },
-  { path: "/production-orders", title: "製造指示", permission: "productionOrders.view" },
+  { path: "/production-orders", title: "指示書", permission: "productionOrders.view" },
   { path: "/production-progress", title: "生産進捗", permission: "productionOrders.view" },
-  { path: "/production-progress/orders", title: "製造指示ごとの進み具合", permission: "productionOrders.view" },
+  { path: "/production-progress/orders", title: "指示書ごとの進み具合", permission: "productionOrders.view" },
   { path: "/production-progress/board", title: "生産のカンバン", permission: "productionOrders.view" },
   { path: "/production-progress/schedule", title: "予定と実績の日程", permission: "productionOrders.view" },
   { path: "/production-completions", title: "生産の完成", permission: "productionOrders.view" },
@@ -54,6 +56,7 @@ const SCREENS: { path: string; title: string; permission: Permission | readonly 
   { path: "/work-logs", title: "作業実績", permission: "workLogs.view" },
   { path: "/work-logs/new", title: "作業実績の入力", permission: "workLogs.edit" },
   { path: "/work-logs/summary", title: "作業時間の集計", permission: "workLogs.view" },
+  { path: "/summary", title: "工数と原価の集計", permission: SUMMARY_PERMISSIONS },
   { path: "/costs", title: "製造原価", permission: "costs.view" },
   { path: "/costs/products", title: "製品ごとの原価", permission: "costs.view" },
   { path: "/costs/history", title: "原価の確定の記録", permission: "costs.view" },
@@ -74,9 +77,11 @@ const SCREENS: { path: string; title: string; permission: Permission | readonly 
   { path: "/purchase-requests/new", title: "購買依頼の登録", permission: "purchaseRequests.edit" },
   { path: "/purchase-orders", title: "発注", permission: "purchaseOrders.view" },
   { path: "/purchase-orders/new", title: "発注の登録", permission: "purchaseOrders.edit" },
-  { path: "/goods-receipts", title: "入荷", permission: "goodsReceipts.view" },
+  { path: "/purchase-orders/subcontract", title: "外注の手配", permission: "purchaseOrders.view" },
+  { path: "/goods-receipts", title: "入荷・検収", permission: "goodsReceipts.view" },
   { path: "/goods-receipts/expected", title: "入荷予定", permission: "goodsReceipts.view" },
   { path: "/goods-receipts/returns", title: "仕入先への返品", permission: "goodsReceipts.view" },
+  { path: "/payables", title: "支払予定", permission: PAYABLE_PERMISSIONS },
   { path: "/purchase-history", title: "購買履歴", permission: "purchaseOrders.view" },
   { path: "/supplier-performance", title: "仕入先の評価", permission: "purchaseOrders.view" },
   { path: "/stock-overview", title: "在庫の概況", permission: "inventory.view" },
@@ -190,6 +195,7 @@ const EXPORTS: [path: string, permission: Permission | readonly Permission[]][] 
   ["goods-receipts", "goodsReceipts.view"],
   ["goods-receipts/expected", "goodsReceipts.view"],
   ["goods-receipts/returns", "goodsReceipts.view"],
+  ["payables", PAYABLE_PERMISSIONS],
   ["purchase-history", "purchaseOrders.view"],
   ["supplier-performance", "purchaseOrders.view"],
   ["inventory", "inventory.view"],
@@ -252,6 +258,16 @@ for (const account of DEMO_ACCOUNTS) {
       ["quality-by-item", "inspections.view"],
     ] as const) {
       expect(await report(table), table).toBe(can(permission) ? 200 : 403);
+    }
+
+    // 集計の表は、時間なら作業実績か原価を見られる人が、原価と利益なら原価を見られる人が出力できる
+    for (const [table, permission] of [
+      ["products", SUMMARY_PERMISSIONS],
+      ["employees", SUMMARY_PERMISSIONS],
+      ["orders", "costs.view"],
+    ] as const) {
+      const response = await page.request.get(`/summary/export?table=${table}`);
+      expect(response.status(), table).toBe(can(permission) ? 200 : 403);
     }
 
     // 分析の入り口は、使える分析の 1 つ目を開く

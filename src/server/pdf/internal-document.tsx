@@ -17,6 +17,8 @@ const styles = StyleSheet.create({
   metaLabel: { width: 84, padding: 4, backgroundColor: "#eef1f6", color: "#3f4b5c" },
   metaValue: { flex: 1, padding: 4 },
   sectionTitle: { marginTop: 14, fontSize: 10.5, lineHeight: 1.4, fontWeight: 700, color: NAVY },
+  entryRow: { flexDirection: "row", borderLeftWidth: 0.5, borderBottomWidth: 0.5, borderColor: LINE },
+  entryCell: { paddingHorizontal: 5, paddingVertical: 5, borderRightWidth: 0.5, borderColor: LINE },
 });
 
 type InternalDocumentProps = {
@@ -27,7 +29,7 @@ type InternalDocumentProps = {
   children: ReactNode;
 };
 
-/** 製造指示書など、社内で使う帳票の体裁 */
+/** 指示書など、社内で使う帳票の体裁 */
 export function InternalDocument({ title, number, companyName, meta, children }: InternalDocumentProps) {
   return (
     <Document title={`${title} ${number}`} author={companyName} language="ja">
@@ -60,5 +62,34 @@ export function PdfSection({ title, children }: { title: string; children: React
       </Text>
       <View style={{ marginTop: -8 }}>{children}</View>
     </>
+  );
+}
+
+type EntryTableProps = {
+  /** 1 列目の見出しと、手で書き込む列の見出し */
+  labels: readonly [first: string, ...entries: string[]];
+  /** 1 列目に印刷する言葉。空の行は、行が足りないときに使う */
+  rows: string[];
+};
+
+/** 現場で手で書き込むための表。書きやすいように、行を高くして縦の罫線を引く */
+export function EntryTable({ labels, rows }: EntryTableProps) {
+  const cells = (values: readonly string[], style: { fontWeight: 700 } | { height: number; paddingTop: number }) =>
+    values.map((value, index) => (
+      <Text key={index} style={[styles.entryCell, { flex: index === 0 ? 1.8 : 1 }, style]}>
+        {value}
+      </Text>
+    ));
+  return (
+    <View style={{ marginTop: 16 }}>
+      <View style={[styles.entryRow, { borderTopWidth: 0.5, backgroundColor: "#eef1f6" }]} fixed>
+        {cells(labels, { fontWeight: 700 })}
+      </View>
+      {rows.map((first, index) => (
+        <View key={index} style={styles.entryRow} wrap={false}>
+          {cells([first, ...labels.slice(1).map(() => "")], { height: 26, paddingTop: 7 })}
+        </View>
+      ))}
+    </View>
   );
 }

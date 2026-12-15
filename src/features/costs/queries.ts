@@ -19,11 +19,12 @@ type CostRow = {
 };
 
 /**
- * 製造指示ごとの実際原価を、伝票から集計する。
+ * 指示書ごとの実際原価を、伝票から集計する。
  *
- * - 材料費: 出庫した部材の金額(戻した分を引く)
+ * - 材料費: 出庫した部材の金額(戻した分を引く)。在庫と連動しない指示書では、その指示書のために発注した材料の
+ *   金額(入荷を終えた発注は、受け入れた金額から返品を引く)とし、発注がなければ見込みの材料費とする
  * - 労務費: 作業実績の時間 × 作業日の時間単価(時間外は割増を加える)
- * - 経費(製造間接費): 作業日か出庫日に適用していた配賦方法で計算する
+ * - 経費(製造間接費): 作業日か出庫日(在庫と連動しなければ開始予定日)に適用していた配賦方法で計算する
  * - 外注費: 外注工程の入荷金額(税抜)
  */
 export async function calculateActualCosts(
@@ -32,7 +33,7 @@ export async function calculateActualCosts(
 ): Promise<Map<string, CostBreakdown>> {
   const rows = await tx.$queryRaw<CostRow[]>`
     SELECT o.id,
-      COALESCE((
+      COALESCE(u.material, (
         SELECT -SUM(m.amount) FROM stock_movements m
         WHERE m.production_order_id = o.id AND m.type IN ('ISSUE', 'RETURN')
       ), 0) AS material,
@@ -44,6 +45,12 @@ export async function calculateActualCosts(
           WHERE effective_from <= m.moved_on ORDER BY effective_from DESC LIMIT 1
         ) p
         WHERE m.production_order_id = o.id AND m.type IN ('ISSUE', 'RETURN') AND p.overhead_method = 'MATERIAL_COST'
+      ), 0) + COALESCE((
+        SELECT u.material * p.overhead_rate / 100 FROM (
+          SELECT overhead_method, overhead_rate FROM cost_policies
+          WHERE effective_from <= o.planned_start ORDER BY effective_from DESC LIMIT 1
+        ) p
+        WHERE p.overhead_method = 'MATERIAL_COST'
       ), 0) AS overhead,
       COALESCE((
         SELECT SUM(rl.amount) FROM goods_receipt_lines rl
@@ -59,6 +66,21 @@ export async function calculateActualCosts(
       JOIN production_order_operations op ON op.id = l.operation_id
       WHERE op.production_order_id = o.id AND l.cancelled_at IS NULL
     ) w ON true
+    LEFT JOIN LATERAL (
+      SELECT COALESCE(SUM(CASE WHEN po.status = 'ORDERED' THEN pl.amount ELSE (
+        SELECT COALESCE(SUM(rl.amount - COALESCE((
+          SELECT SUM(tl.amount) FROM purchase_return_lines tl
+          JOIN purchase_returns t ON t.id = tl.purchase_return_id AND t.cancelled_at IS NULL
+          WHERE tl.goods_receipt_line_id = rl.id
+        ), 0)), 0)
+        FROM goods_receipt_lines rl
+        JOIN goods_receipts r ON r.id = rl.goods_receipt_id AND r.cancelled_at IS NULL
+        WHERE rl.purchase_order_line_id = pl.id
+      ) END), o.planned_material_cost) AS material
+      FROM purchase_orders po
+      JOIN purchase_order_lines pl ON pl.purchase_order_id = po.id
+      WHERE po.production_order_id = o.id AND po.type = 'MATERIAL' AND po.status IN ('ORDERED', 'COMPLETED')
+    ) u ON NOT o.links_inventory
     WHERE o.id = ANY(${ids}::uuid[])`;
   return new Map(
     rows.map((row) => [
@@ -407,7 +429,7 @@ export const listCostHistoryForExport = (params: CostHistoryParams) =>
 export const confirmedUnitCost = (row: { totalCost: Prisma.Decimal; completedQuantity: Prisma.Decimal }) =>
   unitCostOf(toDecimal(row.totalCost), row.completedQuantity);
 
-/** 1 件の製造指示について、費目・工程・部材ごとに見込みと実績を比べる */
+/** 1 件の指示書について、費目・工程・部材ごとに見込みと実績を比べる */
 export async function getCostDetail(id: string) {
   const order = await db.productionOrder.findFirst({
     where: { id, startedAt: { not: null } },

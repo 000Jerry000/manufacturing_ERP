@@ -137,7 +137,7 @@ async function main() {
   await report("取引の履歴を登録しました", {
     見積: db.quotation.count(),
     受注: db.salesOrder.count(),
-    製造指示: db.productionOrder.count(),
+    指示書: db.productionOrder.count(),
     購買依頼: db.purchaseRequest.count(),
     発注: db.purchaseOrder.count(),
     入出庫: db.stockMovement.count(),

@@ -32,13 +32,15 @@ export default async function CompleteProductionPage({ params }: PageProps<"/pro
 
   const { item, salesOrderLine } = order;
   const passed = passedQuantity(inspection);
-  const { materials, defaults } = await materialChoices(order.materials);
-  const positions = await getPositions(db, { itemIds: [item.id, ...order.materials.map((line) => line.itemId)] });
+  // 在庫と連動しない指示書では、部材も完成品も在庫を動かさない
+  const used = order.linksInventory ? order.materials : [];
+  const { materials, defaults } = await materialChoices(used);
+  const positions = await getPositions(db, { itemIds: [item.id, ...used.map((line) => line.itemId)] });
   const positionOf = (itemId: string) => positions.find((row) => row.itemId === itemId)!;
   const product = positionOf(item.id);
   const cost = totalCost((await getActualCosts(db, [order.id])).get(order.id)!);
   const remainingCost = sum(
-    order.materials.map((line, index) =>
+    used.map((line, index) =>
       toDecimal(defaults[index]!.quantity || "0").mul(positionOf(line.itemId).unitCost),
     ),
   );
@@ -62,7 +64,7 @@ export default async function CompleteProductionPage({ params }: PageProps<"/pro
         title="完成の登録"
         description={`${order.number} ${item.code} ${item.name}`}
         trail={[
-          { label: "製造指示", href: "/production-orders" },
+          { label: "指示書", href: "/production-orders" },
           { label: order.number, href: path },
         ]}
       />
@@ -74,7 +76,7 @@ export default async function CompleteProductionPage({ params }: PageProps<"/pro
             value: withUnit(passed),
             note: inspection.defectQuantity.gt(0) ? `不合格 ${withUnit(inspection.defectQuantity)}` : "不合格はありません",
           },
-          {
+          order.linksInventory && {
             label: "入庫したあとの在庫",
             value: withUnit(product.onHand.add(passed)),
             note: `いまの在庫 ${withUnit(product.onHand)} / 入庫先 ${inspection.warehouse?.name ?? ""}`,
@@ -133,7 +135,9 @@ export default async function CompleteProductionPage({ params }: PageProps<"/pro
         defaultValues={{ id: inspection.id, version: inspection.version, lines: defaults }}
       />
       <p className="mt-3 text-sm text-muted-foreground">
-        登録すると、最終検査を承認し、部材の消費、完成品の入庫、製造指示の完成、実際原価の確定を、まとめて行います。在庫が足りないなどで1つでも失敗したときは、どれも反映しません。
+        {order.linksInventory
+          ? "登録すると、最終検査を承認し、部材の消費、完成品の入庫、指示書の完成、実際原価の確定を、まとめて行います。在庫が足りないなどで1つでも失敗したときは、どれも反映しません。"
+          : "登録すると、最終検査を承認し、指示書の完成と実際原価の確定を、まとめて行います。在庫と連動しない指示書のため、在庫は変わりません。"}
       </p>
     </>
   );

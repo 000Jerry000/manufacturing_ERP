@@ -209,7 +209,7 @@ export default async function InventoryItemPage({ params }: PageProps<"/inventor
               value: (row) => <Quantity value={row.available} unit={item.unit} />,
             },
             {
-              label: "製造指示",
+              label: "指示書",
               value: ({ lot }) =>
                 lot.productionOrder ? (
                   <RelatedLink

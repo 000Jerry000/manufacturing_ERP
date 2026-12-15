@@ -43,7 +43,7 @@ export default async function NewSalesOrderPage({ searchParams }: PageProps<"/sa
       )}
       {quotation?.lines.some((line) => !line.itemId) && (
         <Notice>
-          製品マスタにない新規品が含まれています。受注する前に製品を登録し、明細で選択してください。
+          製品マスタにない新規品が含まれています。登録済みの製品を選ばなければ、受注の登録と同時に、この得意先の製品として登録します。
         </Notice>
       )}
       <SalesOrderForm {...props} />

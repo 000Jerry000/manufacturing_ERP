@@ -141,7 +141,7 @@ export async function requestReorder(context: ServiceContext, reorder: ReorderLi
 }
 
 /**
- * 製造指示の部材のうち、在庫と、手配済みの入荷では足りない材料を、1 件の購買依頼にする。
+ * 指示書の部材のうち、在庫と、手配済みの入荷では足りない材料を、1 件の購買依頼にする。
  * 希望納期は、製造を始める前の稼働日にする。調達日数より早くは届かないため、間に合わない場合は、届く見込みの日にする。
  */
 export async function requestShortages(context: ServiceContext, target: Target) {
@@ -175,7 +175,7 @@ export async function requestShortages(context: ServiceContext, target: Target) 
     const input = purchaseRequestSchema.parse({
       requestDate: today,
       departmentId: order.departmentId ?? (await ownDepartmentId(tx, context)),
-      purpose: `製造指示 ${label} の部材`.slice(0, 200),
+      purpose: `指示書 ${label} の部材`.slice(0, 200),
       notes: "",
       lines: shortages.flatMap(({ itemId, shortage }) => {
         const material = materials.find((row) => row.itemId === itemId);

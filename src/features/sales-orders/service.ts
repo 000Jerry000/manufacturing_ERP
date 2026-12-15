@@ -2,9 +2,11 @@ import "server-only";
 import { SALES_ORDER_AUDIT_COLUMNS } from "@/features/sales-orders/columns";
 import { exceedsCredit, getCreditStatus } from "@/features/sales-orders/credit";
 import { type SalesOrderDetail, salesOrderInclude } from "@/features/sales-orders/queries";
-import { SALES_ORDER_STATUS, type SalesOrderInput } from "@/features/sales-orders/schema";
+import { type SalesOrderInput, salesOrderStatusOf } from "@/features/sales-orders/schema";
 import { notify } from "@/features/notifications/service";
+import { findOrCreateQuotedProduct } from "@/features/products/service";
 import { OFFERED_QUOTATION_STATUSES, QUOTATION_STATUS } from "@/features/quotations/schema";
+import { loadFlowSetting } from "@/features/settings/service";
 import type { Prisma } from "@/generated/prisma/client";
 import type { SalesOrderStatus } from "@/generated/prisma/enums";
 import { describe, diffDescriptions, removedDescription } from "@/lib/audit";
@@ -34,13 +36,54 @@ const describeOrder = (row: SalesOrderDetail) => ({
   ...describeLines(row.lines),
 });
 
-async function buildData(tx: Prisma.TransactionClient, input: SalesOrderInput, current?: SalesOrderDetail) {
+/**
+ * 見積の明細との結び付きを確かめ、製品マスタにない新規品を登録する。
+ * ほかの見積の明細や、見積と違う製品に変えた行では、結び付きを外す。工程は、製品に登録したものを使う。
+ */
+async function resolveQuotedLines(
+  tx: Prisma.TransactionClient,
+  context: ServiceContext,
+  customerId: string,
+  lines: SalesOrderInput["lines"],
+  quotationId: string | null,
+) {
+  const quoted = quotationId ? await tx.quotationLine.findMany({ where: { quotationId } }) : [];
+  const resolved = [];
+  for (const [index, line] of lines.entries()) {
+    const source = quoted.find((row) => row.id === line.quotationLineId);
+    const isSame = source && (!source.itemId || source.itemId === line.itemId);
+    if (!line.itemId && (!source || source.itemId)) {
+      const message = "製品を選択してください";
+      throw new BusinessError(`${index + 1}行目: ${message}。`, { [`lines.${index}.itemId`]: message });
+    }
+    const itemId =
+      line.itemId ??
+      (await findOrCreateQuotedProduct(tx, context, customerId, {
+        name: line.name,
+        // 図番の欄には、図番と仕様のどちらも入力できる。図番に入りきらないものは、仕様とみなす
+        drawingNumber: line.specification.length <= 50 ? line.specification : "",
+        unit: line.unit,
+        standardPrice: line.unitPrice,
+      }));
+    resolved.push({ ...line, itemId, quotationLineId: isSame ? source.id : null });
+  }
+  return resolved;
+}
+
+async function buildData(
+  tx: Prisma.TransactionClient,
+  context: ServiceContext,
+  input: SalesOrderInput,
+  current?: SalesOrderDetail,
+) {
   const customer = await tx.customer.findUnique({ where: { id: input.customerId } });
   if (!customer || (!customer.isActive && customer.id !== current?.customerId)) {
     const message = "取引中の得意先を選択してください。";
     throw new BusinessError(message, { customerId: message });
   }
-  const { lines, orderDate, ...fields } = input;
+  const { lines: entered, orderDate, ...fields } = input;
+  const quotationId = current ? current.quotationId : input.quotationId;
+  const lines = await resolveQuotedLines(tx, context, customer.id, entered, quotationId);
   const resolved = await resolveSalesLines(tx, lines, {
     customerId: customer.id,
     currentItemIds: current?.lines.map((line) => line.itemId),
@@ -61,6 +104,7 @@ async function buildData(tx: Prisma.TransactionClient, input: SalesOrderInput, c
     lines: resolved.map(({ line, data }) => ({
       ...data,
       itemId: line.itemId,
+      quotationLineId: line.quotationLineId,
       dueDate: fromIsoDate(line.dueDate),
     })),
   };
@@ -133,11 +177,13 @@ async function releaseQuotation(
 export async function createSalesOrder(context: ServiceContext, input: SalesOrderInput) {
   return db.$transaction(async (tx) => {
     if (input.quotationId) await markQuotationOrdered(tx, context, input.quotationId, input);
-    const { header, lines } = await buildData(tx, input);
+    const { header, lines } = await buildData(tx, context, input);
     const row = await tx.salesOrder.create({
       data: {
         ...header,
         number: await nextDocumentNumber(tx, "SO", input.orderDate),
+        // 登録したあとに設定を変えても、この受注の進め方は変えない
+        linksInventory: (await loadFlowSetting(tx)).linksInventory,
         createdAt: context.now,
         createdById: context.actor?.id,
         lines: { create: lines },
@@ -169,7 +215,7 @@ export async function updateSalesOrder(
       const message = "見積から登録した受注の得意先は変更できません。";
       throw new BusinessError(message, { customerId: message });
     }
-    const { header, lines } = await buildData(tx, input, before);
+    const { header, lines } = await buildData(tx, context, input, before);
     const cancelled = await tx.productionOrder.findMany({
       where: { salesOrderLine: { salesOrderId: id } },
       select: { id: true, itemId: true },
@@ -260,8 +306,8 @@ async function transition(
     entityId: row.id,
     label: labelOf(row),
     summary: `受注「${labelOf(row)}」を${options.verb}`,
-    before: SALES_ORDER_STATUS[row.status].label,
-    after: SALES_ORDER_STATUS[options.to].label,
+    before: salesOrderStatusOf(row).label,
+    after: salesOrderStatusOf({ ...row, status: options.to }).label,
     details: options.details,
   });
 }
@@ -384,7 +430,7 @@ export async function closeSalesOrder(context: ServiceContext, target: Target, r
     });
     if (production) {
       throw new BusinessError(
-        `製造指示「${production.number}」が進んでいるため、打ち切れません。先に生産管理で完成させるか、中止してください。`,
+        `指示書「${production.number}」が進んでいるため、打ち切れません。先に生産管理で完成させるか、中止してください。`,
       );
     }
     await transition(tx, context, row, {
@@ -408,7 +454,7 @@ async function assertNotStarted(tx: Prisma.TransactionClient, row: SalesOrderDet
   if (!production) return;
   throw new BusinessError(
     production.status === "COMPLETED"
-      ? `製造指示「${production.number}」が完成しているため、内容を変更できません。不要になった場合は、受注を取り消してください。`
+      ? `指示書「${production.number}」が完成しているため、内容を変更できません。不要になった場合は、受注を取り消してください。`
       : `生産計画「${production.number}」があるため、この操作は行えません。先に生産管理で計画を取り消してください。`,
   );
 }

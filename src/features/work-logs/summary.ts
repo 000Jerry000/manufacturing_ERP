@@ -23,7 +23,7 @@ export const WORK_GROUPS = {
   DEPARTMENT: "部署",
   PRODUCT: "製品",
   PROCESS: "工程",
-  ORDER: "製造指示",
+  ORDER: "指示書",
 } as const;
 export type WorkGroup = keyof typeof WORK_GROUPS;
 
@@ -178,7 +178,7 @@ const GROUPS: Record<WorkGroup, Prisma.Sql> = {
   ORDER: Prisma.sql`r.id, r.number AS code, i.name, '' AS note`,
 };
 
-/** 社員・部署・製品・工程・製造指示ごとの作業時間。時間の長い順に返す */
+/** 社員・部署・製品・工程・指示書ごとの作業時間。時間の長い順に返す */
 export async function workByGroup(group: WorkGroup, filter: Filter) {
   const rows = await db.$queryRaw<(TotalsRow & { id: string; code: string; name: string; note: string })[]>`
     SELECT ${GROUPS[group]}, ${TOTALS} FROM ${JOINS} WHERE ${whereOf(filter)}

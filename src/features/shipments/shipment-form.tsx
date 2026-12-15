@@ -24,6 +24,8 @@ export type ShippableLine = {
   unit: string;
   dueDate: string;
   remaining: string;
+  /** false では、在庫から引かない。stocks には、完成してまだ出荷していない数が入る */
+  usesStock: boolean;
   /** 在庫のうち、ほかの受注のために製造して、出荷を待っている数 */
   reserved: string;
   /** 倉庫 ID ごとの在庫数 */
@@ -46,6 +48,7 @@ export function ShipmentForm({ defaultValues, lines, warehouses }: ShipmentFormP
   const warehouseId = useWatch({ control, name: "warehouseId" });
   // 画面を開いたあとに、ほかの受注の製品が完成したときは、サーバーが理由の入力を求める
   const hasReserved = lines.some((line) => line.reserved !== "0") || !!formState.errors.reservedReason;
+  const usesStock = lines.some((line) => line.usesStock);
   const listError = formState.errors.lines?.root?.message ?? formState.errors.lines?.message;
 
   const lotOptionsOf = (line: ShippableLine, warehouse: string) => [
@@ -90,8 +93,8 @@ export function ShipmentForm({ defaultValues, lines, warehouses }: ShipmentFormP
             <TableHead className="min-w-48">製品</TableHead>
             <TableHead>納期</TableHead>
             <TableHead className="text-right">受注残</TableHead>
-            <TableHead className="text-right">倉庫の在庫</TableHead>
-            <TableHead className="w-64 min-w-56">ロット</TableHead>
+            <TableHead className="text-right">{usesStock ? "倉庫の在庫" : "完成した数"}</TableHead>
+            {usesStock && <TableHead className="w-64 min-w-56">ロット</TableHead>}
             <TableHead className="w-36 min-w-36">出荷数</TableHead>
           </FormHead>
           <FormBody>
@@ -111,7 +114,7 @@ export function ShipmentForm({ defaultValues, lines, warehouses }: ShipmentFormP
                   <FormCell label="受注残" className="pt-3.5 text-right">
                     <Quantity value={line.remaining} unit={line.unit} />
                   </FormCell>
-                  <FormCell label="倉庫の在庫" span="wide" className="pt-3.5 text-right">
+                  <FormCell label={line.usesStock ? "倉庫の在庫" : "完成した数"} span="wide" className="pt-3.5 text-right">
                     <Quantity value={stock} unit={line.unit} className={isShort ? "text-destructive" : undefined} />
                     {line.reserved !== "0" && (
                       <span className="block text-xs text-muted-foreground">
@@ -119,14 +122,16 @@ export function ShipmentForm({ defaultValues, lines, warehouses }: ShipmentFormP
                       </span>
                     )}
                   </FormCell>
-                  <FormCell label="ロット" span="wide">
-                    <CellSelect
-                      control={control}
-                      name={`lines.${index}.lotId`}
-                      label={`${line.name}のロット`}
-                      options={lotOptionsOf(line, warehouseId)}
-                    />
-                  </FormCell>
+                  {usesStock && (
+                    <FormCell label="ロット" span="wide">
+                      <CellSelect
+                        control={control}
+                        name={`lines.${index}.lotId`}
+                        label={`${line.name}のロット`}
+                        options={lotOptionsOf(line, warehouseId)}
+                      />
+                    </FormCell>
+                  )}
                   <FormCell label="出荷数">
                     <CellInput control={control} name={`lines.${index}.quantity`} label={`${line.name}の出荷数`} numeric />
                   </FormCell>
@@ -137,7 +142,9 @@ export function ShipmentForm({ defaultValues, lines, warehouses }: ShipmentFormP
         </FormTable>
         <div className="border-t px-6 py-3 text-sm text-muted-foreground">
           今回出荷しない明細は、出荷数を空欄か0にしてください。残りは、あとから別の出荷として登録できます。
-          ロットを「自動」にすると、この受注のために製造したもの、製造日の古いものの順に出荷します。
+          {usesStock
+            ? "ロットを「自動」にすると、この受注のために製造したもの、製造日の古いものの順に出荷します。"
+            : "在庫と連動しない受注のため、在庫は減りません。"}
           {listError && (
             <p role="alert" className="mt-1 text-xs text-destructive">
               {listError}

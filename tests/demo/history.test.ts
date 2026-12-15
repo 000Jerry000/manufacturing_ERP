@@ -3,10 +3,13 @@ import { listLeaveAccounts } from "@/features/attendance/leave-queries";
 import { leaveBalanceListSchema } from "@/features/attendance/schema";
 import { loadCalendar } from "@/features/calendar/service";
 import { calculateActualCosts } from "@/features/costs/queries";
+import { loadFlow } from "@/features/dashboard/flow";
 import * as dashboard from "@/features/dashboard/queries";
 import { countOpenDefects } from "@/features/defect-reports/queries";
 import { getPositions } from "@/features/inventory/positions";
 import { listBillingTargets } from "@/features/invoices/queries";
+import { addWorkTimes, summarizeOrders, summaryPeriod, workTimesBy } from "@/features/order-summary/queries";
+import { listPayables } from "@/features/payables/queries";
 import { listDelays } from "@/features/production/delay-queries";
 import { latePurchaseOrders } from "@/features/purchase-orders/queries";
 import { listQuotations } from "@/features/quotations/queries";
@@ -15,14 +18,16 @@ import { NOT_ORDERED } from "@/features/replenishment/queries";
 import { attendanceByMonth, totalAttendance } from "@/features/reports/operations";
 import { REPORTS, type ReportSlug, loadReport } from "@/features/reports/reports";
 import { comparableTotal, salesWithPrior, salesYearOverYear } from "@/features/reports/trade-queries";
+import { waitingSalesOrders } from "@/features/sales-orders/queries";
 import { evaluateSuppliers, evaluationStart } from "@/features/supplier-performance/queries";
 import { Prisma } from "@/generated/prisma/client";
-import { businessToday, fromIsoDate } from "@/lib/format";
+import { businessToday, endOfBusinessDay, fromIsoDate, toIsoDate } from "@/lib/format";
 import { ALL_PERMISSIONS } from "@/lib/permissions";
 import { addCalendarDays, addMonths } from "@/lib/work-calendar";
 import { db } from "@/server/db";
 import { contextFor } from "../../prisma/seed/actors";
 import { listHighlights } from "../../prisma/seed/demo/highlights";
+import { SIMPLE_FLOW } from "../../prisma/seed/demo/job-shop";
 import { DELAYED } from "../../prisma/seed/demo/scenario";
 import { MISMATCHES } from "../support/consistency";
 
@@ -51,7 +56,7 @@ const HISTORY_MISMATCHES: Record<string, Prisma.Sql> = {
     JOIN production_order_operations b
       ON b.production_order_id = a.production_order_id AND b.sequence = a.sequence + 1
     WHERE b.started_at < a.completed_at`,
-  "製造指示の部品構成は、開始予定日に適用している版": Prisma.sql`
+  "指示書の部品構成は、開始予定日に適用している版": Prisma.sql`
     SELECT o.id FROM production_orders o JOIN boms used ON used.id = o.bom_id
     JOIN boms newer ON newer.product_id = o.item_id AND newer.effective_from > used.effective_from
     WHERE newer.effective_from <= o.planned_start AND o.created_at > newer.created_at`,
@@ -64,19 +69,31 @@ const DISCONNECTED: Record<string, Prisma.Sql> = {
   "受注した見積には受注が 1 件あり、ほかの見積には受注がない": Prisma.sql`
     SELECT q.number FROM quotations q LEFT JOIN sales_orders o ON o.quotation_id = q.id
     GROUP BY q.id HAVING COUNT(o.id) <> CASE WHEN q.status = 'ORDERED' THEN 1 ELSE 0 END`,
-  "確定した受注は、昨日の分を除いて、製造指示があるか、在庫から出荷する": Prisma.sql`
+  "確定した受注は、昨日の分を除いて、指示書があるか、在庫から出荷する": Prisma.sql`
     SELECT o.number FROM sales_order_lines l JOIN sales_orders o ON o.id = l.sales_order_id
     WHERE o.status IN ('CONFIRMED', 'COMPLETED') AND NOT l.from_stock
       AND o.order_date < (SELECT MAX(order_date) FROM sales_orders)
       AND NOT EXISTS (SELECT 1 FROM production_orders p WHERE p.sales_order_line_id = l.id AND p.status <> 'CANCELLED')`,
-  "製造指示は、その製品の部品構成を使い、部材はすべて部品構成にある": Prisma.sql`
+  "指示書は、その製品の部品構成を使い、部材はすべて部品構成にある": Prisma.sql`
     SELECT p.number FROM production_orders p LEFT JOIN boms b ON b.id = p.bom_id
-    WHERE b.id IS NULL OR b.product_id <> p.item_id
+    WHERE NOT p.has_own_steps AND (
+      b.id IS NULL OR b.product_id <> p.item_id
       OR NOT EXISTS (SELECT 1 FROM production_order_materials m WHERE m.production_order_id = p.id)
       OR EXISTS (
         SELECT 1 FROM production_order_materials m WHERE m.production_order_id = p.id
           AND NOT EXISTS (SELECT 1 FROM bom_lines l WHERE l.bom_id = b.id AND l.component_item_id = m.item_id)
-      )`,
+      )
+    )`,
+  "見積から作った指示書の工程は、外注の分も含めて、見積の工程と同じ": Prisma.sql`
+    SELECT p.number FROM production_orders p
+    JOIN sales_order_lines l ON l.id = p.sales_order_line_id
+    WHERE p.has_own_steps AND (
+      SELECT array_agg((o.process_id, o.is_outsourced, o.supplier_id)::text ORDER BY o.sequence)
+      FROM production_order_operations o WHERE o.production_order_id = p.id
+    ) IS DISTINCT FROM (
+      SELECT array_agg((q.process_id, q.is_outsourced, q.supplier_id)::text ORDER BY q.sequence)
+      FROM quotation_processes q WHERE q.quotation_line_id = l.quotation_line_id
+    )`,
   "使っている材料は、部品構成にあるか、消耗品": Prisma.sql`
     SELECT i.code FROM items i JOIN materials m ON m.item_id = i.id JOIN material_categories c ON c.id = m.category_id
     WHERE i.is_active AND c.code <> 'CONSUMABLE'
@@ -141,7 +158,7 @@ test("依頼された件数より多くのデータがある", async () => {
     ["社員", db.employee.count(), 20],
     ["見積", db.quotation.count(), 30],
     ["受注", db.salesOrder.count(), 25],
-    ["製造指示", db.productionOrder.count(), 20],
+    ["指示書", db.productionOrder.count(), 20],
     ["発注", db.purchaseOrder.count(), 50],
     ["入出庫", db.stockMovement.count(), 100],
     ["請求", db.invoice.count(), 30],
@@ -184,6 +201,63 @@ describe("帳票", () => {
     const growth = total.amount.div(total.previousAmount).toNumber();
     expect(growth).toBeGreaterThan(0.8);
     expect(growth).toBeLessThan(1.5);
+  });
+});
+
+describe("見積から集計までの、仕事の流れ", () => {
+  test("デモは、承認、生産計画、最終検査、出荷、在庫を省いた進め方と、仕事の流れの順のメニューで開く", async () => {
+    expect(await db.companySetting.findUniqueOrThrow({ where: { id: 1 } })).toMatchObject(SIMPLE_FLOW);
+  });
+
+  test("ホームに並ぶどの段階にも、次にする仕事がある", async () => {
+    const flow = await loadFlow(new Set(ALL_PERMISSIONS), SIMPLE_FLOW);
+    const steps = Object.values(flow).flat().filter((step) => step.value !== undefined);
+    expect(steps.length).toBeGreaterThan(10);
+    // 今月の社内工数と支払予定は、月の初めには 0 のことがある
+    const counts = steps.filter((step) => step.value!.endsWith("件"));
+    expect(counts.filter((step) => !step.isWaiting).map((step) => step.label)).toEqual([]);
+  });
+
+  test("在庫と連動しない受注は、作っていないもの、作っているもの、完成したもの、売上にしたものがそろう", async () => {
+    const { uninstructed, saleable } = await waitingSalesOrders();
+    const unlinked = { linksInventory: false } as const;
+    expect(await db.salesOrder.count({ where: { ...unlinked, id: { in: uninstructed } } })).toBeGreaterThan(0);
+    expect(saleable.length).toBeGreaterThan(0);
+    const statuses = await db.productionOrder.groupBy({ by: ["status"], where: unlinked });
+    expect(statuses.map((row) => row.status)).toEqual(
+      expect.arrayContaining(["PLANNED", "RELEASED", "IN_PROGRESS", "COMPLETED"]),
+    );
+    const sold = await db.salesOrder.findMany({
+      where: { ...unlinked, status: "COMPLETED" },
+      include: { lines: { include: { productionOrders: true } } },
+    });
+    expect(sold.length).toBeGreaterThanOrEqual(10);
+    const late = sold.filter(({ lines }) =>
+      lines.some((line) => line.productionOrders.some((row) => row.completedAt! > endOfBusinessDay(toIsoDate(line.dueDate)))),
+    );
+    expect(late.length / sold.length).toBeLessThan(0.15);
+  });
+
+  test("工程ごとに計算した見積は、作成中、確定、提出済がそろう", async () => {
+    const rows = await db.quotation.groupBy({ by: ["status"], where: { lines: { some: { processes: { some: {} } } } } });
+    expect(rows.map((row) => row.status)).toEqual(expect.arrayContaining(["DRAFT", "APPROVED", "SUBMITTED", "ORDERED"]));
+  });
+
+  test("指示書のための発注には、材料の注文書と、支給品を書いた加工依頼書がある", async () => {
+    expect(await db.purchaseOrder.count({ where: { type: "MATERIAL", productionOrder: { linksInventory: false } } })).toBeGreaterThan(10);
+    expect(await db.purchaseOrder.count({ where: { type: "SUBCONTRACT", suppliedItems: { not: "" } } })).toBeGreaterThan(10);
+  });
+
+  test("集計では、段取り、加工、検査の時間に分かれ、ほとんどの受注に利益が出ている", async () => {
+    const filter = { q: "", ...summaryPeriod({ from: "", to: "" }) };
+    const times = addWorkTimes(await workTimesBy("EMPLOYEE", filter));
+    for (const minutes of [times.setup, times.run, times.inspection]) expect(minutes / times.total).toBeGreaterThan(0.02);
+    const finished = (await summarizeOrders(filter)).filter((row) => row.profit);
+    expect(finished.length).toBeGreaterThan(10);
+    expect(finished.filter((row) => row.profit!.gt(0)).length / finished.length).toBeGreaterThan(0.8);
+    // 先月に検収した分の支払予定がある
+    const payables = await Promise.all([0, 1].map((offset) => listPayables(addMonths(month, offset))));
+    expect(payables.flat().length).toBeGreaterThan(0);
   });
 });
 
@@ -249,7 +323,7 @@ describe("デモで試せる仕事が残っている", () => {
     expect((await salesWithPrior({ from: addMonths(month, -11), to: addMonths(month, -1) })).every((row) => row.amount.gt(0))).toBe(true);
   });
 
-  test("期限を過ぎた請求、製造指示、発注と、発注点を下回った材料の警告が、担当者に届いている", async () => {
+  test("期限を過ぎた請求、指示書、発注と、発注点を下回った材料の警告が、担当者に届いている", async () => {
     const alertsOf = async (account: "accounting" | "production" | "purchasing") =>
       db.notification.findMany({
         where: { userId: (await contextFor(account)).actor!.id, category: "ALERT" },
@@ -287,7 +361,7 @@ describe("デモで試せる仕事が残っている", () => {
     expect(await db.invoice.count({ where: { billingType: "INDIVIDUAL" } })).toBeGreaterThan(0);
   });
 
-  test("完成の登録を待つ製造指示、遅れの見込み、これから適用する部品構成", async () => {
+  test("完成の登録を待つ指示書、遅れの見込み、これから適用する部品構成", async () => {
     const waiting = await db.productionOrder.findMany({
       where: { status: "INSPECTION", inspections: { some: { type: "FINAL", status: "PENDING" } } },
     });
@@ -297,7 +371,7 @@ describe("デモで試せる仕事が残っている", () => {
     expect(versions.map((row) => row.effectiveFrom > today).toSorted()).toEqual([false, true]);
   });
 
-  test("製造指示の担当者と、訂正した作業実績", async () => {
+  test("指示書の担当者と、訂正した作業実績", async () => {
     const unassigned = await db.productionOrderOperation.count({ where: { isOutsourced: false, assigneeId: null } });
     expect(unassigned).toBe(0);
     expect(await db.productionOrder.count({ where: { OR: [{ departmentId: null }, { managerId: null }] } })).toBe(0);
@@ -307,7 +381,7 @@ describe("デモで試せる仕事が残っている", () => {
     expect(await db.stockMovement.count({ where: consumed })).toBeGreaterThan(0);
   });
 
-  test("製造中の製造指示と、届いていない材料", async () => {
+  test("製造中の指示書と、届いていない材料", async () => {
     expect(await db.productionOrder.count({ where: { status: "IN_PROGRESS" } })).toBeGreaterThan(0);
     expect(await db.productionOrder.count({ where: { status: "PLANNED" } })).toBeGreaterThan(0);
     expect(await db.purchaseOrder.count({ where: latePurchaseOrders(businessToday()) })).toBeGreaterThan(0);

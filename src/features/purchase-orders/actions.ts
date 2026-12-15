@@ -52,6 +52,12 @@ export const requestPurchaseOrderApprovalAction = authorizedMutation({
   handler: service.requestPurchaseOrderApproval,
 });
 
+export const placePurchaseOrderAction = authorizedMutation({
+  permission,
+  schema: versionedId,
+  handler: service.placePurchaseOrder,
+});
+
 export const withdrawPurchaseOrderAction = authorizedMutation({
   permission,
   schema: versionedId,

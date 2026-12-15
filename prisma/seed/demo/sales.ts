@@ -196,7 +196,11 @@ export class SalesDesk {
     const warehouseId = day.world.warehouseId("PRODUCT");
     const [rows, balances] = await Promise.all([
       db.salesOrder.findMany({
-        where: { status: "CONFIRMED", lines: { some: { dueDate: { lte: fromIsoDate(day.shift(1)) } } } },
+        where: {
+          status: "CONFIRMED",
+          linksInventory: true,
+          lines: { some: { dueDate: { lte: fromIsoDate(day.shift(1)) } } },
+        },
         include: { customer: true, lines: { orderBy: { lineNumber: "asc" } } },
         orderBy: { number: "asc" },
       }),

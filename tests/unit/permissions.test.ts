@@ -1,7 +1,7 @@
 import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { MODULE_KEYS, ROLE_CODES, ROLE_DEFAULTS, GRANTABLE_PERMISSIONS, withRequiredViews } from "@/lib/permissions";
-import { NAV_GROUPS, locateScreen, visibleNavigation } from "@/lib/navigation";
+import { FLOW_GROUPS, NAV_GROUPS, locateScreen, navGroupsOf, visibleNavigation } from "@/lib/navigation";
 import { resolvePermissions } from "@/lib/permissions";
 
 describe("権限カタログ", () => {
@@ -88,11 +88,40 @@ describe("メニュー", () => {
     expect([found?.group.label, found?.item.label]).toEqual([group, item]);
   });
 
-  it("すべての画面が、どれかのグループに属する", () => {
+  it("仕事の流れの順のメニューは、得意先の業務フローと同じ順と名前で並ぶ", () => {
+    expect(navGroupsOf(true)).toBe(FLOW_GROUPS);
+    expect(FLOW_GROUPS.map((group) => group.label)).toEqual([
+      "ダッシュボード",
+      "見積・受注",
+      "① 社内加工",
+      "② 外注加工・発注",
+      "売上・請求・入金",
+      "③ 集計",
+      "在庫管理",
+      "勤怠管理",
+      "マスタ",
+      "そのほかの機能",
+      "システム管理",
+    ]);
+    const labelsOf = (key: string) => FLOW_GROUPS.find((group) => group.key === key)!.items.map((item) => item.label);
+    expect(labelsOf("inhouse")).toEqual(["指示書", "工数の入力", "生産進捗"]);
+    expect(labelsOf("subcontract")).toEqual(["外注の手配", "発注", "入荷・検収", "支払予定"]);
+  });
+
+  it("仕事の流れの順のメニューからも、標準のメニューと同じ画面を、同じ権限で開ける", () => {
+    const entriesOf = (groups: typeof NAV_GROUPS) =>
+      groups.flatMap((group) => group.items.map(({ href, permission }) => `${href} ${[permission ?? []].flat().join()}`)).toSorted();
+    // 外注の手配は、標準のメニューでは発注の画面のタブから開く
+    const subcontract = "/purchase-orders/subcontract purchaseOrders.view";
+    expect(entriesOf(FLOW_GROUPS)).toEqual([...entriesOf(NAV_GROUPS), subcontract].toSorted());
+  });
+
+  it.each(["標準", "仕事の流れの順"])("%sのメニューで、すべての画面が、どれかのグループに属する", (name) => {
     const pages = readdirSync("src/app/(app)", { recursive: true, encoding: "utf8" })
       .filter((file) => file.endsWith("page.tsx"))
       .map((file) => `/${file.replace(/\/?page\.tsx$/, "")}`);
     expect(pages.length).toBeGreaterThan(100);
-    expect(pages.filter((pathname) => !locateScreen(pathname))).toEqual([]);
+    const groups = navGroupsOf(name !== "標準");
+    expect(pages.filter((pathname) => !locateScreen(pathname, groups))).toEqual([]);
   });
 });

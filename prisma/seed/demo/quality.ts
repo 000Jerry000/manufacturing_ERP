@@ -170,7 +170,7 @@ export class Quality {
         status: "COMPLETED",
         isOutsourced: false,
         completedAt: { gte: startOfBusinessDay(day.shift(-1)), lt: startOfBusinessDay(day.date) },
-        productionOrder: { status: "IN_PROGRESS" },
+        productionOrder: { status: "IN_PROGRESS", linksInventory: true },
         inspections: { none: {} },
         goodQuantity: { gte: 3 },
       },
@@ -221,7 +221,7 @@ export class Quality {
     }
   }
 
-  /** 前の日までに全工程が終わった製造指示の最終検査。承認は、次の日に完成を登録するときに行う */
+  /** 前の日までに全工程が終わった指示書の最終検査。承認は、次の日に完成を登録するときに行う */
   async inspectProducts(day: Day) {
     if (this.isAbsent(day)) return;
     const orders = await db.productionOrder.findMany({

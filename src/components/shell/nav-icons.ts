@@ -3,8 +3,11 @@ import {
   Calculator,
   ChartColumn,
   ClipboardList,
+  Database,
   Factory,
+  Handshake,
   LayoutDashboard,
+  LayoutGrid,
   type LucideIcon,
   ReceiptJapaneseYen,
   Settings,
@@ -13,9 +16,9 @@ import {
   Truck,
   UsersRound,
 } from "lucide-react";
-import type { NavGroupKey } from "@/lib/navigation";
+import type { MenuGroupKey } from "@/lib/navigation";
 
-export const GROUP_ICONS: Record<NavGroupKey, LucideIcon> = {
+export const GROUP_ICONS: Record<MenuGroupKey, LucideIcon> = {
   dashboard: LayoutDashboard,
   sales: ClipboardList,
   production: Factory,
@@ -28,4 +31,11 @@ export const GROUP_ICONS: Record<NavGroupKey, LucideIcon> = {
   hr: UsersRound,
   analysis: ChartColumn,
   system: Settings,
+  order: ClipboardList,
+  inhouse: Factory,
+  subcontract: Handshake,
+  billing: ReceiptJapaneseYen,
+  summary: ChartColumn,
+  master: Database,
+  more: LayoutGrid,
 };

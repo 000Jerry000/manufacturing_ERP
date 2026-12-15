@@ -17,7 +17,7 @@ export function salesOrderFormProps(order: SalesOrderDetail) {
     deliveryPlace: order.deliveryPlace,
     notes: order.notes,
     internalNotes: order.internalNotes,
-    lines: order.lines.map(toLineValues) as SalesOrderFormValues["lines"],
+    lines: order.lines.map((line) => ({ ...toLineValues(line), quotationLineId: line.quotationLineId ?? "" })) as SalesOrderFormValues["lines"],
   };
   return {
     defaultValues,
@@ -28,7 +28,7 @@ export function salesOrderFormProps(order: SalesOrderDetail) {
   };
 }
 
-/** 見積の内容を引き継いだ、受注の初期値。納期と、新規品の製品は登録時に決める */
+/** 見積の内容を引き継いだ、受注の初期値。納期は登録時に決める。新規品は、製品を選ばなければ、登録と同時に製品にする */
 export function salesOrderFormPropsFromQuotation(quotation: QuotationDetail) {
   const defaultValues: SalesOrderFormValues = {
     customerId: quotation.customerId,
@@ -40,7 +40,7 @@ export function salesOrderFormPropsFromQuotation(quotation: QuotationDetail) {
     deliveryPlace: quotation.deliveryPlace || quotation.customer.address,
     notes: "",
     internalNotes: quotation.internalNotes,
-    lines: quotation.lines.map(toLineValues) as SalesOrderFormValues["lines"],
+    lines: quotation.lines.map((line) => ({ ...toLineValues(line), quotationLineId: line.id })) as SalesOrderFormValues["lines"],
   };
   return {
     defaultValues,

@@ -11,7 +11,7 @@ import { db } from "@/server/db";
 /**
  * 期限を過ぎたものを、担当する人に知らせる。毎朝 1 回(Vercel Cron または手動)呼び出す。
  * - 支払期限を過ぎても入金が残っている請求 → 請求を登録できる人
- * - 必要日を過ぎても完成していない製造指示 → 製造指示を登録できる人
+ * - 必要日を過ぎても完成していない指示書 → 指示書を登録できる人
  * - 納期を過ぎても入荷が残っている発注 → 発注を登録できる人
  * 同じ書類と期限の組み合わせは 1 回だけ知らせる(期限を変えて、また過ぎたときは、もう一度知らせる)。
  * 一覧の「支払期限を過ぎた」「遅れている」の絞り込みと同じ条件を使う。
@@ -78,7 +78,7 @@ export async function sendDueAlerts(context: ServiceContext = SYSTEM_CONTEXT) {
       userIds: production,
       content: {
         category: "ALERT",
-        title: `製造指示 ${order.number} が必要日を過ぎました`,
+        title: `指示書 ${order.number} が必要日を過ぎました`,
         body: `${order.item.name} ${formatDecimal(order.quantity)}${order.item.unit}(必要日 ${formatDate(order.dueDate)})`,
         href: `/production-orders/${order.id}`,
         dedupeKey: `production-late:${order.id}:${toIsoDate(order.dueDate)}`,

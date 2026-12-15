@@ -21,7 +21,23 @@ export const SALES_ORDER_STATUS: Record<SalesOrderStatus, { label: string; tone:
   CANCELLED: { label: "取消", tone: "danger" },
 };
 
-const line = z.object({ ...salesLineFields, itemId: requiredId("製品"), dueDate: requiredDate("納期") });
+/** 在庫と連動しない受注は、出荷を登録せずに売上にするため、終わった状態を「売上計上済」と表示する */
+export const salesOrderStatusOf = ({ status, linksInventory }: { status: SalesOrderStatus; linksInventory: boolean }) =>
+  status === "COMPLETED" && !linksInventory ? { ...SALES_ORDER_STATUS.COMPLETED, label: "売上計上済" } : SALES_ORDER_STATUS[status];
+
+const line = z
+  .object({
+    ...salesLineFields,
+    itemId: optionalId,
+    /** 見積から登録した場合の、元の明細。見積の工程を指示書に引き継ぐ */
+    quotationLineId: optionalId.default(null),
+    dueDate: requiredDate("納期"),
+  })
+  .superRefine((value, context) => {
+    // 見積した新規品は、受注を登録するときに製品を作るため、選ばなくてもよい
+    if (value.itemId || (value.quotationLineId && value.name)) return;
+    context.addIssue({ code: "custom", path: ["itemId"], message: "製品を選択してください" });
+  }, evenIfUnreadable);
 
 export const salesOrderSchema = z
   .object({
@@ -55,9 +71,24 @@ export type SalesOrderInput = z.output<typeof salesOrderSchema>;
 
 const statuses = Object.keys(SALES_ORDER_STATUS) as SalesOrderStatus[];
 
+/** 確定した受注のうち、次の仕事を待っているもの。指示書と、完成した製品の数から判断する */
+export const WAITING_ORDER_LABELS = {
+  UNINSTRUCTED: { label: "指示書待ち" },
+  SALEABLE: { label: "売上待ち" },
+} as const;
+
 export const salesOrderListSchema = z.object({
   q: listParams.text,
-  status: listParams.choice(["ALL", "LATE", ...statuses] as ["ALL", "LATE", ...SalesOrderStatus[]], "ALL"),
+  status: listParams.choice(
+    ["ALL", "LATE", "UNINSTRUCTED", "SALEABLE", ...statuses] as [
+      "ALL",
+      "LATE",
+      "UNINSTRUCTED",
+      "SALEABLE",
+      ...SalesOrderStatus[],
+    ],
+    "ALL",
+  ),
   dueFrom: listParams.date,
   dueTo: listParams.date,
   sort: listParams.choice(["number", "orderDate", "subtotal"], "number"),

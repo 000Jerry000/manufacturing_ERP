@@ -1,6 +1,5 @@
 import "server-only";
 import { assertSelectableDefects } from "@/features/categories/service";
-import { cancelProductionCost, confirmProductionCost } from "@/features/costs/service";
 import { type StandardDetail, findCurrentStandard, standardInclude } from "@/features/inspection-standards/queries";
 import { INSPECTION_COLUMNS, describeMeasurements, inspectionTarget } from "@/features/inspections/columns";
 import { type InspectionDetail, inspectionInclude } from "@/features/inspections/queries";
@@ -12,24 +11,21 @@ import {
   judgeMeasurement,
 } from "@/features/inspections/schema";
 import { fitsUnit } from "@/features/items/schema";
-import { notify } from "@/features/notifications/service";
 import type { MaterialConsumption } from "@/features/production/material-schema";
-import { assertIssued } from "@/features/production/materials";
+import { completeProduction, revertCompletion } from "@/features/production/completion";
 import { applyProgress, loadProductionForUpdate } from "@/features/production/progress";
-import { productionLabel, transitionProduction } from "@/features/production/service";
 import { returnableInclude, returnedQuantityOf } from "@/features/purchase-returns/queries";
 import { cancelInspectionReturn, returnRejectedGoods } from "@/features/purchase-returns/service";
 import type { Prisma } from "@/generated/prisma/client";
 import type { InspectionResult, InspectionStatus, InspectionType } from "@/generated/prisma/enums";
 import { describe, diffDescriptions, removedDescription } from "@/lib/audit";
 import { businessToday, formatDecimal, fromIsoDate } from "@/lib/format";
-import { Decimal, type DecimalInput, sum, toDecimal } from "@/lib/money";
+import { Decimal, sum, toDecimal } from "@/lib/money";
 import {
   assertNotSelfApproval,
   assertStatus,
   notifyApprovers,
   notifyRequester,
-  usersWithPermission,
 } from "@/server/approvals";
 import { writeAudit } from "@/server/audit";
 import { BusinessError, type ServiceContext, nowOf } from "@/server/context";
@@ -40,13 +36,13 @@ import { nextDocumentNumber } from "@/server/numbering";
 import { postMovements, reverseMovements } from "@/server/stock";
 
 /**
- * 品質検査。承認すると、結果を在庫と製造指示に反映する。
+ * 品質検査。承認すると、結果を在庫と指示書に反映する。
  *
  * - 受入検査: 不合格の分を在庫から除く
  * - 工程内検査: 工程の良品のうち、不合格の分を不良に変える
- * - 最終検査: 残りの部材を消費し、合格の分を完成品として入庫して、製造指示を完成にする
+ * - 最終検査: 残りの部材を消費し、合格の分を完成品として入庫して、指示書を完成にする
  *
- * 入荷 → 製造指示 → 検査 → 在庫の順にロックする。
+ * 入荷 → 指示書 → 検査 → 在庫の順にロックする。
  */
 
 type Target = { id: string; version: number };
@@ -72,7 +68,7 @@ type Subject = {
   >;
 };
 
-/** 検査の対象を確認し、製造指示の場合はロックする */
+/** 検査の対象を確認し、指示書の場合はロックする */
 async function resolveSubject(
   tx: Prisma.TransactionClient,
   type: InspectionType,
@@ -85,13 +81,25 @@ async function resolveSubject(
     const line = await tx.goodsReceiptLine.findUnique({
       where: { id: targetId },
       include: {
-        goodsReceipt: { include: { purchaseOrder: { select: { closeReason: true } } } },
+        goodsReceipt: {
+          include: {
+            purchaseOrder: {
+              select: { closeReason: true, productionOrder: { select: { number: true, linksInventory: true } } },
+            },
+          },
+        },
         returnLines: returnableInclude.returnLines,
         purchaseOrderLine: { include: { item: true } },
       },
     });
     const item = line?.purchaseOrderLine.item;
     if (!line || !item) throw new BusinessError("在庫にする品目の入荷だけ、受入検査を登録できます。");
+    const { productionOrder } = line.goodsReceipt.purchaseOrder;
+    if (productionOrder && !productionOrder.linksInventory) {
+      throw new BusinessError(
+        `指示書「${productionOrder.number}」のための入荷は、在庫に入れないため、受入検査を登録できません。不良は、入荷の返品数に入力してください。`,
+      );
+    }
     if (line.goodsReceipt.cancelledAt) throw new BusinessError("取り消した入荷には、受入検査を登録できません。");
     return {
       itemId: item.id,
@@ -110,13 +118,13 @@ async function resolveSubject(
   const order = await loadProductionForUpdate(tx, orderId);
   const base = { itemId: order.itemId, unit: order.item.unit, processId: null };
   if (type === "FINAL") {
-    assertStatus(order.status, ["INSPECTION"], "すべての工程が完了した製造指示だけ、最終検査を登録できます。");
+    assertStatus(order.status, ["INSPECTION"], "すべての工程が完了した指示書だけ、最終検査を登録できます。");
     return { ...base, available: toDecimal(order.operations.at(-1)!.goodQuantity), data: { productionOrderId: order.id } };
   }
   assertStatus(
     order.status,
     ["IN_PROGRESS", "INSPECTION"],
-    "製造中の製造指示だけ、工程内検査を登録できます。",
+    "製造中の指示書だけ、工程内検査を登録できます。",
   );
   const operation = order.operations.find((row) => row.id === targetId)!;
   return {
@@ -318,7 +326,7 @@ async function buildData(
 }
 
 const duplicateFinal = () =>
-  new BusinessError("この製造指示の最終検査は、既に登録されています。画面を再読み込みしてください。");
+  new BusinessError("この指示書の最終検査は、既に登録されています。画面を再読み込みしてください。");
 
 const duplicateReceiving = (number?: string) =>
   new BusinessError(
@@ -356,7 +364,7 @@ export async function createInspection(context: ServiceContext, input: Inspectio
     });
 }
 
-/** 製造指示がある場合は先にロックし、検査の行をロックして読み込む */
+/** 指示書がある場合は先にロックし、検査の行をロックして読み込む */
 async function findForUpdate(tx: Prisma.TransactionClient, { id, version }: Target) {
   const found = await tx.inspection.findUnique({ where: { id } });
   if (!found) throw new BusinessError("対象の検査が見つかりません。削除された可能性があります。");
@@ -545,7 +553,15 @@ export async function approveInspection(
       verb: "を承認しました",
       data: { approvedById: context.actor?.id ?? null, approvedAt: nowOf(context) },
     });
-    if (row.type === "FINAL") await completeProduction(tx, context, row, consumptions);
+    if (row.type === "FINAL") {
+      await completeProduction(tx, context, {
+        productionOrderId: row.productionOrderId!,
+        passed: row.quantity.sub(row.defectQuantity),
+        warehouseId: row.warehouseId!,
+        inspectionId: row.id,
+        consumptions,
+      });
+    }
     else if (row.type === "RECEIVING") await applyRejection(tx, context, row, subject);
     else if (row.defectQuantity.gt(0)) await applyDefects(tx, context, row);
     await notifyRequester(tx, context, row.requestedById, notice(row, "検査が承認されました"));
@@ -604,151 +620,6 @@ async function applyRejection(
   );
 }
 
-/**
- * 製造指示を完成にする。次の処理を 1 つのトランザクションで行うため、途中で失敗したら、どれも反映しない。
- *
- * 1. 使った部材のうち、まだ出庫していない分を在庫から引き、入出庫の記録を残す
- * 2. 合格した分に製造指示のロットを付け、標準原価で入庫する。実際の原価との差は、製造原価の画面で確認する
- * 3. 製造指示の状態と完成数を更新する
- * 4. 実際原価を確定する
- * 5. 受注の進み具合を記録し、次に作業する人へ知らせる
- */
-async function completeProduction(
-  tx: Prisma.TransactionClient,
-  context: ServiceContext,
-  row: InspectionDetail,
-  consumptions: MaterialConsumption[],
-) {
-  const order = await tx.productionOrder.findUniqueOrThrow({
-    where: { id: row.productionOrderId! },
-    include: {
-      item: true,
-      salesOrderLine: { include: { salesOrder: true } },
-      materials: { include: { item: true } },
-    },
-  });
-  const movedOn = businessToday(nowOf(context));
-  const base = { movedOn, productionOrderId: order.id, inspectionId: row.id };
-  const used = consumptions
-    .filter((line) => line.quantity !== "0")
-    .map((line, index, all) => {
-      const material = order.materials.find((item) => item.id === line.materialId);
-      if (!material || all.findIndex((other) => other.materialId === line.materialId) !== index) {
-        throw new BusinessError("製造指示の部材が変更されています。画面を再読み込みしてください。");
-      }
-      assertIssued(material, line.issued);
-      return { ...line, material };
-    });
-  const unissued = order.materials.find(
-    (line) =>
-      line.issuedQuantity.isZero() && line.requiredQuantity.gt(0) && !used.some((row) => row.material.id === line.id),
-  );
-  if (unissued) {
-    throw new BusinessError(
-      `部材「${unissued.item.code} ${unissued.item.name}」の出庫が登録されていません。使った数を入力してください。`,
-    );
-  }
-  const passed = row.quantity.sub(row.defectQuantity);
-  await postMovements(tx, context, [
-    ...used.map((line) => ({
-      ...base,
-      type: "ISSUE" as const,
-      itemId: line.material.itemId,
-      warehouseId: line.warehouseId,
-      quantity: toDecimal(line.quantity).neg(),
-      reason: `${productionLabel(order)} の完成で消費`,
-    })),
-    ...(passed.gt(0)
-      ? [
-          {
-            ...base,
-            type: "PRODUCTION" as const,
-            itemId: order.itemId,
-            warehouseId: row.warehouseId!,
-            quantity: passed,
-            unitCost: order.item.standardCost,
-            newLot: { productionOrderId: order.id },
-            reason: `${productionLabel(order)} の完成`,
-          },
-        ]
-      : []),
-  ]);
-  for (const line of used) {
-    await tx.productionOrderMaterial.update({
-      where: { id: line.material.id },
-      data: { issuedQuantity: { increment: line.quantity } },
-    });
-  }
-  await transitionProduction(tx, context, order, {
-    from: ["INSPECTION"],
-    to: "COMPLETED",
-    invalid: "最終検査待ちの製造指示ではありません。",
-    verb: "完成にしました",
-    data: { completedQuantity: passed, completedAt: nowOf(context) },
-    details: {
-      完成数: `${formatDecimal(passed)}${order.item.unit}`,
-      ...Object.fromEntries(
-        used.map(({ material, quantity }) => [
-          `${material.item.name}の消費`,
-          `${formatDecimal(quantity)}${material.item.unit}`,
-        ]),
-      ),
-    },
-  });
-  await confirmProductionCost(tx, context, order.id);
-  if (order.salesOrderLine && passed.gt(0)) {
-    await auditOrderProgress(tx, context, order.salesOrderLine, "0", passed);
-  }
-  if (passed.lt(order.quantity) && order.createdById && order.createdById !== context.actor?.id) {
-    await notify(tx, context, [order.createdById], {
-      category: "PRODUCTION",
-      title: "完成数が製造数を下回りました",
-      body: `${productionLabel(order)}: 製造数 ${formatDecimal(order.quantity)}${order.item.unit}、完成数 ${formatDecimal(passed)}${order.item.unit}`,
-      href: `/production-orders/${order.id}`,
-    });
-  }
-  if (order.salesOrderLine && passed.gt(0)) {
-    const shippers = await usersWithPermission(tx, "shipments.edit");
-    await notify(
-      tx,
-      context,
-      shippers.filter((id) => id !== context.actor?.id),
-      {
-        category: "SALES",
-        title: "受注した製品が完成しました",
-        body: `${productionLabel(order)}: ${formatDecimal(passed)}${order.item.unit}`,
-        href: `/shipments/new?order=${order.salesOrderLine.salesOrderId}`,
-      },
-    );
-  }
-}
-
-/** 受注の明細のために完成した数の変化を、受注の履歴に残す。進み具合は、製造指示の完成数から計算する */
-async function auditOrderProgress(
-  tx: Prisma.TransactionClient,
-  context: ServiceContext,
-  line: Prisma.SalesOrderLineGetPayload<{ include: { salesOrder: true } }>,
-  removed: DecimalInput,
-  added: DecimalInput,
-) {
-  const { _sum } = await tx.productionOrder.aggregate({
-    where: { salesOrderLineId: line.id, status: "COMPLETED" },
-    _sum: { completedQuantity: true },
-  });
-  const after = toDecimal(_sum.completedQuantity ?? 0);
-  const before = after.sub(toDecimal(added)).add(toDecimal(removed));
-  const label = `${line.salesOrder.number} ${line.salesOrder.subject}`;
-  const progress = (value: Decimal) => `${formatDecimal(value)} / ${formatDecimal(line.quantity)}${line.unit}`;
-  await writeAudit(tx, context, {
-    action: "UPDATE",
-    entityType: "salesOrder",
-    entityId: line.salesOrderId,
-    entityLabel: label,
-    summary: `受注「${label}」の明細${line.lineNumber}「${line.name}」の完成数が ${progress(after)} になりました`,
-    changes: { [`明細${line.lineNumber}の完成数`]: { before: progress(before), after: progress(after) } },
-  });
-}
-
 /** 完成のときに消費した部材を、出庫していない状態に戻す。在庫は、入出庫の取消で戻る */
 async function restoreConsumption(tx: Prisma.TransactionClient, productionOrderId: string, inspectionId: string) {
   const rows = await tx.stockMovement.findMany({
@@ -762,7 +633,7 @@ async function restoreConsumption(tx: Prisma.TransactionClient, productionOrderI
   }
 }
 
-/** 承認前は登録だけを、承認後は在庫と製造指示への反映も取り消す */
+/** 承認前は登録だけを、承認後は在庫と指示書への反映も取り消す */
 export async function cancelInspection(context: ServiceContext, target: Target, reason: string) {
   await db.$transaction(async (tx) => {
     const row = await findForUpdate(tx, target);
@@ -778,22 +649,9 @@ export async function cancelInspection(context: ServiceContext, target: Target, 
         });
       }
       if (row.type === "FINAL") {
-        const order = await tx.productionOrder.findUniqueOrThrow({
-          where: { id: row.productionOrderId! },
-          include: { item: true, salesOrderLine: { include: { salesOrder: true } } },
-        });
-        await transitionProduction(tx, context, order, {
-          from: ["COMPLETED"],
-          to: "INSPECTION",
-          invalid: "完成した製造指示ではありません。",
-          verb: "最終検査待ちに戻しました",
-          data: { completedQuantity: 0, completedAt: null },
-        });
-        await cancelProductionCost(tx, context, order.id);
-        await restoreConsumption(tx, order.id, row.id);
-        if (order.salesOrderLine && order.completedQuantity.gt(0)) {
-          await auditOrderProgress(tx, context, order.salesOrderLine, order.completedQuantity, "0");
-        }
+        const productionOrderId = row.productionOrderId!;
+        await revertCompletion(tx, context, productionOrderId, "最終検査待ちに戻しました");
+        await restoreConsumption(tx, productionOrderId, row.id);
       }
       await reverseMovements(
         tx,

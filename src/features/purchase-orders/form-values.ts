@@ -1,6 +1,6 @@
 import "server-only";
 import { toLineValues } from "@/features/lookup/line-values";
-import { toPurchaseItemOption } from "@/features/lookup/options";
+import { toProductionOrderOption, toPurchaseItemOption } from "@/features/lookup/options";
 import type { PurchaseOrderDetail } from "@/features/purchase-orders/queries";
 import type { PurchaseOrderFormValues } from "@/features/purchase-orders/schema";
 import { toIsoDate } from "@/lib/format";
@@ -11,7 +11,10 @@ export function purchaseOrderFormProps(order: PurchaseOrderDetail) {
     type: order.type,
     supplierId: order.supplierId,
     orderDate: toIsoDate(order.orderDate),
+    productionOrderId: order.productionOrderId ?? "",
     deliveryPlace: order.deliveryPlace,
+    suppliedItems: order.suppliedItems,
+    workInstructions: order.workInstructions,
     notes: order.notes,
     internalNotes: order.internalNotes,
     lines: order.lines.map((line) => ({
@@ -22,6 +25,7 @@ export function purchaseOrderFormProps(order: PurchaseOrderDetail) {
   };
   return {
     defaultValues,
+    productionOrder: order.productionOrder && toProductionOrderOption(order.productionOrder),
     supplier: { id: supplier.id, code: supplier.code, name: supplier.name },
     items: order.lines.flatMap(({ item }) =>
       item?.material ? [toPurchaseItemOption({ ...item.material, item })] : [],

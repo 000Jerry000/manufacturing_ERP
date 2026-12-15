@@ -44,7 +44,7 @@ export default async function GoodsReceiptDetailPage({ params }: PageProps<"/goo
             <StatusBadge tone="success">入荷済</StatusBadge>
           )
         }
-        trail={[{ label: "入荷", href: "/goods-receipts" }]}
+        trail={[{ label: "入荷・検収", href: "/goods-receipts" }]}
         actions={
           !receipt.cancelledAt &&
           permissions.has("goodsReceipts.edit") && (
@@ -144,7 +144,7 @@ export default async function GoodsReceiptDetailPage({ params }: PageProps<"/goo
                       href={`/production-orders/${ordered.operation.productionOrder.id}`}
                       allowed={permissions.has("productionOrders.view")}
                     >
-                      製造指示 {ordered.operation.productionOrder.number}
+                      指示書 {ordered.operation.productionOrder.number}
                     </RelatedLink>
                   </span>
                 )}

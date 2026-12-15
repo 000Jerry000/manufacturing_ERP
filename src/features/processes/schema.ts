@@ -3,6 +3,7 @@ import {
   decimal,
   integer,
   masterCode,
+  optionalDecimal,
   optionalId,
   optionalText,
   requiredText,
@@ -18,6 +19,9 @@ const fields = z.object({
   name: requiredText("工程名", 50),
   type: z.enum(["INTERNAL", "OUTSOURCED"], "区分を選択してください"),
   supplierId: optionalId,
+  quoteRate: optionalDecimal({ label: "見積の時間単価", integerDigits: 8, scale: 2 })
+    .transform((value) => value ?? "0")
+    .default("0"),
   dailyCapacityMinutes: integer("1日の能力", 100_000).pipe(
     z.number().min(1, "1以上で入力してください"),
   ),

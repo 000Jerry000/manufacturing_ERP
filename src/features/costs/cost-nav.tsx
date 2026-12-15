@@ -5,7 +5,7 @@ export const CostNav = ({ current }: { current: string }) => (
     label="製造原価の画面"
     current={current}
     items={[
-      { href: "/costs", label: "製造指示ごと" },
+      { href: "/costs", label: "指示書ごと" },
       { href: "/costs/products", label: "製品ごと" },
       { href: "/costs/history", label: "確定の記録" },
       { href: "/costs/rates", label: "単価と配賦" },

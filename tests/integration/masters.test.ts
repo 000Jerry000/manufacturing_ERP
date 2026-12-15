@@ -312,6 +312,7 @@ describe("製品と材料", () => {
       name: process.name,
       type: "OUTSOURCED" as const,
       supplierId: null,
+      quoteRate: "0",
       dailyCapacityMinutes: process.dailyCapacityMinutes,
       sortOrder: process.sortOrder,
       notes: process.notes,

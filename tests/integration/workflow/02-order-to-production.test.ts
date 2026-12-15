@@ -12,7 +12,7 @@ import { race, refused, send, submit } from "../../support/send";
 import { auditOf, targetOf } from "../../support/versions";
 import { type Workshop, calendar, newProduct, newWorker, newWorkshop, orderFor, stock } from "../../support/workshop";
 
-/** シナリオ 2: 受注から、生産計画、部材の手配、製造指示まで */
+/** シナリオ 2: 受注から、生産計画、部材の手配、指示書まで */
 
 const orders = await import("@/features/sales-orders/actions");
 const production = await import("@/features/production/actions");
@@ -146,7 +146,7 @@ it("足りない分の購買を、2 人が同時に依頼しても、1 回だけ
   expect(await listRequestsOf(id)).toHaveLength(1);
   await send(planner, production.cancelProductionOrderAction, { ...target, reason: "試験の後始末" });
   await refused(planner, requests.requestShortagesAction, await targetOf("productionOrder", id), "完成か取消のあとは");
-  // 製造指示を取り消すと、そのために出した、まだ発注していない購買依頼も取り消す
+  // 指示書を取り消すと、そのために出した、まだ発注していない購買依頼も取り消す
   const [request] = await listRequestsOf(id);
   expect(request).toMatchObject({ status: "CANCELLED" });
   expect(request!.closeReason).toContain("試験の後始末");

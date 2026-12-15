@@ -41,6 +41,13 @@ export function toLineItemOption(
   };
 }
 
+/** 指示書の選択肢。番号をコード、製品を名称として扱う */
+export const toProductionOrderOption = (row: {
+  id: string;
+  number: string;
+  item: { code: string; name: string };
+}): LookupOption => ({ id: row.id, code: row.number, name: `${row.item.code} ${row.item.name}` });
+
 export const materialSpecification = (material: { grade: string; dimensions: string }) =>
   [material.grade, material.dimensions].filter(Boolean).join(" ").slice(0, 100);
 

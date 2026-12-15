@@ -57,7 +57,7 @@ const standardTarget = async (id: string) => {
   return { id, version };
 };
 
-/** 最初の工程が終わった製造指示 */
+/** 最初の工程が終わった指示書 */
 async function startedOrder(quantity: string) {
   const id = await releasedPlan(product.id, quantity);
   const operations = (await orderOf(id)).operations;

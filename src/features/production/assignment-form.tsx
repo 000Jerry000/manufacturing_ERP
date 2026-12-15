@@ -62,7 +62,7 @@ export function AssignmentForm({ order, departments, manager, operations, defaul
       cancelHref={back}
       className="max-w-6xl"
     >
-      <FormSection title="製造指示全体" columns={3}>
+      <FormSection title="指示書全体" columns={3}>
         <SelectField
           control={control}
           name="departmentId"
@@ -82,7 +82,7 @@ export function AssignmentForm({ order, departments, manager, operations, defaul
       <section className="border-b">
         <h2 className="px-6 pt-6 font-bold">工程ごとの作業者</h2>
         <p className="mt-1 mb-4 px-6 text-sm text-muted-foreground">
-          発行した製造指示では、新しく担当になった人に知らせます。ほかの人も、作業を記録できます。
+          発行した指示書では、新しく担当になった人に知らせます。ほかの人も、作業を記録できます。
         </p>
         <FormTable>
           <FormHead>

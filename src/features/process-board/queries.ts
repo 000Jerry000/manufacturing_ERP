@@ -48,7 +48,7 @@ const boardInclude = {
   },
 } satisfies Prisma.ProductionOrderInclude;
 
-/** 製造指示を発行した製品の、まだ終わっていない工程 */
+/** 指示書を発行した製品の、まだ終わっていない工程 */
 async function loadBoard() {
   const today = businessToday();
   const orders = await db.productionOrder.findMany({

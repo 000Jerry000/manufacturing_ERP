@@ -7,11 +7,13 @@ import { approveSalesOrdersAction } from "@/features/sales-orders/actions";
 import { backlogAmountOf, producedPercent, shipmentProgress } from "@/features/sales-orders/progress";
 import { listSalesOrders } from "@/features/sales-orders/queries";
 import { SalesOrderStatusBadge } from "@/features/sales-orders/sales-order-status";
-import { SALES_ORDER_STATUS, salesOrderListSchema } from "@/features/sales-orders/schema";
+import { SALES_ORDER_STATUS, WAITING_ORDER_LABELS, salesOrderListSchema } from "@/features/sales-orders/schema";
+import { loadFlowSetting } from "@/features/settings/service";
 import { statusFilterOptions } from "@/lib/fields";
 import { businessToday, formatDate, formatYen } from "@/lib/format";
 import { isOverdue, nextDueDateOf, progressPercent } from "@/lib/line-progress";
 import { requirePermission } from "@/server/auth/session";
+import { db } from "@/server/db";
 
 export const metadata: Metadata = { title: "受注" };
 
@@ -20,7 +22,7 @@ export default async function SalesOrdersPage({ searchParams }: PageProps<"/sale
   const { permissions } = user;
   const showPrice = canViewSalesPrice(permissions);
   const params = salesOrderListSchema.parse(await searchParams);
-  const { total, rows } = await listSalesOrders(params);
+  const [{ total, rows }, { linksInventory }] = await Promise.all([listSalesOrders(params), loadFlowSetting(db)]);
   const today = businessToday();
 
   return (
@@ -47,7 +49,10 @@ export default async function SalesOrdersPage({ searchParams }: PageProps<"/sale
           type: "select",
           name: "status",
           label: "状態",
-          options: statusFilterOptions(SALES_ORDER_STATUS, { LATE: { label: "納期遅れ" } }),
+          options: statusFilterOptions(SALES_ORDER_STATUS, {
+            LATE: { label: "納期遅れ" },
+            ...(!linksInventory && { ...WAITING_ORDER_LABELS, COMPLETED: { label: "出荷完了・売上計上済" } }),
+          }),
         },
         { type: "date", name: "dueFrom", label: "納期(から)" },
         { type: "date", name: "dueTo", label: "納期(まで)" },
@@ -58,7 +63,7 @@ export default async function SalesOrdersPage({ searchParams }: PageProps<"/sale
           sortKey: "number",
           value: (row) => <PrimaryLink href={`/sales-orders/${row.id}`}>{row.number}</PrimaryLink>,
         },
-        { label: "状態", value: (row) => <SalesOrderStatusBadge status={row.status} /> },
+        { label: "状態", value: (row) => <SalesOrderStatusBadge order={row} /> },
         { label: "受注日", sortKey: "orderDate", value: (row) => formatDate(row.orderDate) },
         { label: "得意先", value: (row) => row.customer.name, className: "max-w-40 truncate" },
         { label: "件名", value: (row) => row.subject, className: "max-w-40 truncate" },

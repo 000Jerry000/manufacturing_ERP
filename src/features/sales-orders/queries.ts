@@ -1,4 +1,6 @@
 import "server-only";
+import { unplannedQuantity } from "@/features/production/queries";
+import { saleableOf } from "@/features/sales-orders/progress";
 import type { SalesOrderListParams } from "@/features/sales-orders/schema";
 import type { Prisma } from "@/generated/prisma/client";
 import { businessToday, fromIsoDate } from "@/lib/format";
@@ -34,6 +36,7 @@ export const salesOrderInclude = {
     orderBy: { lineNumber: "asc" },
     include: {
       item: { include: { product: true } },
+      quotationLine: { select: { processes: { select: { isOutsourced: true } } } },
       productionOrders: {
         where: { status: { not: "CANCELLED" } },
         orderBy: { number: "asc" },
@@ -43,7 +46,7 @@ export const salesOrderInclude = {
           status: true,
           quantity: true,
           completedQuantity: true,
-          operations: { select: { status: true } },
+          operations: { select: { status: true, isOutsourced: true, defectQuantity: true } },
         },
       },
     },
@@ -65,7 +68,47 @@ export const lateSalesOrders = (today = businessToday()): Prisma.SalesOrderWhere
   },
 });
 
-function whereOf({ q, status, dueFrom, dueTo }: SalesOrderListParams): Prisma.SalesOrderWhereInput {
+/** 指示書を待っている受注と、完成して売上にできる受注。売上を出荷から計上する受注は、売上待ちに含めない */
+export async function waitingSalesOrders(): Promise<{ uninstructed: string[]; saleable: string[] }> {
+  const orders = await db.salesOrder.findMany({
+    where: { status: "CONFIRMED" },
+    select: {
+      id: true,
+      linksInventory: true,
+      lines: {
+        select: {
+          quantity: true,
+          shippedQuantity: true,
+          fromStock: true,
+          productionOrders: {
+            where: { status: { not: "CANCELLED" } },
+            select: {
+              status: true,
+              quantity: true,
+              completedQuantity: true,
+              operations: { select: { defectQuantity: true } },
+            },
+          },
+        },
+      },
+    },
+  });
+  const idsOf = (matches: (order: (typeof orders)[number]) => boolean) => orders.filter(matches).map((order) => order.id);
+  return {
+    uninstructed: idsOf((order) => order.lines.some((line) => unplannedQuantity(line).gt(0))),
+    saleable: idsOf((order) => !order.linksInventory && order.lines.some((line) => saleableOf(line).gt(0))),
+  };
+}
+
+async function statusWhere(status: SalesOrderListParams["status"]): Promise<Prisma.SalesOrderWhereInput> {
+  if (status === "ALL") return {};
+  if (status === "LATE") return lateSalesOrders();
+  if (status === "UNINSTRUCTED") return { id: { in: (await waitingSalesOrders()).uninstructed } };
+  if (status === "SALEABLE") return { id: { in: (await waitingSalesOrders()).saleable } };
+  return { status };
+}
+
+async function whereOf({ q, status, dueFrom, dueTo }: SalesOrderListParams): Promise<Prisma.SalesOrderWhereInput> {
   const dueDate = dateRange(dueFrom, dueTo);
   const halfWidth = q.normalize("NFKC");
   return {
@@ -78,7 +121,7 @@ function whereOf({ q, status, dueFrom, dueTo }: SalesOrderListParams): Prisma.Sa
         { customer: { code: { equals: halfWidth, mode: "insensitive" } } },
       ],
     }),
-    AND: status === "LATE" ? lateSalesOrders() : status === "ALL" ? {} : { status },
+    AND: await statusWhere(status),
     ...(dueDate && { lines: { some: { dueDate } } }),
   };
 }
@@ -89,7 +132,7 @@ const orderOf = ({ sort, dir }: SalesOrderListParams): Prisma.SalesOrderOrderByW
 ];
 
 export async function listSalesOrders(params: SalesOrderListParams) {
-  const where = whereOf(params);
+  const where = await whereOf(params);
   const [total, rows] = await Promise.all([
     db.salesOrder.count({ where }),
     db.salesOrder.findMany({ where, include: listInclude, orderBy: orderOf(params), ...pageOf(params) }),
@@ -98,7 +141,7 @@ export async function listSalesOrders(params: SalesOrderListParams) {
 }
 
 export async function listSalesOrdersForExport(params: SalesOrderListParams) {
-  return db.salesOrder.findMany({ where: whereOf(params), include: listInclude, orderBy: orderOf(params) });
+  return db.salesOrder.findMany({ where: await whereOf(params), include: listInclude, orderBy: orderOf(params) });
 }
 
 export async function getSalesOrder(id: string) {

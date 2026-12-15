@@ -30,7 +30,7 @@ const daysOf = (range: MonthRange) => ({ from: monthRange(range.from).from, to: 
 
 // ---- 生産 --------------------------------------------------
 
-/** 期間内に完成した製造指示を、製品ごとに集計する */
+/** 期間内に完成した指示書を、製品ごとに集計する */
 export async function productionByProduct(range: MonthRange) {
   const { startAt, endAt } = boundsOf(range);
   const rows = await db.$queryRaw<

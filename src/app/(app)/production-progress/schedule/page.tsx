@@ -34,7 +34,7 @@ export default async function ProgressSchedulePage({ searchParams }: PageProps<"
     <>
       <PageHeader
         title="予定と実績の日程"
-        description="製造指示の工程ごとに、予定した日程と、実際に作業した日程を比べます。"
+        description="指示書の工程ごとに、予定した日程と、実際に作業した日程を比べます。"
         trail={[{ label: "生産進捗", href: "/production-progress" }]}
         actions={
           <>

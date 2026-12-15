@@ -33,7 +33,7 @@ export async function saveDepartments(context: ServiceContext, { departments }: 
         used.employees > 0
           ? `「${name}」には社員が${used.employees}名登録されているため`
           : used.productionOrders > 0
-            ? `「${name}」が担当した製造指示があるため`
+            ? `「${name}」が担当した指示書があるため`
             : used.purchaseRequests > 0
               ? `「${name}」が出した購買依頼があるため`
               : used.workLogs > 0

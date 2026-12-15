@@ -7,7 +7,7 @@ const operationRow = (page: Page, name: string) =>
 
 test("部材の出庫から作業、最終検査を経て、完成の登録と原価まで", async ({ page }) => {
   test.slow();
-  // 製造指示を発行した日の、0:00〜0:10 の作業をあとから入力する
+  // 指示書を発行した日の、0:00〜0:10 の作業をあとから入力する
   const now = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo", timeStyle: "short" }).format(new Date());
   test.skip(now < "00:10", "先の時刻の作業は入力できないため、0:10 を過ぎてから実行してください");
   await loginAs(page, "production", DEMO_PASSWORD);
@@ -36,7 +36,7 @@ test("部材の出庫から作業、最終検査を経て、完成の登録と�
   await expect(page.getByRole("heading", { level: 1, name: /^MO/ })).toBeVisible();
   const number = await page.getByRole("heading", { level: 1 }).innerText();
   const orderUrl = page.url();
-  await page.getByRole("button", { name: "製造指示を発行" }).click();
+  await page.getByRole("button", { name: "指示書を発行" }).click();
   await page.getByRole("button", { name: "発行する" }).click();
   await expect(page.getByText("指示済", { exact: true })).toBeVisible();
 

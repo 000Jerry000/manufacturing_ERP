@@ -65,7 +65,7 @@ export default async function WorkLogDetailPage({ params }: PageProps<"/work-log
           title="作業の内容"
           items={[
             [
-              "製造指示",
+              "指示書",
               <RelatedLink
                 key="order"
                 href={`/production-orders/${productionOrder.id}`}

@@ -21,7 +21,7 @@ type CompletionFormProps = {
   materials: MovableMaterial[];
 };
 
-/** 完成までに使った部材を確かめて、製造指示を完成にする */
+/** 完成までに使った部材を確かめて、指示書を完成にする */
 export function CompletionForm({ orderId, defaultValues, materials }: CompletionFormProps) {
   const router = useRouter();
   const send = useSend();
@@ -32,7 +32,7 @@ export function CompletionForm({ orderId, defaultValues, materials }: Completion
   const onSubmit = form.handleSubmit(async (values) => {
     const result = await send(completeProductionAction, values);
     if (!result.ok) return applyActionErrors(form, result);
-    toast.success("製造指示を完成にしました");
+    toast.success("指示書を完成にしました");
     router.push(back);
   });
 
@@ -59,7 +59,7 @@ export function CompletionForm({ orderId, defaultValues, materials }: Completion
           </FormHead>
           <FormBody>
             {materials.length === 0 && (
-              <EmptyRow colSpan={5}>使う部材はありません。</EmptyRow>
+              <EmptyRow colSpan={5}>在庫から引く部材はありません。</EmptyRow>
             )}
             {materials.map((material, index) => (
               <FormRow key={material.id}>

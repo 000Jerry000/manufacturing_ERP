@@ -1,6 +1,6 @@
 import { backlogAmountOf, producedPercent, shipmentProgress } from "@/features/sales-orders/progress";
 import type { SalesOrderDetail, SalesOrderRow } from "@/features/sales-orders/queries";
-import { SALES_ORDER_STATUS } from "@/features/sales-orders/schema";
+import { salesOrderStatusOf } from "@/features/sales-orders/schema";
 import type { Column } from "@/lib/audit";
 import { formatDate } from "@/lib/format";
 import { progressPercent } from "@/lib/line-progress";
@@ -27,7 +27,7 @@ export const salesOrderListColumns = (showPrice: boolean): readonly Column<Sales
   ["完成(%)", (row) => producedPercent(row.lines)?.toString() ?? "", "number"],
   ["出荷(%)", (row) => String(progressPercent(shipmentProgress(row.lines))), "number"],
   ["営業担当", (row) => row.salesRep?.name ?? ""],
-  ["状態", (row) => SALES_ORDER_STATUS[row.status].label],
+  ["状態", (row) => salesOrderStatusOf(row).label],
 ];
 
 /** 監査ログに残す項目 */

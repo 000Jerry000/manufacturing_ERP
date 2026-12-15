@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { StatusTone } from "@/components/common/status-badge";
-import { automaticId, optionalDecimal, optionalText, requiredDate, requiredId, versionNumber } from "@/lib/fields";
+import { automaticId, optionalDecimal, optionalText, requiredDate, requiredId, versionNumber, versionedId } from "@/lib/fields";
 import { listParams } from "@/lib/list-params";
 
 const line = z.object({
@@ -29,6 +29,9 @@ export const shipmentSchema = z
     path: ["lines"],
     message: "出荷する明細の数を入力してください",
   });
+
+/** 在庫と連動しない受注の、売上の計上 */
+export const orderSaleSchema = versionedId.extend({ salesDate: requiredDate("計上日") });
 
 export type ShipmentFormValues = z.input<typeof shipmentSchema>;
 export type ShipmentInput = z.output<typeof shipmentSchema>;

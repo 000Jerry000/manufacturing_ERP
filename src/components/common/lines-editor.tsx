@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { useController, useFieldArray, useFormContext, useWatch } from "react-hook-form";
 import { LookupSelect } from "@/components/common/lookup-select";
 import { Button } from "@/components/ui/button";
@@ -43,6 +43,9 @@ const EDITOR = {
   amount: "pt-3.5 text-right tabular-nums @max-[58rem]:leading-7 @max-[36rem]:col-span-2",
 } as const;
 
+/** いつも表示する列(行番号、品目、仕様、数量、単位、操作)の数 */
+const COLUMNS = 6;
+
 type LinesFormValues = { lines: LineValues[] };
 
 type LinesEditorProps = {
@@ -61,10 +64,19 @@ type LinesEditorProps = {
   /** false では、単価と金額を表示しない */
   showPrice?: boolean;
   /** 指定すると、行ごとに希望の仕入先を選べる */
-  suppliers?: { options: LookupOption[]; load: (query: string) => Promise<ActionResult<LookupOption[]>> };
+  suppliers?: {
+    options: LookupOption[];
+    load: (query: string) => Promise<ActionResult<LookupOption[]>>;
+  };
   itemLabel?: string;
   /** 元の伝票から作った明細など、品目と行数を変えられない場合 */
   fixedItems?: boolean;
+  /** 見積書の新規品のように、あとから品目を作る行。品目を選ばなくてもよい */
+  isNewItem?: (line: LineValues) => boolean;
+  /** 追加する行の初期値 */
+  emptyLine?: LineValues;
+  /** 行の下に、幅いっぱいで表示する内容(工程ごとの見積計算など) */
+  detail?: (index: number) => ReactNode;
 };
 
 /**
@@ -83,6 +95,9 @@ export function LinesEditor({
   suppliers,
   itemLabel = "品目",
   fixedItems = false,
+  isNewItem,
+  emptyLine = EMPTY_LINE,
+  detail,
 }: LinesEditorProps) {
   const { control, formState, getValues } = useFormContext<LinesFormValues>();
   const { fields, append, remove, move } = useFieldArray({ control, name: "lines" });
@@ -116,43 +131,59 @@ export function LinesEditor({
         </TableHeader>
         <TableBody role="rowgroup" className={EDITOR.body}>
           {fields.map((field, index) => (
-            <LineRow
-              key={field.id}
-              index={index}
-              initialItem={items.find((item) => item.id === field.itemId) ?? null}
-              load={load}
-              allowFreeText={allowFreeText}
-              dueDateLabel={withDueDate ? dueDateLabel : null}
-              withDiscount={withDiscount}
-              withTax={!!taxRounding}
-              showPrice={showPrice}
-              suppliers={suppliers}
-              itemLabel={itemLabel}
-              fixedItems={fixedItems}
-              controls={
-                !fixedItems && (
-                  <div className="flex justify-end">
-                    <IconButton
-                      label={`${index + 1}行目を上へ移動`}
-                      disabled={index === 0}
-                      onClick={() => move(index, index - 1)}
-                    >
-                      <ArrowUp />
-                    </IconButton>
-                    <IconButton
-                      label={`${index + 1}行目を下へ移動`}
-                      disabled={index === fields.length - 1}
-                      onClick={() => move(index, index + 1)}
-                    >
-                      <ArrowDown />
-                    </IconButton>
-                    <IconButton label={`${index + 1}行目を削除`} onClick={() => remove(index)}>
-                      <Trash2 />
-                    </IconButton>
-                  </div>
-                )
-              }
-            />
+            <Fragment key={field.id}>
+              <LineRow
+                index={index}
+                initialItem={items.find((item) => item.id === field.itemId) ?? null}
+                load={load}
+                allowFreeText={allowFreeText}
+                dueDateLabel={withDueDate ? dueDateLabel : null}
+                withDiscount={withDiscount}
+                withTax={!!taxRounding}
+                showPrice={showPrice}
+                suppliers={suppliers}
+                itemLabel={itemLabel}
+                fixedItems={fixedItems}
+                isNewItem={isNewItem}
+                controls={
+                  !fixedItems && (
+                    <div className="flex justify-end">
+                      <IconButton
+                        label={`${index + 1}行目を上へ移動`}
+                        disabled={index === 0}
+                        onClick={() => move(index, index - 1)}
+                      >
+                        <ArrowUp />
+                      </IconButton>
+                      <IconButton
+                        label={`${index + 1}行目を下へ移動`}
+                        disabled={index === fields.length - 1}
+                        onClick={() => move(index, index + 1)}
+                      >
+                        <ArrowDown />
+                      </IconButton>
+                      <IconButton label={`${index + 1}行目を削除`} onClick={() => remove(index)}>
+                        <Trash2 />
+                      </IconButton>
+                    </div>
+                  )
+                }
+              />
+              {detail && (
+                <TableRow role="row" className="hover:bg-transparent @max-[58rem]:block">
+                  <TableCell
+                    role="cell"
+                    colSpan={
+                      COLUMNS +
+                      [showPrice, showPrice, withDiscount, taxRounding, withDueDate, suppliers].filter(Boolean).length
+                    }
+                    className="p-0 whitespace-normal @max-[58rem]:block"
+                  >
+                    {detail(index)}
+                  </TableCell>
+                </TableRow>
+              )}
+            </Fragment>
           ))}
         </TableBody>
       </Table>
@@ -165,7 +196,14 @@ export function LinesEditor({
               onClick={() => {
                 // 納期は、直前の行と同じ日を初期値にする
                 const dueDate = getValues("lines").at(-1)?.dueDate || (defaultDueDate ?? "");
-                append({ ...EMPTY_LINE, dueDate, ...(suppliers && { supplierId: "" }) }, { shouldFocus: false });
+                append(
+                  {
+                    ...emptyLine,
+                    dueDate,
+                    ...(suppliers && { supplierId: "" }),
+                  },
+                  { shouldFocus: false },
+                );
               }}
             >
               <Plus />
@@ -270,6 +308,7 @@ type LineRowProps = {
   suppliers: LinesEditorProps["suppliers"];
   itemLabel: string;
   fixedItems: boolean;
+  isNewItem: LinesEditorProps["isNewItem"];
   controls: ReactNode;
 };
 
@@ -285,6 +324,7 @@ function LineRow({
   suppliers,
   itemLabel,
   fixedItems,
+  isNewItem,
   controls,
 }: LineRowProps) {
   const row = index + 1;
@@ -336,13 +376,15 @@ function LineRow({
             value={selected}
             load={load}
             clearable={allowFreeText}
-            placeholder={allowFreeText ? "マスタから選択(任意)" : undefined}
+            placeholder={allowFreeText || isNewItem?.(line) ? "マスタから選択(任意)" : undefined}
             onChange={onSelect}
           />
         )}
         <CellError message={itemState.error?.message} />
         {!fixedItems && !allowFreeText && !selected && line.name && (
-          <p className="mt-1 text-xs whitespace-normal text-muted-foreground">見積時の品名: {line.name}</p>
+          <p className="mt-1 text-xs whitespace-normal text-muted-foreground">
+            {isNewItem?.(line) ? `新規品「${line.name}」を製品に登録します` : `見積時の品名: ${line.name}`}
+          </p>
         )}
         {!fixedItems && allowFreeText && !selected && (
           <div className="mt-1.5">
@@ -403,7 +445,11 @@ function LineRow({
   );
 }
 
-type CellProps = { index: number; name: keyof LineValues; label: string };
+type CellProps = {
+  index: number;
+  name: Exclude<keyof LineValues, "processes">;
+  label: string;
+};
 
 function CellInput({
   index,

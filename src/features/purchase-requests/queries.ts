@@ -46,7 +46,7 @@ export const purchaseRequestInclude = {
   },
 } satisfies Prisma.PurchaseRequestInclude;
 
-/** 製造指示の不足から作った購買依頼 */
+/** 指示書の不足から作った購買依頼 */
 export const listRequestsOf = (productionOrderId: string) =>
   db.purchaseRequest.findMany({ where: { productionOrderId }, include: listInclude, orderBy: { number: "asc" } });
 

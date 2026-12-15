@@ -40,7 +40,7 @@ export default async function NewGoodsReceiptPage({ searchParams }: PageProps<"/
       <PageHeader
         title="入荷の登録"
         description={`発注 ${order.number}(${order.supplier.name})`}
-        trail={[{ label: "入荷", href: "/goods-receipts" }]}
+        trail={[{ label: "入荷・検収", href: "/goods-receipts" }]}
       />
       <GoodsReceiptForm
         lines={lines}

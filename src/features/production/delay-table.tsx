@@ -16,7 +16,7 @@ type DelayTableProps = {
 
 const toSlash = (isoDate: string) => isoDate.replaceAll("-", "/");
 
-/** 遅れている生産と、その原因。製造指示の画面から対応する */
+/** 遅れている生産と、その原因。指示書の画面から対応する */
 export function DelayTable({ title, rows, canViewSalesOrders, aside, className }: DelayTableProps) {
   return (
     <TableCard

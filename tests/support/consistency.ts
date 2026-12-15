@@ -50,7 +50,7 @@ export const MISMATCHES: Record<string, Prisma.Sql> = {
     SELECT l.request_line_id FROM purchase_order_lines l
     JOIN purchase_orders o ON o.id = l.purchase_order_id AND o.status <> 'CANCELLED'
     WHERE l.request_line_id IS NOT NULL GROUP BY 1 HAVING COUNT(*) > 1`,
-  "製造指示の出庫済数は、出庫から戻しを引いた数と同じ": Prisma.sql`
+  "指示書の出庫済数は、出庫から戻しを引いた数と同じ": Prisma.sql`
     SELECT m.id FROM production_order_materials m
     LEFT JOIN stock_movements s
       ON s.production_order_id = m.production_order_id AND s.item_id = m.item_id AND s.type IN ('ISSUE', 'RETURN')
@@ -89,7 +89,7 @@ export const MISMATCHES: Record<string, Prisma.Sql> = {
   "請求の明細の合計は、請求の金額と同じ": Prisma.sql`
     SELECT i.id FROM invoices i LEFT JOIN invoice_lines l ON l.invoice_id = i.id
     GROUP BY i.id HAVING i.subtotal <> COALESCE(SUM(l.amount), 0)`,
-  "確定した原価は、完成か中止した製造指示に 1 件ずつある": Prisma.sql`
+  "確定した原価は、完成か中止した指示書に 1 件ずつある": Prisma.sql`
     SELECT o.id FROM production_orders o
     LEFT JOIN production_costs c ON c.production_order_id = o.id AND c.cancelled_at IS NULL
     GROUP BY o.id HAVING COUNT(c.id) <> CASE
@@ -125,8 +125,10 @@ export const MISMATCHES: Record<string, Prisma.Sql> = {
     WHERE r.quantity <> -o.quantity OR (r.item_id, r.warehouse_id) <> (o.item_id, o.warehouse_id)
     UNION ALL
     SELECT MIN(id::text)::uuid FROM stock_movements WHERE reverses_id IS NOT NULL GROUP BY reverses_id HAVING COUNT(*) > 1`,
+  // 在庫と連動しない受注、指示書、そのための発注では、入出庫を記録しない
   "出荷の明細ごとの出庫は、出荷した数と同じ": Prisma.sql`
     SELECT l.id FROM shipment_lines l JOIN shipments s ON s.id = l.shipment_id
+    JOIN sales_orders o ON o.id = s.sales_order_id AND o.links_inventory
     LEFT JOIN stock_movements m ON m.shipment_line_id = l.id
     GROUP BY l.id, s.cancelled_at
     HAVING COALESCE(-SUM(m.quantity), 0) <> CASE WHEN s.cancelled_at IS NULL THEN l.quantity ELSE 0 END`,
@@ -134,16 +136,21 @@ export const MISMATCHES: Record<string, Prisma.Sql> = {
     SELECT l.id FROM goods_receipt_lines l
     JOIN goods_receipts g ON g.id = l.goods_receipt_id
     JOIN purchase_order_lines p ON p.id = l.purchase_order_line_id AND p.item_id IS NOT NULL
+    JOIN purchase_orders h ON h.id = p.purchase_order_id
+    LEFT JOIN production_orders o ON o.id = h.production_order_id
     LEFT JOIN stock_movements m ON m.goods_receipt_line_id = l.id AND m.type = 'RECEIPT'
+    WHERE COALESCE(o.links_inventory, true)
     GROUP BY l.id, g.cancelled_at
     HAVING COALESCE(SUM(m.quantity), 0) <> CASE WHEN g.cancelled_at IS NULL THEN l.accepted_quantity ELSE 0 END`,
-  "製造指示の完成数は、完成した製品の入庫と同じ": Prisma.sql`
+  "指示書の完成数は、完成した製品の入庫と同じ": Prisma.sql`
     SELECT o.id FROM production_orders o
     LEFT JOIN stock_movements m ON m.production_order_id = o.id AND m.type = 'PRODUCTION'
+    WHERE o.links_inventory
     GROUP BY o.id HAVING o.completed_quantity <> COALESCE(SUM(m.quantity), 0)`,
-  "製造指示の完成数は、合格した最終検査の良品数と同じ": Prisma.sql`
+  "指示書の完成数は、合格した最終検査の良品数と同じ": Prisma.sql`
     SELECT o.id FROM production_orders o
     LEFT JOIN inspections i ON i.production_order_id = o.id AND i.type = 'FINAL' AND i.status = 'APPROVED'
+    WHERE o.links_inventory
     GROUP BY o.id HAVING o.completed_quantity <> COALESCE(SUM(i.quantity - i.defect_quantity), 0)`,
   "受注は、すべて出荷したときだけ、打ち切らずに出荷完了になる": Prisma.sql`
     SELECT o.id FROM sales_orders o JOIN sales_order_lines l ON l.sales_order_id = o.id

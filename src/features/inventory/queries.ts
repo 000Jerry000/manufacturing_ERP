@@ -1,5 +1,5 @@
 import "server-only";
-import { type ItemPosition, getPositions } from "@/features/inventory/positions";
+import { type ItemPosition, STOCKED_PURCHASE, getPositions } from "@/features/inventory/positions";
 import type { InventoryListParams, MovementListParams } from "@/features/inventory/schema";
 import { matchesStockStatus } from "@/features/inventory/stock-queries";
 import { canViewStockCost } from "@/features/items/access";
@@ -121,11 +121,17 @@ export async function getInventoryItem(itemId: string) {
   });
 }
 
+/** 在庫を動かす、完成前の指示書 */
+const OPEN_PRODUCTION = {
+  linksInventory: true,
+  status: { in: ["PLANNED", "RELEASED", "IN_PROGRESS", "INSPECTION"] },
+} satisfies Prisma.ProductionOrderWhereInput;
+
 /** これから入出庫する予定。日付の順 */
 export async function listUpcoming(itemId: string) {
   const [purchases, requests, materials, sales, production] = await Promise.all([
     db.purchaseOrderLine.findMany({
-      where: { itemId, purchaseOrder: { status: { in: ["DRAFT", "PENDING", "ORDERED"] } } },
+      where: { itemId, purchaseOrder: { status: { in: ["DRAFT", "PENDING", "ORDERED"] }, ...STOCKED_PURCHASE } },
       include: { purchaseOrder: { select: { id: true, number: true, supplier: { select: { name: true } } } } },
     }),
     db.purchaseRequestLine.findMany({
@@ -133,15 +139,15 @@ export async function listUpcoming(itemId: string) {
       include: { purchaseRequest: { select: { id: true, number: true, purpose: true } } },
     }),
     db.productionOrderMaterial.findMany({
-      where: { itemId, productionOrder: { status: { in: ["PLANNED", "RELEASED", "IN_PROGRESS", "INSPECTION"] } } },
+      where: { itemId, productionOrder: OPEN_PRODUCTION },
       include: { productionOrder: { select: { id: true, number: true, plannedStart: true, item: true } } },
     }),
     db.salesOrderLine.findMany({
-      where: { itemId, salesOrder: { status: "CONFIRMED" } },
+      where: { itemId, salesOrder: { status: "CONFIRMED" }, OR: [{ fromStock: true }, { salesOrder: { linksInventory: true } }] },
       include: { salesOrder: { select: { id: true, number: true, customer: { select: { name: true } } } } },
     }),
     db.productionOrder.findMany({
-      where: { itemId, status: { in: ["PLANNED", "RELEASED", "IN_PROGRESS", "INSPECTION"] } },
+      where: { itemId, ...OPEN_PRODUCTION },
     }),
   ]);
   return [

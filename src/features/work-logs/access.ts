@@ -8,7 +8,7 @@ type Log = {
   operation: { productionOrder: { status: ProductionOrderStatus } };
 };
 
-/** 製造指示が完成する前に限り、本人か工程を管理する人が、作業実績を取り消せる */
+/** 指示書が完成する前に限り、本人か工程を管理する人が、作業実績を取り消せる */
 export const canChangeWork = (log: Log, permissions: ReadonlySet<Permission>, ownEmployeeId?: string) =>
   permissions.has("workLogs.edit") &&
   !log.cancelledAt &&

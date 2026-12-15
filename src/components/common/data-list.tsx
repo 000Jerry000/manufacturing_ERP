@@ -1,7 +1,7 @@
 import { Plus } from "lucide-react";
 import { cookies } from "next/headers";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import type { BulkActionItem } from "@/components/common/bulk-action-button";
 import type { Trail } from "@/components/common/breadcrumbs";
 import type { TableColumns } from "@/components/common/data-table";
@@ -119,7 +119,7 @@ export async function DataList<Row>(props: DataListProps<Row>) {
           rows={rows.map((row) => ({
             key: rowKey(row),
             name: rowName(row),
-            cells: columns.map((column) => column.value(row)),
+            cells: columns.map((column) => <Fragment key={column.label}>{column.value(row)}</Fragment>),
             className: props.rowClassName?.(row),
           }))}
           empty={<ListEmpty {...props} />}

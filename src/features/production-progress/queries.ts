@@ -16,7 +16,7 @@ type DailyRow = { date: Date; planned: Prisma.Decimal; actual: Prisma.Decimal };
  * 日ごとの出来高と計画。製品の数え方(個・台)は区別せず、合計の数で表す。
  *
  * - 出来高: 最後の工程の良品数。社内の工程は作業日、外注の工程は入荷日で数える
- * - 計画: 完了予定日がその日の、計画と製造指示の製造数
+ * - 計画: 完了予定日がその日の、計画と指示書の製造数
  */
 export async function dailyOutput(from: string, to: string, department = "ALL") {
   const departmentId = department === "ALL" ? null : department;
@@ -129,7 +129,7 @@ export async function processResults(from: string, to: string, department = "ALL
 
 export type ProcessResult = Awaited<ReturnType<typeof processResults>>[number];
 
-/** 製造指示に、予定と実際の進み具合、遅れの見込みを加える */
+/** 指示書に、予定と実際の進み具合、遅れの見込みを加える */
 export function withProgress(order: ProductionOrderRow, today: string, calendar: WorkCalendar) {
   const steps = toSteps(order.operations);
   const actual = actualPercent(steps, order.quantity);
@@ -187,7 +187,7 @@ const boardInclude = {
 /** 最近完成したものとして、カンバンに残す日数 */
 export const RECENT_DAYS = 7;
 
-/** カンバンに並べる製造指示。完成したものは、直近の 7 日だけを加える */
+/** カンバンに並べる指示書。完成したものは、直近の 7 日だけを加える */
 export async function getKanban(today: string, calendar: WorkCalendar, department: string) {
   const open = await listOpenProductionOrders(department);
   const inspections = await db.inspection.findMany({
@@ -215,7 +215,7 @@ export async function getKanban(today: string, calendar: WorkCalendar, departmen
 export type KanbanOrder = Awaited<ReturnType<typeof getKanban>>["open"][number];
 export type CompletedOrder = Awaited<ReturnType<typeof getKanban>>["completed"][number];
 
-/** 予定か実績が期間に重なる製造指示。完成したものも含め、予定と実績を比べられるようにする */
+/** 予定か実績が期間に重なる指示書。完成したものも含め、予定と実績を比べられるようにする */
 export async function listGantt(from: string, to: string, department: string) {
   const rows = await db.productionOrder.findMany({
     where: {

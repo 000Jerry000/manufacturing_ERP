@@ -43,7 +43,7 @@ export function ProgressGantt({ orders, ...timeline }: TimelineProps & { orders:
     <>
       <Timeline {...timeline} label="製造番号・製品">
         {orders.length === 0 && (
-          <p className="px-4 py-10 text-center text-sm text-muted-foreground">この期間の製造指示はありません。</p>
+          <p className="px-4 py-10 text-center text-sm text-muted-foreground">この期間の指示書はありません。</p>
         )}
         {orders.map((order) => {
           const dueDate = toIsoDate(order.dueDate);

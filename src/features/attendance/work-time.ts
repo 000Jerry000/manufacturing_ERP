@@ -1,6 +1,7 @@
 import "server-only";
 import { toMinute } from "@/features/attendance/calc";
 import { ATTENDANCE_TYPE_LABELS, hasTimes } from "@/features/attendance/schema";
+import { loadFlowSetting } from "@/features/settings/service";
 import type { Prisma } from "@/generated/prisma/client";
 import type { AttendanceType } from "@/generated/prisma/enums";
 import { formatDate, formatTime, fromIsoDate } from "@/lib/format";
@@ -10,6 +11,7 @@ import { BusinessError } from "@/server/context";
  * 作業の実績(工数)と勤怠の突き合わせ。
  * - 休暇や欠勤の日の作業と、出勤より前・退勤より後の作業は、どちらの側からも登録できない
  * - 勤怠をまだ記録していない日の作業は、あとで勤怠を入力することもあるため登録を認め、照合の画面で知らせる
+ * 勤怠と連動しない設定では、どちらも確かめない。
  * 時刻は分単位で比べる(打刻は秒を切り捨てて残す)。
  */
 
@@ -27,6 +29,7 @@ export async function assertWithinAttendance(
   employee: Employee,
   work: { date: string; startedAt: Date; endedAt: Date | null },
 ) {
+  if (!(await loadFlowSetting(tx)).linksAttendance) return;
   const record = await tx.attendanceRecord.findUnique({
     where: { employeeId_workDate: { employeeId: employee.id, workDate: fromIsoDate(work.date) } },
   });
@@ -53,7 +56,7 @@ export async function assertWithinAttendance(
  * 記録を消す場合(attendance が null)は、勤怠のない日として照合の画面で知らせる。
  */
 export async function assertWorkFits(tx: Tx, employee: Employee, date: string, attendance: Attendance | null) {
-  if (!attendance) return;
+  if (!attendance || !(await loadFlowSetting(tx)).linksAttendance) return;
   const logs = await tx.workLog.findMany({
     where: { employeeId: employee.id, workDate: fromIsoDate(date), cancelledAt: null },
     orderBy: { startedAt: "asc" },

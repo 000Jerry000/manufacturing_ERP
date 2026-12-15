@@ -21,7 +21,7 @@ export default async function ProductionBoardPage({ searchParams }: PageProps<"/
     <>
       <PageHeader
         title="生産のカンバン"
-        description="製造指示を状態ごとに並べます。カードのボタンで次の操作を行うと、右の列へ進みます。"
+        description="指示書を状態ごとに並べます。カードのボタンで次の操作を行うと、右の列へ進みます。"
       trail={[{ label: "生産進捗", href: "/production-progress" }]}
         />
       <ProgressNav current="/production-progress/board" department={params.department} />

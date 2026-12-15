@@ -3,17 +3,24 @@ import type { ItemType } from "@/generated/prisma/enums";
 import type { Prisma } from "@/generated/prisma/client";
 import { Decimal, toDecimal } from "@/lib/money";
 
+/** 在庫に入れる発注。在庫と連動しない指示書のための発注は、入荷しても在庫にしない */
+export const STOCKED_PURCHASE = {
+  OR: [{ productionOrderId: null }, { productionOrder: { linksInventory: true } }],
+} satisfies Prisma.PurchaseOrderWhereInput;
+
 /**
  * 品目ごとの在庫の見通し。
  *
  * - 引当: 手持ちの在庫のうち、使い道が決まっている数
- *   - 製造指示の部材で、まだ出庫していない数(検査待ちで、完成のときに使う分を含む)
+ *   - 指示書の部材で、まだ出庫していない数(検査待ちで、完成のときに使う分を含む)
  *   - 在庫から出荷する受注の未出荷数
  *   - 受注生産で完成し、出荷を待っている数
  * - 計画中の所要: まだ指示していない生産計画で使う数
  * - 発注残: 発注して(承認待ちを含む)、まだ入荷していない数
  * - 依頼中: 購買依頼のうち、まだ発注していない数
  * - 製造中: 受注に結び付かない生産(半製品や在庫補充)で、完成を待っている数
+ *
+ * 在庫と連動しない受注と、その指示書、指示書のための発注は、どれにも含めない。
  */
 type PositionRow = {
   id: string;
@@ -79,13 +86,14 @@ export async function getPositions(
         MIN(o.planned_start) FILTER (WHERE m.required_quantity > m.issued_quantity) AS need_date
       FROM production_order_materials m
       JOIN production_orders o ON o.id = m.production_order_id
-      WHERE o.status IN ('PLANNED', 'RELEASED', 'IN_PROGRESS', 'INSPECTION')
+      WHERE o.links_inventory AND o.status IN ('PLANNED', 'RELEASED', 'IN_PROGRESS', 'INSPECTION')
       GROUP BY m.item_id
     ),
     sales AS (
       SELECT l.item_id,
         SUM(CASE
           WHEN l.from_stock THEN l.quantity - l.shipped_quantity
+          WHEN NOT s.links_inventory THEN 0
           ELSE LEAST(GREATEST(COALESCE(p.completed, 0) - l.shipped_quantity, 0), l.quantity - l.shipped_quantity)
         END) AS allocated
       FROM sales_order_lines l
@@ -100,7 +108,8 @@ export async function getPositions(
       SELECT l.item_id, SUM(l.quantity - l.received_quantity) AS on_order
       FROM purchase_order_lines l
       JOIN purchase_orders o ON o.id = l.purchase_order_id AND o.status IN ('DRAFT', 'PENDING', 'ORDERED')
-      WHERE l.item_id IS NOT NULL
+      LEFT JOIN production_orders po ON po.id = o.production_order_id
+      WHERE l.item_id IS NOT NULL AND COALESCE(po.links_inventory, true)
       GROUP BY l.item_id
     ),
     requests AS (

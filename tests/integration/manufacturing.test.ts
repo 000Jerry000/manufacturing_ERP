@@ -375,7 +375,7 @@ describe("作業実績の訂正", () => {
 });
 
 describe("完成の登録", () => {
-  /** 全工程と検査が終わり、部材だけを出庫していない製造指示 */
+  /** 全工程と検査が終わり、部材だけを出庫していない指示書 */
   async function inspected(code: string, customer: string, quantity: string) {
     const { orderId: salesOrderId, lineId, itemId } = await confirmedOrder(code, customer, quantity);
     const id = await releasedPlan(itemId, quantity, lineId);
@@ -466,7 +466,7 @@ describe("完成の登録", () => {
     expect(String((await orderOf(id)).materials[0]!.issuedQuantity)).toBe(String(material.requiredQuantity));
   });
 
-  it("ほかの製造指示の部材は消費できない", async () => {
+  it("ほかの指示書の部材は消費できない", async () => {
     const [first, second] = [await inspected("P00006", "C0013", "5"), await inspected("P00006", "C0013", "5")];
     await expect(
       inspections.approveInspection(planner, await inspectionTarget(first.inspectionId), [
@@ -495,7 +495,7 @@ describe("生産の進捗", () => {
     expect(await output()).toBe(before + 49);
     expect(await processed()).toBe(finished + 49);
 
-    // 一覧、カンバン、日程表に同じ製造指示が載る
+    // 一覧、カンバン、日程表に同じ指示書が載る
     const { number } = await orderOf(id);
     const { rows } = await listProgress(progressListSchema.parse({ q: number }), today, calendar);
     expect(rows.map((row) => [row.id, row.actual, row.delay.level])).toEqual([[id, 100, null]]);

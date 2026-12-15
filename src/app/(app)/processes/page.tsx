@@ -38,7 +38,7 @@ export default async function ProcessesPage({ searchParams }: PageProps<"/proces
     <>
       <PageHeader
         title="工程管理"
-        description="製造指示の工程ごとに、作業の進み具合と遅れを確認します。"
+        description="指示書の工程ごとに、作業の進み具合と遅れを確認します。"
         actions={
           <>
             <ExportButtons path="/processes/export" params={params} />
@@ -131,7 +131,7 @@ export default async function ProcessesPage({ searchParams }: PageProps<"/proces
         <DataTable
           rows={rows}
           rowKey={(row) => row.operation.id}
-          empty="条件に一致する工程はありません。製造指示を発行すると、ここに表示されます。"
+          empty="条件に一致する工程はありません。指示書を発行すると、ここに表示されます。"
           columns={[
             {
               label: "製造番号・製品",

@@ -5,6 +5,7 @@ import { SYSTEM_CONTEXT } from "@/server/context";
 import { db } from "@/server/db";
 import { maintainRates } from "./cost-rates";
 import { Accounting } from "./finance";
+import { JobShop, SIMPLE_FLOW, saveFlow } from "./job-shop";
 import { Factory } from "./manufacturing";
 import { Purchasing } from "./purchasing";
 import { Quality } from "./quality";
@@ -37,6 +38,7 @@ export async function seedDemoHistory({ opening, today }: { opening: string; tod
   const quality = new Quality(staff);
   const sales = new SalesDesk();
   const factory = new Factory(staff, quality);
+  const jobShop = new JobShop();
   const purchasing = new Purchasing();
   const accounting = new Accounting();
   await staff.recordAttendance();
@@ -51,7 +53,8 @@ export async function seedDemoHistory({ opening, today }: { opening: string; tod
     await purchasing.run(day);
     await quality.inspectReceipts(day);
     await sales.run(day);
-    await factory.run(day);
+    const shifts = await factory.run(day);
+    await jobShop.run(day, shifts);
     await sales.ship(day);
     await sales.accept(day);
     await accounting.run(day);
@@ -68,6 +71,8 @@ export async function seedDemoHistory({ opening, today }: { opening: string; tod
   });
   // 片付けた古い警告のうち、まだ期限を過ぎたままの書類は、最後の日の朝の確認で、もう一度知らせる
   await sendDueAlerts({ ...SYSTEM_CONTEXT, now: timeOn(world.dates.at(-1)!, "08:30") });
+  // 履歴には標準の進め方も入っているが、画面は、見積の工程をそのまま指示書にする進め方で開く
+  await saveFlow(SIMPLE_FLOW);
   return true;
 }
 

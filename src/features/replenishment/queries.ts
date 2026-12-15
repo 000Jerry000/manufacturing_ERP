@@ -1,6 +1,6 @@
 import "server-only";
 import { loadCalendar } from "@/features/calendar/service";
-import { type ItemPosition, getPositions } from "@/features/inventory/positions";
+import { type ItemPosition, STOCKED_PURCHASE, getPositions } from "@/features/inventory/positions";
 import { materialSpecification } from "@/features/lookup/options";
 import { type ReorderPlan, type StockEvent, planReorder, recommendReorderPoint } from "@/features/replenishment/calc";
 import type { SuggestionListParams } from "@/features/replenishment/schema";
@@ -24,7 +24,7 @@ async function loadEvents(tx: Prisma.TransactionClient, itemIds: string[]) {
   const itemId = { in: itemIds };
   const [orders, requests, materials] = await Promise.all([
     tx.purchaseOrderLine.findMany({
-      where: { itemId, purchaseOrder: { status: { in: ["DRAFT", "PENDING", "ORDERED"] } } },
+      where: { itemId, purchaseOrder: { status: { in: ["DRAFT", "PENDING", "ORDERED"] }, ...STOCKED_PURCHASE } },
       select: { itemId: true, dueDate: true, quantity: true, receivedQuantity: true },
     }),
     tx.purchaseRequestLine.findMany({
@@ -32,7 +32,13 @@ async function loadEvents(tx: Prisma.TransactionClient, itemIds: string[]) {
       select: { itemId: true, desiredDate: true, quantity: true },
     }),
     tx.productionOrderMaterial.findMany({
-      where: { itemId, productionOrder: { status: { in: ["PLANNED", "RELEASED", "IN_PROGRESS", "INSPECTION"] } } },
+      where: {
+        itemId,
+        productionOrder: {
+          linksInventory: true,
+          status: { in: ["PLANNED", "RELEASED", "IN_PROGRESS", "INSPECTION"] },
+        },
+      },
       select: {
         itemId: true,
         requiredQuantity: true,

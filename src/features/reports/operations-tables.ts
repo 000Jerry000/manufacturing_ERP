@@ -217,10 +217,10 @@ export const OPERATION_TABLES = {
   }),
   "planned-hours-by-process": table<operations.PlannedProcess>({
     analysis: "labor",
-    title: "工程別の予定と実績(完成した製造指示)",
+    title: "工程別の予定と実績(完成した指示書)",
     columns: () => [
       ["工程", (row) => row.name],
-      ["製造指示(件)", (row) => (row.id ? count(row.orders) : ""), "number"],
+      ["指示書(件)", (row) => (row.id ? count(row.orders) : ""), "number"],
       ...plannedColumns<operations.PlannedProcess>(),
     ],
     load: operations.plannedHoursByProcess,
@@ -229,7 +229,7 @@ export const OPERATION_TABLES = {
   }),
   "planned-hours-by-order": table<operations.PlannedOrder>({
     analysis: "labor",
-    title: "製造指示別の予定と実績(完成した製造指示)",
+    title: "指示書別の予定と実績(完成した指示書)",
     columns: () => [
       ["製造番号", (row) => row.number],
       ["製品コード", (row) => row.code],

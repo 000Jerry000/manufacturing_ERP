@@ -34,7 +34,7 @@ export default async function CorrectWorkLogPage({ params }: PageProps<"/work-lo
       />
       {operation.status === "COMPLETED" && (
         <Notice>
-          この工程は完了しているため、良品と不良の合計は変えられません。合計を直すときは、先に製造指示の画面で、工程の完了を取り消してください。
+          この工程は完了しているため、良品と不良の合計は変えられません。合計を直すときは、先に指示書の画面で、工程の完了を取り消してください。
         </Notice>
       )}
       <CorrectWorkForm

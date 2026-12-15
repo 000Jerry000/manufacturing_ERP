@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { requirePermission } from "@/server/auth/session";
 import { db } from "@/server/db";
 
-export const metadata: Metadata = { title: "製造指示ごとの進み具合" };
+export const metadata: Metadata = { title: "指示書ごとの進み具合" };
 
 export default async function ProgressOrdersPage({ searchParams }: PageProps<"/production-progress/orders">) {
   await requirePermission("productionOrders.view");
@@ -26,8 +26,8 @@ export default async function ProgressOrdersPage({ searchParams }: PageProps<"/p
 
   return (
     <DataList
-      title="製造指示ごとの進み具合"
-      description="発行した製造指示の、工程ごとの進み具合を、予定と比べて確認します。"
+      title="指示書ごとの進み具合"
+      description="発行した指示書の、工程ごとの進み具合を、予定と比べて確認します。"
       trail={[{ label: "生産進捗", href: "/production-progress" }]}
       path="/production-progress/orders"
       params={params}
@@ -35,7 +35,7 @@ export default async function ProgressOrdersPage({ searchParams }: PageProps<"/p
       rows={rows}
       rowKey={(row) => row.id}
       rowName={(row) => row.number}
-      empty="条件に一致する製造指示はありません。製造指示を発行すると、ここに表示されます。"
+      empty="条件に一致する指示書はありません。指示書を発行すると、ここに表示されます。"
       filters={[
         { type: "text", name: "q", label: "製造番号・製品・得意先" },
         { type: "select", name: "state", label: "進み具合", options: optionsOf(PROGRESS_FILTERS) },

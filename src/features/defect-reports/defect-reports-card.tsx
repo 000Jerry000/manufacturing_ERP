@@ -16,7 +16,7 @@ type DefectReportsCardProps = {
   className?: string;
 };
 
-/** 検査・作業実績・製造指示の画面に示す、関連する不適合。報告も登録もないときは表示しない */
+/** 検査・作業実績・指示書の画面に示す、関連する不適合。報告も登録もないときは表示しない */
 export async function DefectReportsCard({ where, create, className }: DefectReportsCardProps) {
   const rows = await listDefectReportsOf(where);
   if (rows.length === 0 && !create) return null;

@@ -23,7 +23,7 @@ export default async function PurchaseReturnsPage({ searchParams }: PageProps<"/
     <DataList
       title="仕入先への返品"
       description="受け入れたあとに見つかった不良などで、仕入先へ返した記録です。返品は入荷の詳細から登録します。"
-      trail={[{ label: "入荷", href: "/goods-receipts" }]}
+      trail={[{ label: "入荷・検収", href: "/goods-receipts" }]}
       path="/goods-receipts/returns"
       params={params}
       total={total}

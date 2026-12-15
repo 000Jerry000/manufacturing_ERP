@@ -217,7 +217,7 @@ export default async function CustomerDetailPage({ params }: PageProps<"/custome
                 href: `/sales-orders/${row.id}`,
                 code: row.number,
                 name: row.subject,
-                note: <SalesOrderStatusBadge status={row.status} />,
+                note: <SalesOrderStatusBadge order={row} />,
               }))}
             />
           )}

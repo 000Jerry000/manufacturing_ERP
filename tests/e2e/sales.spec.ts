@@ -56,15 +56,14 @@ test("見積を作成し、承認を経て受注に変える", async ({ page }) 
   await page.getByRole("dialog").getByRole("button", { name: "提出済にする" }).click();
   await expect(page.getByText("提出済", { exact: true })).toBeVisible();
 
-  // 見積の内容を引き継いで受注を登録する。新規品には製品を割り当てる
+  // 見積の内容を引き継いで受注を登録する。新規品は、そのまま製品に登録することも、登録済みの製品を割り当てることもできる
   await page.getByRole("link", { name: "受注を登録" }).click();
   await expect(page.getByText("製品マスタにない新規品が含まれています")).toBeVisible();
   await expect(page.getByLabel("1行目の単価")).toHaveValue("1,250.5");
   await page.getByLabel("得意先注文番号").fill("AO-7788");
   await page.getByLabel("1行目の納期").fill(isoDate(30));
   await page.getByLabel("2行目の納期").fill(isoDate(45));
-  await page.getByRole("button", { name: "登録する" }).click();
-  await expect(page.getByText("製品を選択してください")).toBeVisible();
+  await expect(page.getByText("新規品「特注ブラケット」を製品に登録します")).toBeVisible();
   await pick(page, "2行目の製品", "P00002", /P00002/);
   await expect(page.getByLabel("2行目の単価")).toHaveValue("333.35");
   await page.getByRole("button", { name: "登録する" }).click();

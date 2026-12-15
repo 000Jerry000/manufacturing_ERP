@@ -12,10 +12,11 @@ import {
   TextareaField,
 } from "@/components/common/form-controls";
 import { LinesEditor } from "@/components/common/lines-editor";
-import { lookupPurchaseItemsAction, lookupSuppliersAction } from "@/features/lookup/actions";
+import { lookupProductionOrdersAction, lookupPurchaseItemsAction, lookupSuppliersAction } from "@/features/lookup/actions";
 import type { LineItemOption, LookupOption } from "@/features/lookup/types";
 import { createPurchaseOrderAction, updatePurchaseOrderAction } from "@/features/purchase-orders/actions";
 import {
+  PURCHASE_ORDER_DOCUMENTS,
   PURCHASE_TAX_ROUNDING,
   type PurchaseOrderFormValues,
   purchaseOrderSchema,
@@ -28,10 +29,12 @@ type PurchaseOrderFormProps = {
   editing?: { id: string; version: number };
   defaultValues: PurchaseOrderFormValues;
   supplier: LookupOption | null;
+  /** 対象の指示書。外注加工では、明細の工程から決まる */
+  productionOrder?: LookupOption | null;
   items: LineItemOption[];
 };
 
-export function PurchaseOrderForm({ editing, defaultValues, supplier, items }: PurchaseOrderFormProps) {
+export function PurchaseOrderForm({ editing, defaultValues, supplier, productionOrder, items }: PurchaseOrderFormProps) {
   const router = useRouter();
   const send = useSend();
   const form = useForm({
@@ -76,6 +79,16 @@ export function PurchaseOrderForm({ editing, defaultValues, supplier, items }: P
           />
           <TextField control={control} name="orderDate" label="発注日" required type="date" />
           <TextField control={control} name="deliveryPlace" label="納入場所" />
+          {!isSubcontract && (
+            <LookupField
+              control={control}
+              name="productionOrderId"
+              label="対象の指示書"
+              hint="この製造のために買うものは、指示書を選ぶと材料費に集計します"
+              initialOption={productionOrder}
+              load={(query) => lookupProductionOrdersAction({ query })}
+            />
+          )}
         </FormSection>
         <LinesEditor
           itemLabel={isSubcontract ? "加工の内容" : "材料"}
@@ -86,13 +99,29 @@ export function PurchaseOrderForm({ editing, defaultValues, supplier, items }: P
           defaultDueDate=""
           taxRounding={PURCHASE_TAX_ROUNDING}
         />
+        {isSubcontract && (
+          <FormSection title="加工の依頼" description="加工依頼書に印刷されます。">
+            <TextareaField
+              control={control}
+              name="suppliedItems"
+              label="支給品"
+              hint="外注先に渡す材料、図面、治具など(例: 図面1部、加工前の部品10個)"
+            />
+            <TextareaField
+              control={control}
+              name="workInstructions"
+              label="加工の指示"
+              hint="加工のしかた、仕上げ、検査の条件など(例: ねじ部はマスキングすること)"
+            />
+          </FormSection>
+        )}
         <FormSection
           title="備考"
           description={
             isSubcontract ? undefined : "工具や消耗品など、在庫として管理しないものは品名を直接入力してください。"
           }
         >
-          <TextareaField control={control} name="notes" label="備考" hint="注文書に印刷されます" />
+          <TextareaField control={control} name="notes" label="備考" hint={`${PURCHASE_ORDER_DOCUMENTS[defaultValues.type]}に印刷されます`} />
           <TextareaField control={control} name="internalNotes" label="社内メモ" hint="書類には印刷されません" />
         </FormSection>
       </EntityForm>

@@ -11,7 +11,7 @@ import { exportTable } from "@/server/table-export";
 export const GET = authorizedRoute("productionOrders.view", async (context, request) =>
   exportTable(context, request, {
     entityType: "productionOrder",
-    title: "製造指示ごとの進み具合",
+    title: "指示書ごとの進み具合",
     columns: PROGRESS_COLUMNS,
     rows: await listProgressForExport(
       progressListSchema.parse(searchParamsOf(request)),

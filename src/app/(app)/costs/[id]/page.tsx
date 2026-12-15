@@ -10,6 +10,7 @@ import { COST_ELEMENT_LABELS } from "@/features/costs/schema";
 import { Variance } from "@/features/costs/variance";
 import { operationCost, roundYen } from "@/features/production/cost";
 import { ProductionStatusBadge } from "@/features/production/production-status";
+import { PurchaseOrderStatusBadge } from "@/features/purchase-orders/purchase-order-status";
 import { formatCount, formatDecimal, formatYen } from "@/lib/format";
 import { sum, toDecimal } from "@/lib/money";
 import { findByRouteId } from "@/lib/route-params";
@@ -72,7 +73,7 @@ export default async function CostDetailPage({ params }: PageProps<"/costs/[id]"
           title="採算"
           items={[
             [
-              "製造指示",
+              "指示書",
               <RelatedLink
                 key="order"
                 href={`/production-orders/${order.id}`}
@@ -93,7 +94,7 @@ export default async function CostDetailPage({ params }: PageProps<"/costs/[id]"
                   `${formatYen(unitCost)}/${item.unit}`
                 )),
             ],
-            ["標準原価", `${formatYen(standardCost)}/${item.unit}`],
+            standardCost.gt(0) && ["標準原価", `${formatYen(standardCost)}/${item.unit}`],
             [
               "受注",
               salesOrderLine ? (
@@ -153,34 +154,62 @@ export default async function CostDetailPage({ params }: PageProps<"/costs/[id]"
           },
         ]}
       />
-      <TableCard
-        className="mt-4"
-        title="部材ごとの数量と金額"
-        rows={materials}
-        rowKey={(row) => row.material.id}
-        empty="部材はありません。"
-        columns={[
-          { label: "コード", value: ({ material }) => material.item.code },
-          { label: "部材", value: ({ material }) => material.item.name },
-          {
-            label: "必要数",
-            align: "right",
-            value: ({ material }) => <Quantity value={material.requiredQuantity} unit={material.item.unit} />,
-          },
-          {
-            label: "使った数",
-            align: "right",
-            value: ({ material }) => <Quantity value={material.issuedQuantity} unit={material.item.unit} />,
-          },
-          { label: "見込み", align: "right", value: ({ material }) => formatYen(plannedMaterialCost(material)) },
-          { label: "実際", align: "right", value: (row) => formatYen(row.amount) },
-          {
-            label: "差異",
-            align: "right",
-            value: (row) => <Variance planned={plannedMaterialCost(row.material)} actual={row.amount} />,
-          },
-        ]}
-      />
+      {order.linksInventory ? (
+        <TableCard
+          className="mt-4"
+          title="部材ごとの数量と金額"
+          rows={materials}
+          rowKey={(row) => row.material.id}
+          empty="部材はありません。"
+          columns={[
+            { label: "コード", value: ({ material }) => material.item.code },
+            { label: "部材", value: ({ material }) => material.item.name },
+            {
+              label: "必要数",
+              align: "right",
+              value: ({ material }) => <Quantity value={material.requiredQuantity} unit={material.item.unit} />,
+            },
+            {
+              label: "使った数",
+              align: "right",
+              value: ({ material }) => <Quantity value={material.issuedQuantity} unit={material.item.unit} />,
+            },
+            { label: "見込み", align: "right", value: ({ material }) => formatYen(plannedMaterialCost(material)) },
+            { label: "実際", align: "right", value: (row) => formatYen(row.amount) },
+            {
+              label: "差異",
+              align: "right",
+              value: (row) => <Variance planned={plannedMaterialCost(row.material)} actual={row.amount} />,
+            },
+          ]}
+        />
+      ) : (
+        <TableCard
+          className="mt-4"
+          title="材料・部品の発注"
+          rows={order.purchaseOrders}
+          rowKey={(row) => row.id}
+          empty="この製造のための発注がないため、見積の材料費をそのまま実際の材料費としています。"
+          columns={[
+            {
+              label: "発注番号",
+              value: (row) => (
+                <RelatedLink href={`/purchase-orders/${row.id}`} allowed={permissions.has("purchaseOrders.view")}>
+                  {row.number}
+                </RelatedLink>
+              ),
+            },
+            { label: "仕入先", value: (row) => row.supplier.name },
+            {
+              label: "材料・部品",
+              className: "whitespace-normal",
+              value: (row) => row.lines.map((line) => line.name).join("、"),
+            },
+            { label: "発注額(税抜)", align: "right", value: (row) => formatYen(row.subtotal) },
+            { label: "状態", value: (row) => <PurchaseOrderStatusBadge order={row} /> },
+          ]}
+        />
+      )}
     </>
   );
 }

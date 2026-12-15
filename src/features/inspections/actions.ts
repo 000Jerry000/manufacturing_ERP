@@ -42,7 +42,7 @@ export const approveInspectionAction = authorizedMutation({
   handler: (context, target) => service.approveInspection(context, target),
 });
 
-/** 最終検査を承認して、製造指示を完成にする */
+/** 最終検査を承認して、指示書を完成にする */
 export const completeProductionAction = authorizedMutation({
   permission: "inspections.approve",
   schema: completionSchema,

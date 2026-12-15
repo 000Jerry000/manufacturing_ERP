@@ -32,7 +32,7 @@ export type NewMovement = {
   lotId?: string;
   /** 出荷する受注の明細。この明細のために製造したロットから使う */
   salesOrderLineId?: string;
-  /** 入庫で作るロットの内容。製造指示を指定すると、その製造指示のロットに入れる */
+  /** 入庫で作るロットの内容。指示書を指定すると、その指示書のロットに入れる */
   newLot?: { producedOn?: string; productionOrderId?: string; notes?: string };
   goodsReceiptLineId?: string;
   purchaseReturnLineId?: string;
@@ -118,7 +118,7 @@ async function pickLots(tx: Prisma.TransactionClient, movement: NewMovement, qua
   return parts.map((part) => ({ lotId: part.row.lotId, quantity: part.quantity.neg() }));
 }
 
-/** 入庫するロットを用意する。製造指示のロットは 1 つだけにし、完成を取り消してやり直したときも同じ番号を使う */
+/** 入庫するロットを用意する。指示書のロットは 1 つだけにし、完成を取り消してやり直したときも同じ番号を使う */
 async function prepareLot(tx: Prisma.TransactionClient, context: ServiceContext, movement: NewMovement) {
   const { producedOn = movement.movedOn, productionOrderId, notes = "" } = movement.newLot ?? {};
   const existing = productionOrderId ? await tx.lot.findUnique({ where: { productionOrderId } }) : null;

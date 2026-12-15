@@ -42,6 +42,18 @@ export const productionOrderInclude = {
   createdBy: { select: { name: true } },
   releasedBy: { select: { name: true } },
   materials: { orderBy: { lineNumber: "asc" }, include: { item: true } },
+  purchaseOrders: {
+    where: { status: { not: "CANCELLED" } },
+    orderBy: { number: "asc" },
+    select: {
+      id: true,
+      number: true,
+      status: true,
+      subtotal: true,
+      supplier: { select: { name: true } },
+      lines: { orderBy: { lineNumber: "asc" }, select: { name: true, receivedQuantity: true } },
+    },
+  },
   operations: {
     orderBy: { sequence: "asc" },
     include: {
@@ -112,7 +124,7 @@ export async function getProductionOrder(id: string) {
   return db.productionOrder.findUnique({ where: { id }, include: productionOrderInclude });
 }
 
-/** 完成も取消もしていない、すべての計画と製造指示 */
+/** 完成も取消もしていない、すべての計画と指示書 */
 export async function listOpenProductionOrders(department = "ALL") {
   return db.productionOrder.findMany({
     where: {
@@ -124,7 +136,7 @@ export async function listOpenProductionOrders(department = "ALL") {
   });
 }
 
-/** 期間に予定が重なる、未完了の計画と製造指示 */
+/** 期間に予定が重なる、未完了の計画と指示書 */
 export async function listSchedule(from: string, to: string) {
   return db.productionOrder.findMany({
     where: {
@@ -156,7 +168,7 @@ export async function listProcessLoads(
   from: string,
   to: string,
   calendar: WorkCalendar,
-  /** 作り直す計画など、負荷に含めない製造指示 */
+  /** 作り直す計画など、負荷に含めない指示書 */
   excludeOrderId?: string,
 ): Promise<ProcessLoad[]> {
   const processes = await db.process.findMany({
@@ -206,7 +218,7 @@ const plannedOutput = {
   operations: { select: { defectQuantity: true } },
 } satisfies Prisma.ProductionOrderSelect;
 
-const orderLineInclude = {
+export const orderLineInclude = {
   item: {
     select: {
       id: true,
@@ -216,7 +228,8 @@ const orderLineInclude = {
       product: { select: { routings: { where: hasSteps, select: { id: true } } } },
     },
   },
-  salesOrder: { select: { id: true, number: true, orderDate: true, customer: { select: { name: true } } } },
+  quotationLine: { select: { _count: { select: { processes: true } } } },
+  salesOrder: { select: { id: true, number: true, orderDate: true, linksInventory: true, customer: { select: { name: true } } } },
   productionOrders: {
     where: { status: { not: "CANCELLED" } },
     select: plannedOutput,
@@ -227,7 +240,9 @@ type OrderLineRow = Prisma.SalesOrderLineGetPayload<{ include: typeof orderLineI
 
 /** 生産の手配をしていない数。完成した分は実際の良品数で、製造中の分は、いままでに出た不良を引いた数で数える */
 export function unplannedQuantity(
-  line: Pick<OrderLineRow, "quantity" | "shippedQuantity" | "fromStock" | "productionOrders">,
+  line: Pick<OrderLineRow, "quantity" | "shippedQuantity" | "fromStock"> & {
+    productionOrders: Pick<OrderLineRow["productionOrders"][number], "status" | "quantity" | "completedQuantity" | "operations">[];
+  },
 ): Decimal {
   if (line.fromStock) return new Decimal(0);
   const produced = sum(

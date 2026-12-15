@@ -6,23 +6,26 @@ import { SIDEBAR_COOKIE } from "@/components/shell/navigation-state";
 import { NotificationCenter } from "@/components/shell/notification-center";
 import { UserMenu } from "@/components/shell/user-menu";
 import { getNotificationSummary } from "@/features/notifications/service";
-import { getCompanySetting } from "@/features/settings/service";
+import { getCompanySetting, loadFlowSetting } from "@/features/settings/service";
 import { formatLongDate } from "@/lib/format";
 import { visibleNavigation } from "@/lib/navigation";
 import { requireUser } from "@/server/auth/session";
+import { db } from "@/server/db";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const user = await requireUser();
-  const [company, notifications] = await Promise.all([
+  const [company, { usesFlowMenu }, notifications] = await Promise.all([
     getCompanySetting(),
+    loadFlowSetting(db),
     getNotificationSummary(user.id),
   ]);
-  const groups = visibleNavigation(user.permissions);
+  const groups = visibleNavigation(user.permissions, usesFlowMenu);
 
   return (
     <AppFrame
       companyName={company.name}
       groups={groups}
+      usesFlowMenu={usesFlowMenu}
       defaultRail={(await cookies()).get(SIDEBAR_COOKIE)?.value === "rail"}
       toolbar={
         <>

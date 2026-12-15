@@ -8,7 +8,7 @@ export const GET = documentPdfRoute({
   entityType: "productionOrder",
   find: getProductionOrder,
   render: async (order) => ({
-    title: "製造指示書",
+    title: "指示書",
     document: ProductionOrderPdf({ order, companyName: (await getCompanySetting()).name }),
   }),
 });

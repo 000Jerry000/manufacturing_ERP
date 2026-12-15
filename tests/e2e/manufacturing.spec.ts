@@ -109,7 +109,7 @@ test("計画の確認から、担当の割り当て、カンバンでの発行�
   // 間違えて始めた作業を取り消す
   await page.goto("/work-logs?status=RUNNING");
   await page.getByRole("row", { name: new RegExp(number) }).getByRole("button", { name: "取消" }).click();
-  await page.getByLabel("取消の理由").fill("製造指示の間違い");
+  await page.getByLabel("取消の理由").fill("指示書の間違い");
   await page.getByRole("button", { name: "取り消す" }).click();
   await expect(page.getByRole("region", { name: "作業中" })).toHaveCount(0);
 });

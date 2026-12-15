@@ -47,7 +47,7 @@ export default async function LotDetailPage({ params }: PageProps<"/inventory/lo
             ["区分", item.product?.category.name],
             ["製造日", formatDate(lot.producedOn)],
             [
-              "製造指示",
+              "指示書",
               production && (
                 <RelatedLink
                   href={`/production-orders/${production.id}`}
@@ -106,7 +106,7 @@ export default async function LotDetailPage({ params }: PageProps<"/inventory/lo
           title="製造に使った材料と半製品"
           rows={sources}
           rowKey={(row) => row.key}
-          empty={production ? "出庫の記録はありません。" : "製造指示のないロットです(繰越や在庫調整で加えたもの)。"}
+          empty={production ? "出庫の記録はありません。" : "指示書のないロットです(繰越や在庫調整で加えたもの)。"}
           columns={[
             {
               label: "品目",
@@ -167,13 +167,13 @@ export default async function LotDetailPage({ params }: PageProps<"/inventory/lo
             ]}
           />
           <TableCard
-            title="使った製造指示"
+            title="使った指示書"
             rows={uses}
             rowKey={(row) => row.id}
             empty="ほかの製品の製造には使っていません。"
             columns={[
               {
-                label: "製造指示",
+                label: "指示書",
                 value: ({ order: used }) => (
                   <RelatedLink
                     href={`/production-orders/${used.id}`}

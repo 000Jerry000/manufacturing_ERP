@@ -8,13 +8,16 @@ import { Quantity } from "@/components/common/quantity";
 import { UnitPrice } from "@/components/common/unit-price";
 import { DocumentHistory } from "@/features/audit-logs/document-history";
 import { canViewProductCost } from "@/features/items/access";
+import { expectedCostOf } from "@/features/process-steps/calculation";
+import { QuotationCalculationCards } from "@/features/quotations/calculation-card";
 import { getQuotation } from "@/features/quotations/queries";
 import { QuotationActions } from "@/features/quotations/quotation-actions";
 import { QuotationStatusBadge } from "@/features/quotations/quotation-status";
 import { quotationStatusOf } from "@/features/quotations/schema";
-import { SALES_ORDER_STATUS } from "@/features/sales-orders/schema";
-import { businessToday, formatDate, formatDateTime, formatDecimal, formatYen } from "@/lib/format";
-import { discountTotal, lineAmount, marginOf, summarizeTax, sum, taxRateLabel } from "@/lib/money";
+import { salesOrderStatusOf } from "@/features/sales-orders/schema";
+import { getSystemSetting } from "@/features/settings/service";
+import { businessToday, formatDate, formatDateTime, formatYen } from "@/lib/format";
+import { discountTotal, marginOf, summarizeTax, sum, taxRateLabel } from "@/lib/money";
 import { findByRouteId } from "@/lib/route-params";
 import { requirePermission } from "@/server/auth/session";
 
@@ -24,18 +27,14 @@ export default async function QuotationDetailPage({ params }: PageProps<"/quotat
   const user = await requirePermission("quotations.view");
   const quotation = await findByRouteId(params, getQuotation);
   const { lines, status } = quotation;
+  const { requiresQuotationApproval } = await getSystemSetting();
   const showCost = canViewProductCost(user.permissions);
   const isExpired = quotationStatusOf(quotation, businessToday()) === "EXPIRED";
 
-  // 標準原価のない新規品が含まれると粗利を計算できない
-  const hasAllCosts = lines.every((line) => line.standardCost);
-  const margin =
-    showCost && hasAllCosts
-      ? marginOf(
-          quotation.subtotal,
-          sum(lines.map((line) => lineAmount(line.quantity, line.standardCost!))),
-        )
-      : null;
+  // 工程ごとの計算も標準原価もない新規品が含まれると、粗利を計算できない
+  const costs = new Map(lines.map((line) => [line.id, expectedCostOf(line)]));
+  const known = [...costs.values()].filter((cost) => cost !== null);
+  const margin = known.length === lines.length ? marginOf(quotation.subtotal, sum(known)) : null;
 
   return (
     <>
@@ -44,7 +43,7 @@ export default async function QuotationDetailPage({ params }: PageProps<"/quotat
         description={quotation.subject}
         badge={<QuotationStatusBadge quotation={quotation} />}
         trail={[{ label: "見積", href: "/quotations" }]}
-        actions={<QuotationActions quotation={quotation} user={user} />}
+        actions={<QuotationActions quotation={quotation} user={user} requiresApproval={requiresQuotationApproval} />}
       />
       {status === "REJECTED" && (
         <Notice tone="warning">
@@ -90,10 +89,10 @@ export default async function QuotationDetailPage({ params }: PageProps<"/quotat
               ...(showCost
                 ? ([
                     [
-                      "標準原価での粗利",
+                      "粗利の見込み",
                       margin
                         ? `${formatYen(margin.profit)}(粗利率 ${margin.rate})`
-                        : "標準原価のない品目があるため計算できません",
+                        : "原価の分からない明細があるため計算できません",
                     ],
                   ] as const)
                 : []),
@@ -116,7 +115,7 @@ export default async function QuotationDetailPage({ params }: PageProps<"/quotat
                 href: `/sales-orders/${order.id}`,
                 code: order.number,
                 name: order.subject,
-                note: SALES_ORDER_STATUS[order.status].label,
+                note: salesOrderStatusOf(order).label,
               }))}
             />
           )}
@@ -152,15 +151,19 @@ export default async function QuotationDetailPage({ params }: PageProps<"/quotat
           { label: "数量", align: "right", value: (line) => <Quantity value={line.quantity} unit={line.unit} /> },
           { label: "単価", align: "right", value: (line) => <UnitPrice line={line} /> },
           showCost && {
-            label: "標準原価",
+            label: "原価の見込み",
             align: "right",
-            value: (line) => (line.standardCost ? formatDecimal(line.standardCost) : "–"),
+            value: (line) => {
+              const cost = costs.get(line.id);
+              return cost ? formatYen(cost) : "–";
+            },
           },
           { label: "消費税", align: "right", value: (line) => taxRateLabel(line.taxRate) },
           { label: "金額", align: "right", value: (line) => formatYen(line.amount) },
         ]}
         totals={documentTotals(summarizeTax(lines, quotation.taxRounding), discountTotal(lines))}
       />
+      <QuotationCalculationCards lines={lines} />
       <DocumentHistory targets={[{ entityType: "quotation", ids: [quotation.id] }]} />
     </>
   );
